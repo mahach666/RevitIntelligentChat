@@ -6,8 +6,8 @@ using RevitIntelligentChat.Core.Revit;
 namespace RevitIntelligentChat.Plugin.Entry
 {
     /// <summary>
-    /// Панель и кнопка «Чат с ИИ» / «Chat with AI» на ленте Revit. Подписи обновляются при смене языка чата.
-    /// Внутреннее имя кнопки RevitIntelligentChat_OpenChat не меняется: по нему ищут UI-тесты.
+    /// Ribbon panel and "Chat with AI" button on the Revit ribbon. Labels are updated when the chat language changes.
+    /// The internal button name RevitIntelligentChat_OpenChat does not change: UI tests look it up by that name.
     /// </summary>
     internal static class RevitRibbon
     {
@@ -50,7 +50,7 @@ namespace RevitIntelligentChat.Plugin.Entry
             }
             catch (Exception)
             {
-                // Лента Revit ещё не готова или уже закрыта — подпись останется прежней до следующего обновления.
+                // The Revit ribbon is not ready yet or is already closed — the label stays unchanged until the next update.
             }
         }
     }

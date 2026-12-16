@@ -13,10 +13,10 @@ namespace RevitIntelligentChat.Core.Revit
             const string g = RevitToolGroups.Documents;
 
             yield return WriteTool(g, "open_document",
-                "Открыть модель Revit по полному пути path в текущем Revit. Файл должен лежать в папке, разрешённой чату. Открытие всегда подтверждается карточкой: модель, сохранённая в более новой версии Revit, может требовать обновления; обновление необратимо. Возвращает id, имя и путь открытого документа.",
+                "Open a Revit model by full path path in the current Revit. The file must be in a folder allowed to the chat. Opening is always confirmed with a card: a model saved in a newer Revit version may require an upgrade; upgrading is irreversible. Returns the id, name and path of the opened document.",
                 ToolArgs.Schema(new JObject
                 {
-                    ["path"] = Str("Полный путь к файлу .rvt или .rfa"),
+                    ["path"] = Str("Full path to the .rvt or .rfa file"),
                 }, "path"),
                 async (args, ct) =>
                 {
@@ -26,15 +26,15 @@ namespace RevitIntelligentChat.Core.Revit
                 });
 
             yield return GatewayWrite(g, "save_document",
-                "Сохранить активный документ Revit в его файл. Всегда подтверждается карточкой, даже в режиме «Без подтверждений». Возвращает путь, время и размер файла. Не сохраняй без явной просьбы пользователя.",
+                "Save the active Revit document to its file. Always confirmed with a card, even in “No confirmations” mode. Returns the path, time and file size. Do not save without an explicit user request.",
                 ToolArgs.Schema(new JObject()));
 
             yield return WriteTool(g, "save_document_as",
-                "Сохранить активный документ Revit как новый файл path (Save As). Файл должен лежать в папке, разрешённой чату; при overwrite=true перезаписывает существующий файл. Всегда подтверждается карточкой. Возвращает путь и размер файла.",
+                "Save the active Revit document as a new file path (Save As). The file must be in a folder allowed to the chat; with overwrite=true it overwrites an existing file. Always confirmed with a card. Returns the path and file size.",
                 ToolArgs.Schema(new JObject
                 {
-                    ["path"] = Str("Полный путь нового файла .rvt"),
-                    ["overwrite"] = Bool("Перезаписать существующий файл (по умолчанию false)"),
+                    ["path"] = Str("Full path to the new .rvt file"),
+                    ["overwrite"] = Bool("Overwrite an existing file (default false)"),
                 }, "path"),
                 async (args, ct) =>
                 {
@@ -44,30 +44,30 @@ namespace RevitIntelligentChat.Core.Revit
                 });
 
             yield return GatewayWrite(g, "close_document",
-                "Закрыть документ Revit: по умолчанию активный или указанный document (часть имени/пути). saveChanges=true сохраняет изменения перед закрытием; false закрывает без сохранения (несохранённые изменения теряются). Всегда подтверждается карточкой.",
+                "Close a Revit document: by default the active one or the specified document (part of name/path). saveChanges=true saves changes before closing; false closes without saving (unsaved changes are lost). Always confirmed with a card.",
                 ToolArgs.Schema(new JObject
                 {
-                    ["document"] = Str("Имя или часть пути закрываемого документа; по умолчанию активный"),
-                    ["saveChanges"] = Bool("Сохранить изменения перед закрытием (по умолчанию false)"),
+                    ["document"] = Str("Name or part of the path of the document to close; default active"),
+                    ["saveChanges"] = Bool("Save changes before closing (default false)"),
                 }));
 
             yield return GatewayWrite(g, "sync_with_central",
-                "Синхронизировать активную совместную модель с центральным файлом (Revit Server / BIM 360 / файловый ресурс) с необязательным комментарием comment. Всегда подтверждается карточкой; для несовместной модели возвращает ошибку. Не синхронизируй без явной просьбы пользователя.",
+                "Synchronize the active workshared model with the central file (Revit Server / BIM 360 / file share) with an optional comment. Always confirmed with a card; for a non-workshared model returns an error. Do not synchronize without an explicit user request.",
                 ToolArgs.Schema(new JObject
                 {
-                    ["comment"] = Str("Комментарий к синхронизации"),
+                    ["comment"] = Str("Synchronization comment"),
                 }));
 
             yield return WriteTool(g, "export_document",
-                "Экспортировать модель или виды/листы в файлы: format=pdf|dwg|dxf|ifc|gbxml|image; folder — папка назначения (должна быть разрешена чату), fileName — базовое имя (по умолчанию имя документа), viewIds/sheetIds — что экспортировать (для pdf/dwg/dxf/image; по умолчанию активный вид), pixelSize — размер изображения в пикселях (для image, по умолчанию 1600). Всегда подтверждается карточкой. Возвращает список созданных файлов.",
+                "Export the model or views/sheets to files: format=pdf|dwg|dxf|ifc|gbxml|image; folder — destination folder (must be allowed to the chat), fileName — base name (default document name), viewIds/sheetIds — what to export (for pdf/dwg/dxf/image; default active view), pixelSize — image size in pixels (for image, default 1600). Always confirmed with a card. Returns the list of created files.",
                 ToolArgs.Schema(new JObject
                 {
-                    ["format"] = Enum("Формат экспорта", "pdf", "dwg", "dxf", "ifc", "gbxml", "image"),
-                    ["folder"] = Str("Папка назначения"),
-                    ["fileName"] = Str("Базовое имя файла без расширения"),
-                    ["viewIds"] = Ids("ElementId экспортируемых видов"),
-                    ["sheetIds"] = Ids("ElementId экспортируемых листов"),
-                    ["pixelSize"] = Int("Размер изображения в пикселях (image, по умолчанию 1600)"),
+                    ["format"] = Enum("Export format", "pdf", "dwg", "dxf", "ifc", "gbxml", "image"),
+                    ["folder"] = Str("Destination folder"),
+                    ["fileName"] = Str("Base file name without extension"),
+                    ["viewIds"] = Ids("ElementId of views to export"),
+                    ["sheetIds"] = Ids("ElementId of sheets to export"),
+                    ["pixelSize"] = Int("Image size in pixels (image, default 1600)"),
                 }, "format", "folder"),
                 async (args, ct) =>
                 {
@@ -77,23 +77,23 @@ namespace RevitIntelligentChat.Core.Revit
                 });
 
             yield return GatewayWrite(g, "purge_unused",
-                "Очистить модель от неиспользуемых семейств и типов (у которых нет экземпляров в модели). Всегда подтверждается карточкой; dryRun показывает список и количество. Не удаляет виды, материалы и уровни — только семейства и типы.",
+                "Purge unused families and types from the model (those with no instances in the model). Always confirmed with a card; dryRun shows the list and count. Does not delete views, materials or levels — only families and types.",
                 ToolArgs.Schema(new JObject
                 {
-                    ["dryRun"] = Bool("Показать, что будет удалено, без изменения модели"),
+                    ["dryRun"] = Bool("Show what will be deleted without changing the model"),
                 }));
 
             yield return GatewayWrite(g, "manage_worksets",
-                "Управление рабочими наборами совместной модели: action=create (name), rename (worksetId или name, newName), delete (worksetId или name, moveTo — куда перенести элементы), move_elements (elementIds, worksetId или name), set_active (worksetId или name — активный набор пользователя). Изменение подтверждается карточкой; для несовместной модели возвращает ошибку.",
+                "Manage worksets of a workshared model: action=create (name), rename (worksetId or name, newName), delete (worksetId or name, moveTo — where to move elements), move_elements (elementIds, worksetId or name), set_active (worksetId or name — the user's active workset). The change is confirmed with a card; for a non-workshared model returns an error.",
                 ToolArgs.Schema(new JObject
                 {
-                    ["action"] = Enum("Операция", "create", "rename", "delete", "move_elements", "set_active"),
-                    ["name"] = Str("Имя рабочего набора"),
-                    ["newName"] = Str("Новое имя (rename)"),
-                    ["worksetId"] = Int("Id рабочего набора"),
-                    ["moveTo"] = Str("Имя или id набора, куда перенести элементы (delete)"),
-                    ["elementIds"] = Ids("ElementId элементов (move_elements; или set)"),
-                    ["dryRun"] = Bool("Показать план без изменения модели"),
+                    ["action"] = Enum("Operation", "create", "rename", "delete", "move_elements", "set_active"),
+                    ["name"] = Str("Workset name"),
+                    ["newName"] = Str("New name (rename)"),
+                    ["worksetId"] = Int("Workset id"),
+                    ["moveTo"] = Str("Name or id of the workset to move elements to (delete)"),
+                    ["elementIds"] = Ids("ElementId of elements (move_elements; or set)"),
+                    ["dryRun"] = Bool("Show the plan without changing the model"),
                 }, "action"));
         }
     }

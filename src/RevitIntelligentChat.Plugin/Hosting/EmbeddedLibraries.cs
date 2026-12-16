@@ -6,8 +6,8 @@ using System.Reflection;
 namespace RevitIntelligentChat.Plugin.Hosting
 {
     /// <summary>
-    /// Достаёт вшитые в сборку библиотеки (Newtonsoft.Json 13, ProtectedData), если среда не дала подходящую версию.
-    /// В Revit 2020–2022 лежит Newtonsoft.Json 9–11, а чату нужна 13.x; ресурс подхватывается при промахе загрузчика.
+    /// Loads the libraries embedded in the assembly (Newtonsoft.Json 13, ProtectedData) when the environment does not provide a suitable version.
+    /// Revit 2020–2022 ships with Newtonsoft.Json 9–11, while the chat needs 13.x; the resource is picked up when the loader misses.
     /// </summary>
     internal static class EmbeddedLibraries
     {
@@ -66,7 +66,7 @@ namespace RevitIntelligentChat.Plugin.Hosting
                     }
                     catch (Exception ex) when (!(ex is OutOfMemoryException))
                     {
-                        // запись в журнал не должна ломать загрузку библиотеки
+                        // logging must not break library loading
                     }
                     return assembly;
                 }

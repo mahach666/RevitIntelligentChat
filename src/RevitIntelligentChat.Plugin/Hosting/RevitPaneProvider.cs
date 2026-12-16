@@ -5,7 +5,7 @@ using Autodesk.Revit.UI;
 
 namespace RevitIntelligentChat.Plugin.Hosting
 {
-    /// <summary>Стыкуемая панель Revit, в которой живёт окно чата.</summary>
+    /// <summary>Revit dockable pane that hosts the chat window.</summary>
     internal sealed class RevitPaneProvider : IDockablePaneProvider
     {
         public static readonly DockablePaneId PaneId = new DockablePaneId(new Guid("2E9A8F41-5C7D-4B6E-9F10-7A3D4C8E1B62"));

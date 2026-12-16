@@ -4,8 +4,8 @@ using NetIntelligentChat.Core.Settings;
 namespace RevitIntelligentChat.Core.Revit
 {
     /// <summary>
-    /// Настройки первого запуска чата в Revit. Чат открывается в режиме «С подтверждением»: инструменты записи сразу доступны модели,
-    /// а каждое изменение подтверждается карточкой. Применяется только пока у пользователя нет файла настроек.
+    /// First-run settings for the chat in Revit. The chat opens in “Ask first” mode: write tools are available to the model immediately,
+    /// and every change is confirmed with a card. Applied only while the user has no settings file.
     /// </summary>
     public static class RevitDefaults
     {

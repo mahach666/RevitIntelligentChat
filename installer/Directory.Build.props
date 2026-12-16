@@ -1,0 +1,7 @@
+<Project>
+  <PropertyGroup>
+    <RevitYear Condition="'$(RevitYear)' == ''">2025</RevitYear>
+    <BaseIntermediateOutputPath>obj\$(RevitYear)\</BaseIntermediateOutputPath>
+    <IntermediateOutputPath>obj\$(RevitYear)\$(Configuration)\</IntermediateOutputPath>
+  </PropertyGroup>
+</Project>

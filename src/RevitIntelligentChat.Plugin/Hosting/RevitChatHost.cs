@@ -15,8 +15,8 @@ using NetIntelligentChat.Wpf.Modules;
 namespace RevitIntelligentChat.Plugin.Hosting
 {
     /// <summary>
-    /// Единственный объект модуля в сеансе Revit: собирает общий чат (NetIntelligentChat) из частей Revit — профиль, инструменты Revit,
-    /// стыкуемая панель, контекст активной модели. При смене активного документа чат пересоздаётся (история и настройки на диске остаются).
+    /// The module's single object per Revit session: assembles the shared chat (NetIntelligentChat) from Revit parts — profile, Revit tools,
+    /// dockable pane, active model context. When the active document changes, the chat is recreated (history and settings on disk are preserved).
     /// </summary>
     internal sealed class RevitChatHost : IDisposable
     {
@@ -34,7 +34,7 @@ namespace RevitIntelligentChat.Plugin.Hosting
 
         public static RevitChatHost Current => _current;
 
-        /// <summary>Поднимает чат для активного документа. Вызывается с UI-потока Revit (из команды ленты).</summary>
+        /// <summary>Starts the chat for the active document. Called from the Revit UI thread (from the ribbon command).</summary>
         public static void EnsureStarted(UIApplication uiApp)
         {
             if (uiApp == null)
@@ -58,7 +58,7 @@ namespace RevitIntelligentChat.Plugin.Hosting
                 }
                 catch (Exception ex)
                 {
-                    // Сбой модуля не должен мешать запуску Revit: пишем причину рядом с настройками и продолжаем без чата.
+                    // A module failure must not prevent Revit from starting: write the reason next to the settings and continue without the chat.
                     ChatHost.TryWriteStartupFailure(RevitProfile.ProductId, ex);
                 }
             }
@@ -73,8 +73,8 @@ namespace RevitIntelligentChat.Plugin.Hosting
             EmbedLibraries(ui);
             var document = uiApp.ActiveUIDocument?.Document;
             var context = document == null
-                ? new ChatContext("Без документа", "Revit не открыл документ")
-                : new ChatContext(document.Title ?? "Модель Revit", string.IsNullOrWhiteSpace(document.PathName) ? "Модель не сохранена в файл" : document.PathName);
+                ? new ChatContext("No document", "Revit has no document open")
+                : new ChatContext(document.Title ?? "Revit model", string.IsNullOrWhiteSpace(document.PathName) ? "Model is not saved to a file" : document.PathName);
 
             var builder = new ChatHostBuilder(RevitProfile.Create(RevitLanguage.Current(uiApp)), ui)
                 .Context(context)
@@ -101,7 +101,7 @@ namespace RevitIntelligentChat.Plugin.Hosting
             }
             catch (Exception)
             {
-                // журнал недоступен — не мешаем запуску чата
+                // the log is unavailable — do not block chat startup
             }
             ApplyLanguage();
             Loc.Changed += OnLanguageChanged;
@@ -116,14 +116,14 @@ namespace RevitIntelligentChat.Plugin.Hosting
                     }
                     catch (Exception)
                     {
-                        // Диспетчер уже остановлен при закрытии Revit.
+                        // The dispatcher is already stopped while Revit is closing.
                     }
                 };
                 uiApp.ThemeChanged += _themeChanged;
             }
             catch (Exception)
             {
-                // Событие темы недоступно: тема применится при следующем открытии чата.
+                // The theme event is unavailable: the theme will be applied the next time the chat opens.
             }
 #endif
         }
@@ -133,7 +133,7 @@ namespace RevitIntelligentChat.Plugin.Hosting
             EmbeddedLibraries.Install((name, version) => Chat?.Log.Write("embedded-library", new { name, version }));
         }
 
-        /// <summary>Общий чат: окно, агент, история, настройки.</summary>
+        /// <summary>Shared chat: window, agent, history, settings.</summary>
         public ChatHost Chat { get; }
 
         public void OpenChat() => Chat.OpenChat();
@@ -190,7 +190,7 @@ namespace RevitIntelligentChat.Plugin.Hosting
             }
             catch (Exception)
             {
-                // подписка уже недоступна
+                // the subscription is already unavailable
             }
 #if REVIT2024_OR_LATER
             try
@@ -200,7 +200,7 @@ namespace RevitIntelligentChat.Plugin.Hosting
             }
             catch (Exception)
             {
-                // закрытие Revit не должно мешать
+                // must not interfere with closing Revit
             }
             _themeChanged = null;
 #endif
@@ -210,7 +210,7 @@ namespace RevitIntelligentChat.Plugin.Hosting
             }
             catch (Exception)
             {
-                // закрытие чата не должно мешать закрытию Revit
+                // closing the chat must not interfere with closing Revit
             }
         }
     }

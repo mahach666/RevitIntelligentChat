@@ -1,10 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!--
-    Модуль Autodesk Revit: многоцелевая сборка под версии 2020–2027 (net48 / net8.0-windows / net10.0-windows).
-    Общий чат (NetIntelligentChat.Sources: ядро, окна, модули) и инструменты Revit (RevitIntelligentChat.Core)
-    компилируются в эту же сборку исходниками: в папке модуля остаётся одна сборка RevitIntelligentChat.dll.
-    Newtonsoft.Json вшивается ресурсом и поднимается EmbeddedLibraries, если Revit не дал подходящую версию.
+    Autodesk Revit module: multi-target build for versions 2020–2027 (net48 / net8.0-windows / net10.0-windows).
+    The shared chat (NetIntelligentChat.Sources: core, windows, modules) and the Revit tools (RevitIntelligentChat.Core)
+    are compiled into this same assembly as sources: a single assembly RevitIntelligentChat.dll remains in the module folder.
+    Newtonsoft.Json is embedded as a resource and loaded by EmbeddedLibraries if Revit does not provide a suitable version.
   -->
   <PropertyGroup>
     <Configurations>Debug;Release;Debug R20;Debug R21;Debug R22;Debug R23;Debug R24;Debug R25;Debug R26;Debug R27;Release R20;Release R21;Release R22;Release R23;Release R24;Release R25;Release R26;Release R27</Configurations>
@@ -14,7 +14,7 @@
     <RootNamespace>RevitIntelligentChat.Plugin</RootNamespace>
     <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
     <Product>RevitIntelligentChat</Product>
-    <Description>Чат с ИИ-агентом внутри Autodesk Revit</Description>
+    <Description>AI agent chat inside Autodesk Revit</Description>
     <Deterministic>true</Deterministic>
   </PropertyGroup>
 
@@ -72,7 +72,7 @@
     <EnableDynamicLoading>true</EnableDynamicLoading>
     <DefineConstants>$(DefineConstants);REVIT2027;REVIT2021_OR_LATER;REVIT2022_OR_LATER;REVIT2023_OR_LATER;REVIT2024_OR_LATER;REVIT2025_OR_LATER;REVIT2026_OR_LATER;REVIT2027_OR_LATER</DefineConstants>
   </PropertyGroup>
-  <!-- Обычные Debug/Release без года собирают Revit 2025 (удобно для IDE и dotnet build по умолчанию). -->
+  <!-- Plain Debug/Release configurations without a year build for Revit 2025 (convenient for the IDE and default dotnet build). -->
   <PropertyGroup Condition="'$(RevitVersion)' == ''">
     <RevitVersion>2025</RevitVersion>
     <RevitApiVersion>2025.4.60</RevitApiVersion>
@@ -88,9 +88,9 @@
 
   <ItemGroup>
     <!--
-      Компилируемся против 13.0.1 — минимальной версии 13.x, уже загружаемой в Revit 2023–2027 под идентичностью
-      13.0.0.0 (в 13.0.1–13.0.3 нет перегруза ToString(Formatting), см. Hosting/NewtonsoftCompat.cs).
-      В Revit 2020–2022 эта же сборка поднимается из встроенного ресурса через EmbeddedLibraries.
+      Compiled against 13.0.1 — the minimum 13.x version already loaded in Revit 2023–2027 under the identity
+      13.0.0.0 (13.0.1–13.0.3 lack the ToString(Formatting) overload, see Hosting/NewtonsoftCompat.cs).
+      In Revit 2020–2022 the same assembly is loaded from the embedded resource via EmbeddedLibraries.
     -->
     <PackageReference Include="Newtonsoft.Json" Version="13.0.1" PrivateAssets="all" ExcludeAssets="runtime" GeneratePathProperty="true" />
     <PackageReference Include="NetIntelligentChat.Sources" Version="$(NicVersion)" PrivateAssets="all" />
@@ -99,14 +99,14 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Исходники ядра Revit-инструментов компилируются в сборку модуля (как в PilotIntelligentChat). -->
+    <!-- The Revit tools core sources are compiled into the module assembly (as in PilotIntelligentChat). -->
     <Compile Include="..\RevitIntelligentChat.Core\**\*.cs" Exclude="..\RevitIntelligentChat.Core\obj\**;..\RevitIntelligentChat.Core\bin\**" LinkBase="RevitCore" />
   </ItemGroup>
 
   <!--
-    В net48 эталонная сборка System.Net.Http имеет версию 4.2.0.0, а Revit 2020–2024 держит в процессе 4.0.0.0:
-    без перенаправления Revit пишет «Assembly version conflict» и сетевые инструменты могут не загрузиться.
-    Собираемся против System.Net.Http 4.0.0.0 из .NET Framework на этой машине (на других ОС просто пропускаем).
+    In net48 the reference System.Net.Http assembly has version 4.2.0.0, while Revit 2020–2024 keeps 4.0.0.0 in the process:
+    without redirecting, Revit logs "Assembly version conflict" and network tools may fail to load.
+    We compile against System.Net.Http 4.0.0.0 from .NET Framework on this machine (on other OSes we simply skip this).
   -->
   <Target Name="UseFrameworkSystemNetHttp" BeforeTargets="ResolveAssemblyReferences" Condition="'$(TargetFramework)' == 'net48' And Exists('$(WINDIR)\Microsoft.NET\Framework64\v4.0.30319\System.Net.Http.dll')">
     <ItemGroup>
@@ -118,7 +118,7 @@
     </ItemGroup>
   </Target>
 
-  <!-- Newtonsoft.Json вшивается в сборку: в Revit 2020/2022 лежит 9/11 версия, а чату нужна 13.x -->
+  <!-- Newtonsoft.Json is embedded into the assembly: Revit 2020/2022 ship with version 9/11, while the chat needs 13.x -->
   <ItemGroup Condition="'$(TargetFramework)' == 'net48'">
     <EmbeddedResource Include="$(PkgNewtonsoft_Json)\lib\net45\Newtonsoft.Json.dll" LogicalName="RevitIntelligentChat.Libs.Newtonsoft.Json.dll" />
   </ItemGroup>
@@ -126,7 +126,7 @@
     <EmbeddedResource Include="$(PkgNewtonsoft_Json)\lib\netstandard2.0\Newtonsoft.Json.dll" LogicalName="RevitIntelligentChat.Libs.Newtonsoft.Json.dll" />
   </ItemGroup>
 
-  <!-- Прочие библиотеки, которые NuGet копирует рядом (ProtectedData на .NET 8+), тоже вшиваем: путь к ним не нужен. -->
+  <!-- Other libraries that NuGet copies alongside (ProtectedData on .NET 8+) are embedded too: no path to them is needed. -->
   <Target Name="EmbedLibraries" BeforeTargets="AssignTargetPaths;GenerateAdditionalSources" DependsOnTargets="ResolveReferences">
     <ItemGroup>
       <LibraryToEmbed Include="@(ReferenceCopyLocalPaths)" Condition="'%(Extension)' == '.dll'" />
@@ -138,7 +138,7 @@
     <None Include="RevitIntelligentChat.addin.template" CopyToOutputDirectory="Never" />
   </ItemGroup>
 
-  <!-- Манифест в выходной папке переносимый: путь к DLL относительно Addins\<год> (как при установке). -->
+  <!-- The manifest in the output folder is portable: the DLL path is relative to Addins\<year> (as in an installation). -->
   <Target Name="WriteAddinManifest" AfterTargets="Build">
     <PropertyGroup>
       <_AddinTemplate>$([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)\RevitIntelligentChat.addin.template'))</_AddinTemplate>
@@ -147,8 +147,8 @@
     <WriteLinesToFile File="$(OutDir)RevitIntelligentChat.addin" Lines="$(_AddinContent)" Overwrite="true" />
   </Target>
 
-  <!-- Debug-сборка сразу ставится в папку надстроек Revit нужной версии (для разработки и проверки).
-       Revit читает .addin из корня Addins\<год>, а сборки ищем в подпапке RevitIntelligentChat\ рядом. -->
+  <!-- Debug builds are deployed directly to the Revit add-ins folder for the target version (for development and verification).
+       Revit reads the .addin from the root of Addins\<year>, and the assemblies are looked up in the adjacent RevitIntelligentChat\ subfolder. -->
   <Target Name="DeployAddin" AfterTargets="Build" DependsOnTargets="WriteAddinManifest;NicCopyBridge">
     <PropertyGroup>
       <_IsDebugConfig>$(Configuration.Contains('Debug'))</_IsDebugConfig>

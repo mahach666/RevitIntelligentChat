@@ -1,115 +1,115 @@
-# Тестирование и проверки
+# Testing and Verification
 
-## Автоматические тесты Core
+## Core Automated Tests
 
-`tests/RevitIntelligentChat.Core.Tests` (xUnit, `net10.0`), **17 тестов**, запуск:
+`tests/RevitIntelligentChat.Core.Tests` (xUnit, `net10.0`), **17 tests**, run:
 
 ```powershell
 dotnet test tests\RevitIntelligentChat.Core.Tests\RevitIntelligentChat.Core.Tests.csproj -c Release
 ```
 
-Покрыто:
+Covered:
 
-- каталог инструментов: 112 уникальных имён, непустые описания и корректные JSON-схемы, принадлежность группе, наличие `query_elements`, `set_parameters`, `capture_view`, а также шести новых инструментов (`select_elements`, `get_material_layers`, `inspect_view_graphics`, `copy_view_filters`, `isolate_elements`, `create_room_elevations`) с верным признаком read/write;
-- режим «Только чтение»: скрытие write-инструментов и отказ без вызова шлюза;
-- карточка подтверждения → применение, отказ пользователя (`Declined`), `dryRun`, `NothingToDo`;
-- `AlwaysConfirmed` инструменты подтверждаются даже в режиме «Без подтверждений»;
-- отключённая группа инструментов;
-- прохождение всех read-инструментов до шлюза по имени;
-- публикация наборов данных (`sN`), изображения, разворачивание наборов для `set_parameters` и пакетных write-инструментов;
-- проверка файловой политики (`AuthorizeReadFileAsync`/`AuthorizeWriteFileAsync`/`AuthorizeWriteFolderAsync`);
-- локализация профиля и подписей ленты (`RevitUiText.ChatTitle`/`ButtonToolTip`/`ButtonDescription`, заголовок `RevitProfile.Create(language)` для `ru`/`en`).
+- tool catalog: 112 unique names, non-empty descriptions and valid JSON schemas, group membership, presence of `query_elements`, `set_parameters`, `capture_view`, as well as the six new tools (`select_elements`, `get_material_layers`, `inspect_view_graphics`, `copy_view_filters`, `isolate_elements`, `create_room_elevations`) with the correct read/write flag;
+- Read-only mode: hiding write tools and refusing without calling the gateway;
+- confirmation card → apply, user decline (`Declined`), `dryRun`, `NothingToDo`;
+- `AlwaysConfirmed` tools are confirmed even in No confirmations mode;
+- disabled tool group;
+- all read tools reaching the gateway by name;
+- dataset publishing (`sN`), images, dataset expansion for `set_parameters` and bulk write tools;
+- file policy checks (`AuthorizeReadFileAsync`/`AuthorizeWriteFileAsync`/`AuthorizeWriteFolderAsync`);
+- profile and ribbon label localization (`RevitUiText.ChatTitle`/`ButtonToolTip`/`ButtonDescription`, `RevitProfile.Create(language)` title for `ru`/`en`).
 
-Результат последнего запуска: **17/17 пройдено**.
+Last run result: **17/17 passed**.
 
-## Сборка
+## Build
 
-Проверены конфигурации:
+Verified configurations:
 
-- `Release R20`, `R21`, `R22`, `R23`, `R24`, `R25`, `R26`, `R27` — успешно, 0 ошибок, 0 предупреждений C#;
-- `Debug R20`, `R21`, `R22`, `R23`, `R24`, `R25`, `R27` — успешно, 0 ошибок, 0 предупреждений; сборки развёрнуты в `%APPDATA%\Autodesk\Revit\Addins\<год>`.
-- Для `R27` пакет `Nice3point.Revit.Api.RevitAPI`/`RevitAPIUI` закреплён на `2027.2.0` (под установленный Revit 2027.2): после этого в журнале Revit 2027 исчезло предупреждение `Assembly version conflict ... RevitAPI 27.4.0.0 vs preloaded 27.2.0.0`, которое возникало при сборке против `2027.4.0`.
+- `Release R20`, `R21`, `R22`, `R23`, `R24`, `R25`, `R26`, `R27` — successful, 0 errors, 0 C# warnings;
+- `Debug R20`, `R21`, `R22`, `R23`, `R24`, `R25`, `R27` — successful, 0 errors, 0 warnings; builds deployed to `%APPDATA%\Autodesk\Revit\Addins\<year>`.
+- For `R27`, the `Nice3point.Revit.Api.RevitAPI`/`RevitAPIUI` package is pinned to `2027.2.0` (matching the installed Revit 2027.2): after that, the warning `Assembly version conflict ... RevitAPI 27.4.0.0 vs preloaded 27.2.0.0` disappeared from the Revit 2027 journal, which had occurred when building against `2027.4.0`.
 
-## Живой запуск в Revit 2022
+## Live Run in Revit 2022
 
-Окружение: Windows, Revit 2022 build `22.0.2.392`, копия тестовой модели `test_angled_wall.rvt` в `%LOCALAPPDATA%\Temp\opencode\ric-test\`. В процессе Revit сторонняя надстройка `AnlaxDev` загружала Newtonsoft.Json 13.0.3 (идентичность сборки `13.0.0.0`), что подтвердило работу сборки против 13.0.1.
+Environment: Windows, Revit 2022 build `22.0.2.392`, a copy of the test model `test_angled_wall.rvt` in `%LOCALAPPDATA%\Temp\opencode\ric-test\`. In the Revit process, the third-party add-in `AnlaxDev` loaded Newtonsoft.Json 13.0.3 (assembly identity `13.0.0.0`), which confirmed that the build works against 13.0.1.
 
-Проверено вручную и через UI Automation:
+Verified manually and via UI Automation:
 
-- загрузка надстройки, появление вкладки/панели «RevitIntelligentChat» и кнопки «Чат с ИИ»;
-- открытие стыкуемой панели, отображение чата, запись `host-started` в `logs\chat-YYYYMMDD.log`, создание каталога `%LOCALAPPDATA%\RevitIntelligentChat`;
-- временный диагностический прогон инструментов через `RevitGateway` (после проверки удалён из репозитория) на копии модели;
-- финальная сборка без диагностического хука: панель чата открывается, в журнале `host-started`, файл `startup-failure.txt` не создаётся.
+- add-in load, appearance of the "RevitIntelligentChat" tab/panel and the "Chat with AI" button;
+- opening the dockable panel, displaying the chat, writing `host-started` to `logs\chat-YYYYMMDD.log`, creating the `%LOCALAPPDATA%\RevitIntelligentChat` directory;
+- a temporary diagnostic run of tools through `RevitGateway` (removed from the repository after verification) on a copy of the model;
+- final build without the diagnostic hook: the chat panel opens, the log contains `host-started`, and `startup-failure.txt` is not created.
 
-### Что прошло в живом прогоне
+### What Passed in the Live Run
 
-Чтение (реальные вызовы, без ошибок): `get_model_info`, `get_active_context`, `list_documents`, `list_categories`, `list_levels`, `list_grids`, `list_views`, `list_view_templates`, `list_sheets` (с `includeContent` и без), `list_schedules`, `list_materials`, `list_rooms` (room/area/space), `list_links`, `shared_coordinates`, `list_view_filters`, `list_phases`, `get_project_info`, `list_keynotes`, `list_warnings`, `list_worksets` (не workshared — корректное сообщение), `list_revisions`, `list_families`, `get_family_details`, `model_statistics`, `model_health`, `audit_families`, `audit_naming`, `analyze_sheet_layout`, `find_untagged`, `find_duplicates`, `get_quantities`, `list_mep_systems`, `find_mep_issues`, `list_schedulable_fields`, `query_elements`, `get_element`, `get_element_relations`, `get_geometry`, `get_parameters`, `parameter_fill_check`, `clash_detection`, `capture_view`, `get_room_boundaries`, `get_sheet_content`, `get_schedule_definition`, `get_schedule_data`.
+Reading (real calls, no errors): `get_model_info`, `get_active_context`, `list_documents`, `list_categories`, `list_levels`, `list_grids`, `list_views`, `list_view_templates`, `list_sheets` (with and without `includeContent`), `list_schedules`, `list_materials`, `list_rooms` (room/area/space), `list_links`, `shared_coordinates`, `list_view_filters`, `list_phases`, `get_project_info`, `list_keynotes`, `list_warnings`, `list_worksets` (not workshared — correct message), `list_revisions`, `list_families`, `get_family_details`, `model_statistics`, `model_health`, `audit_families`, `audit_naming`, `analyze_sheet_layout`, `find_untagged`, `find_duplicates`, `get_quantities`, `list_mep_systems`, `find_mep_issues`, `list_schedulable_fields`, `query_elements`, `get_element`, `get_element_relations`, `get_geometry`, `get_parameters`, `parameter_fill_check`, `clash_detection`, `capture_view`, `get_room_boundaries`, `get_sheet_content`, `get_schedule_definition`, `get_schedule_data`.
 
-Запись (реальные применения на копии модели): `create_levels`, `create_grids`, `create_walls`, `set_parameters`, `modify_parameters`, `transform_elements`, `set_element_phase`, `create_material`, `load_family` (семейство колонны, марка стены, основная надпись), `create_family_instances`, `manage_family_types` (duplicate/rename), `change_element_type`, `create_dimensions`, `create_floors`, `create_ceilings`, `create_rooms`, `create_spaces`, `tag_elements` (стены и помещения), `create_text_notes`, `create_detail_lines`, `set_view_properties`, `override_graphics`, `color_by_parameter`, `create_filled_regions`, `create_view_template`, `apply_view_template` (apply/remove), `duplicate_view`, `manage_view_visibility` (hide/show категорий), `manage_view_filters` (create/remove/delete), `create_view` (Section), `manage_revisions` (create/add_to_sheets), `create_sheets`, `update_sheets`, `place_views_on_sheet`, `align_viewports`, `duplicate_sheets`, `create_schedule`, `modify_schedule`, `duplicate_schedule`, `delete_schedule`, `manage_groups` (create/ungroup), `delete_cad_imports` (корректное «нечего удалять»), `delete_elements`, `purge_unused`, `export_document` (PNG и PDF), `manage_join` (корректная обработка отказа Revit для несоприкасающихся стен).
+Writing (real applications on a copy of the model): `create_levels`, `create_grids`, `create_walls`, `set_parameters`, `modify_parameters`, `transform_elements`, `set_element_phase`, `create_material`, `load_family` (column family, wall tag, title block), `create_family_instances`, `manage_family_types` (duplicate/rename), `change_element_type`, `create_dimensions`, `create_floors`, `create_ceilings`, `create_rooms`, `create_spaces`, `tag_elements` (walls and rooms), `create_text_notes`, `create_detail_lines`, `set_view_properties`, `override_graphics`, `color_by_parameter`, `create_filled_regions`, `create_view_template`, `apply_view_template` (apply/remove), `duplicate_view`, `manage_view_visibility` (hide/show categories), `manage_view_filters` (create/remove/delete), `create_view` (Section), `manage_revisions` (create/add_to_sheets), `create_sheets`, `update_sheets`, `place_views_on_sheet`, `align_viewports`, `duplicate_sheets`, `create_schedule`, `modify_schedule`, `duplicate_schedule`, `delete_schedule`, `manage_groups` (create/ungroup), `delete_cad_imports` (correct "nothing to delete"), `delete_elements`, `purge_unused`, `export_document` (PNG and PDF), `manage_join` (correct handling of a Revit refusal for non-contacting walls).
 
-Ожидаемые отказы (проверены как понятные сообщения, не как скрытые сбои): `assign_material` для стен и колонн (материал задаётся слоями/семейством, параметр `MATERIAL_ID_PARAM` только для чтения), `get_mep_connectors` без `elementIds`.
+Expected refusals (verified as clear messages, not as hidden failures): `assign_material` for walls and columns (material is set by layers/family, the `MATERIAL_ID_PARAM` parameter is read-only), `get_mep_connectors` without `elementIds`.
 
-### Дефекты, найденные и исправленные в ходе живого прогона
+### Defects Found and Fixed During the Live Run
 
-- **Newtonsoft.Json 13.0.4 vs 13.0.1–13.0.3**: `MissingMethodException` на `JToken.ToString(Formatting)` из-за предзагруженной 13.0.3. Переход на компиляцию против 13.0.1 и совместимое расширение `NewtonsoftCompat.cs`.
-- `list_views`: `InvalidOperationException` у видов без дисциплины — доступ к `Discipline`/`Scale`/`DetailLevel` обёрнут в безопасные методы.
-- `list_rooms`, `get_model_info`: `OfClass(typeof(Room))` бросает исключение — переход на `OfClass(typeof(SpatialElement))` + LINQ и `OfCategory(OST_Rooms)`.
-- `tag_elements`: `OfClass(typeof(RoomTagType))` бросал исключение и откатывал транзакцию; помещение маркируется через `NewRoomTag`, тип меняется `ChangeTypeId`. Сбор марок на виде переведён на `SpatialElementTag`.
-- `create_material`: `JValue(null)` приводился к `int` — nullable-поля добавляются в payload только при наличии значения, в применении проверяется `JTokenType.Null`.
-- `create_dimensions`: выбиралась грань с нормалью, параллельной плоскости плана, из-за чего ссылки становились недействительными при регенерации; теперь выбираются длинные вертикальные грани через `Options.View`, а размерная линия смещается перпендикулярно направлению между элементами. После исправления `set_view_properties` (смена масштаба/детализации/обрезки) проходит при наличии размера.
-- `purge_unused`: пакетный `doc.Delete` падал на одном неудаляемом типе; удаление выполняется по одному с `problems` и `deletedIds`.
-- `create_walls`: тип по умолчанию выбирался по алфавиту и оказывался витражом; теперь по умолчанию берётся `WallKind.Basic`.
-- `place_views_on_sheet`: разные вызовы ставили виды в одну и ту же ячейку; стартовый слот учитывает уже размещённые видовые экраны.
-- `duplicate_sheets` / `create_sheets`: конфликт номера листа с автонумерацией Revit и копирование встроенных параметров листа (`SHEET_NUMBER` и др.) из основной надписи; встроенные параметры не копируются, одинаковый номер не присваивается повторно, внутренние таблицы (ревизии/ключевые примечания) не переносятся.
-- `change_element_type`: `Element.ChangeTypeId` возвращает `InvalidElementId` и при успехе, и при отказе; результат проверяется перечитыванием типа; целевой тип семейства активируется.
-- `get_element_relations`: `GetDependentElements` включал сам элемент — исключён.
+- **Newtonsoft.Json 13.0.4 vs 13.0.1–13.0.3**: `MissingMethodException` on `JToken.ToString(Formatting)` due to preloaded 13.0.3. Switched to compiling against 13.0.1 and a compatibility extension `NewtonsoftCompat.cs`.
+- `list_views`: `InvalidOperationException` for views without a discipline — access to `Discipline`/`Scale`/`DetailLevel` is wrapped in safe helpers.
+- `list_rooms`, `get_model_info`: `OfClass(typeof(Room))` throws — switched to `OfClass(typeof(SpatialElement))` + LINQ and `OfCategory(OST_Rooms)`.
+- `tag_elements`: `OfClass(typeof(RoomTagType))` threw and rolled back the transaction; rooms are tagged via `NewRoomTag`, and the type is changed with `ChangeTypeId`. Collecting tags on the view was switched to `SpatialElementTag`.
+- `create_material`: `JValue(null)` was cast to `int` — nullable fields are added to the payload only when a value exists, and `JTokenType.Null` is checked during apply.
+- `create_dimensions`: a face with a normal parallel to the plan plane was selected, causing references to become invalid on regeneration; now long vertical faces are selected via `Options.View`, and the dimension line is offset perpendicular to the direction between elements. After the fix, `set_view_properties` (changing scale/detail level/crop) passes when a dimension is present.
+- `purge_unused`: batch `doc.Delete` failed on one undeletable type; deletion is now done one by one with `problems` and `deletedIds`.
+- `create_walls`: the default type was chosen alphabetically and turned out to be a curtain wall; now `WallKind.Basic` is used by default.
+- `place_views_on_sheet`: different calls placed views in the same cell; the starting slot now accounts for already placed viewports.
+- `duplicate_sheets` / `create_sheets`: conflict of sheet number with Revit auto-numbering and copying of built-in sheet parameters (`SHEET_NUMBER`, etc.) from the title block; built-in parameters are not copied, the same number is not assigned repeatedly, and internal schedules (revisions/keynotes) are not transferred.
+- `change_element_type`: `Element.ChangeTypeId` returns `InvalidElementId` both on success and on failure; the result is verified by re-reading the type; the family target type is activated.
+- `get_element_relations`: `GetDependentElements` included the element itself — excluded.
 
-### Живой прогон инструментов по итогам декомпиляции NonicaTab PRO
+### Live Run of Tools Based on the NonicaTab PRO Decompilation
 
-На копии `test_angled_wall.rvt` (Revit 2022) через временный диагностический запуск (удалён из репозитория после проверки) выполнены:
+On a copy of `test_angled_wall.rvt` (Revit 2022), via a temporary diagnostic run (removed from the repository after verification), the following were performed:
 
-- `get_material_layers` — строка слоя стены (тип 1850, слой 0, `Structure`, толщина 200 мм);
-- `select_elements` — выделены 2 элемента, затем выделение снято (`cleared=true`), состояние подтверждено через `get_active_context`;
-- `inspect_view_graphics` — переопределения категории `Walls` и элементов, списки фильтров и их переопределений (ветка `filterTest`/`PassesFilter` в живом прогоне не запрашивалась);
-- `copy_view_filters` — фильтр с переопределением (`#22AA88`, прозрачность 25, halftone) скопирован в продублированный вид (`added=1`), наличие проверено через `inspect_view_graphics`;
-- `isolate_elements` — временная изоляция и сброс;
-- `create_room_elevations` — созданы 4 вида-разреза помещения `North`, `West`, `South`, `East` с именами по помещению (после исправления: в исходном шаблоне единственный тип маркера elevations имеет `MaximumViewCount == 1`, поэтому индексы 1–3 отклонялись; теперь для каждого направления создаётся отдельный маркер с индексом 0, повёрнутый вокруг Z, и его `CreateElevation` вызывается с индексом 0).
+- `get_material_layers` — wall layer row (type 1850, layer 0, `Structure`, thickness 200 mm);
+- `select_elements` — 2 elements selected, then the selection was cleared (`cleared=true`), state confirmed via `get_active_context`;
+- `inspect_view_graphics` — overrides for the `Walls` category and elements, lists of filters and their overrides (the `filterTest`/`PassesFilter` branch was not requested in the live run);
+- `copy_view_filters` — a filter with an override (`#22AA88`, transparency 25, halftone) was copied to a duplicated view (`added=1`), presence verified via `inspect_view_graphics`;
+- `isolate_elements` — temporary isolation and reset;
+- `create_room_elevations` — 4 room elevation views `North`, `West`, `South`, `East` were created with room-based names (after the fix: in the original template, the only elevation marker type has `MaximumViewCount == 1`, so indices 1–3 were rejected; now, for each direction, a separate marker with index 0 is created, rotated around Z, and its `CreateElevation` is called with index 0).
 
-### Сквозной чат через OpenCode Go
+### End-to-End Chat via OpenCode Go
 
-Провайдер `OpenCode Go` (`https://opencode.ai/zen/go/v1`), ключ хранится в `%LOCALAPPDATA%\RevitIntelligentChat\settings.json` в формате `protected:<DPAPI>`; модель — только `deepseek-v4.1-flash` (`DeepSeek V4.1 Flash 1214`), в `Models` и `LastModel`/`ModelId` указана одна эта модель.
+Provider `OpenCode Go` (`https://opencode.ai/zen/go/v1`), key stored in `%LOCALAPPDATA%\RevitIntelligentChat\settings.json` in `protected:<DPAPI>` format; model — only `deepseek-v4.1-flash` (`DeepSeek V4.1 Flash 1214`), and only this model is specified in `Models` and `LastModel`/`ModelId`.
 
-В Revit 2022 на копии `test_angled_wall.rvt` через UI Automation открыт чат, отправлен запрос «Кратко: что за модель открыта? Вызови инструмент get_model_info и назови имя файла и версию Revit.». По журналу `logs\chat-YYYYMMDD.log`: раунд 1 — `model-request` с `deepseek-v4.1-flash`, `toolCalls=1`, `finish=tool_calls`; затем `tool-call get_model_info` (`error=false`); раунд 2 — `model-request` с `answerChars=277`, `finish=stop`. Модель вызвала инструмент и вернула ответ.
+In Revit 2022, on a copy of `test_angled_wall.rvt`, chat was opened via UI Automation and the request was sent: "Briefly: what model is open? Call the get_model_info tool and state the file name and the Revit version." Per `logs\chat-YYYYMMDD.log`: round 1 — `model-request` with `deepseek-v4.1-flash`, `toolCalls=1`, `finish=tool_calls`; then `tool-call get_model_info` (`error=false`); round 2 — `model-request` with `answerChars=277`, `finish=stop`. The model called the tool and returned an answer.
 
-### Живой запуск на других версиях Revit
+### Live Runs on Other Revit Versions
 
-Той же моделью и через тот же сквозной чат проверены установленные версии (Debug-сборки развёрнуты в `%APPDATA%\Autodesk\Revit\Addins\<год>`):
+The same model and the same end-to-end chat verified the installed versions (Debug builds deployed to `%APPDATA%\Autodesk\Revit\Addins\<year>`):
 
-| Revit | Сборка | Модель | Результат |
+| Revit | Build | Model | Result |
 |---|---|---|---|
-| 2020 | 20.2.1.1 (`net48`) | `Test_2020.rvt` | чат открыт, `get_model_info` (`error=false`), ответ `answerChars=399` |
-| 2021 | 21.1.21.45 (`net48`) | `Test_2020.rvt` | чат открыт, `get_model_info` (`error=false`), ответ `answerChars=326` |
-| 2022 | 22.0.2.392 (`net48`) | `test_angled_wall.rvt` | два прогона, ответы `answerChars=277` и `352` |
-| 2023 | 23.1.10.4 (`net48`) | `test_angled_wall.rvt` | чат открыт, `get_model_info` (`error=false`), ответ `answerChars=376` |
-| 2024 | 24.1.10.25 (`net48`) | `test_angled_wall.rvt` | чат открыт, `get_model_info` (`error=false`), ответ `answerChars=322` |
-| 2027 | 27.2.0.39 (`net10.0-windows`) | `test_angled_wall.rvt` | чат открыт; `get_model_info` (`error=false`, `answerChars=328`); затем в том же чате агент вызвал `get_active_context`, `list_levels`, `list_views`, `inspect_view_graphics`, `query_elements` — все `error=false`, ответ `answerChars=1174` |
+| 2020 | 20.2.1.1 (`net48`) | `Test_2020.rvt` | chat opened, `get_model_info` (`error=false`), answer `answerChars=399` |
+| 2021 | 21.1.21.45 (`net48`) | `Test_2020.rvt` | chat opened, `get_model_info` (`error=false`), answer `answerChars=326` |
+| 2022 | 22.0.2.392 (`net48`) | `test_angled_wall.rvt` | two runs, answers `answerChars=277` and `352` |
+| 2023 | 23.1.10.4 (`net48`) | `test_angled_wall.rvt` | chat opened, `get_model_info` (`error=false`), answer `answerChars=376` |
+| 2024 | 24.1.10.25 (`net48`) | `test_angled_wall.rvt` | chat opened, `get_model_info` (`error=false`), answer `answerChars=322` |
+| 2027 | 27.2.0.39 (`net10.0-windows`) | `test_angled_wall.rvt` | chat opened; `get_model_info` (`error=false`, `answerChars=328`); then in the same chat the agent called `get_active_context`, `list_levels`, `list_views`, `inspect_view_graphics`, `query_elements` — all `error=false`, answer `answerChars=1174` |
 
-Особенности окружения:
-- **Revit 2025** (`25.1.0.44`) установлен, но падает при запуске на этой машине (`ExceptionCode=0xe06d7363` после `loadAllDB`, журнал `journal.0720.txt`) даже с полностью очищенной папкой пользовательских надстроек, без `RevitIntelligentChat` — это проблема базовой установки, не надстройки; живой прогон на 2025 не выполнен.
-- **Revit 2026** не установлен: `C:\Program Files\Autodesk\Revit 2026` и записи в реестре отсутствуют (есть только оставшаяся папка `%APPDATA%\Autodesk\Revit\Addins\2026` от других надстроек). Сборка `Release R26` компилируется, но живой запуск на 2026 невозможен. Цель `net8.0-windows` (R25/R26) на этой машине живьём не проверена из-за падения 2025.
-- На Revit 2027 панель ленты видна (скриншот), но UI Automation не раскрывает дочерние кнопки `RibbonPanel`, поэтому в тестовом скрипте кнопка «Чат с ИИ» нажималась по координатам панели после активации окна.
+Environment specifics:
+- **Revit 2025** (`25.1.0.44`) is installed but crashes on startup on this machine (`ExceptionCode=0xe06d7363` after `loadAllDB`, journal `journal.0720.txt`) even with a completely cleaned user add-ins folder and without `RevitIntelligentChat` — this is a base installation issue, not the add-in; a live run on 2025 was not performed.
+- **Revit 2026** is not installed: `C:\Program Files\Autodesk\Revit 2026` and registry entries are absent (only a leftover `%APPDATA%\Autodesk\Revit\Addins\2026` folder from other add-ins exists). The `Release R26` build compiles, but a live run on 2026 is impossible. The `net8.0-windows` target (R25/R26) was not verified live on this machine due to the 2025 crash.
+- On Revit 2027, the ribbon panel is visible (screenshot), but UI Automation does not expose `RibbonPanel` child buttons, so in the test script the "Chat with AI" button was clicked by panel coordinates after activating the window.
 
-### Тема и язык по умолчанию (как в Revit)
+### Default Theme and Language (Same as Revit)
 
-- **Revit 2027** (27.2.0.39), запуск `/language ENU`, настройки `Language=auto`, `Theme=auto`: в журнале `language {setting:"auto", host:"en-US", system:"en-US", used:"en"}`, `host-theme {dark:true}`; заголовок стыкуемой панели — `Chat with AI`; интерфейс чата тёмный и англоязычный (снимок панели: «Reasoning»).
-- **Revit 2022** (22.0.2.392), запуск `/language RUS`, настройки `auto`: `language {setting:"auto", host:"ru-RU", system:"ru-RU", used:"ru"}`, `host-theme {dark:false}`; кнопка ленты — «Чат с ИИ» (UI Automation), интерфейс чата светлый (снимок панели), хотя тема Windows тёмная (`AppsUseLightTheme=0`) — тема следует Revit, а не Windows.
-- **Revit 2022**, запуск `/language ENU`, сохранённый `Language=ru`: после открытия чата кнопка ленты стала «Чат с ИИ» (`RevitChatHost.ApplyLanguage` после сборки хоста и `Loc.Changed`); заголовок стыкуемой панели остаётся зарегистрированным при старте (`Chat with AI`), поскольку Revit не позволяет переименовать уже зарегистрированную панель.
-- В журнал добавлена строка `host-theme` (`{dark: true|false}`) — результат `RevitTheme.PrefersDark()`.
+- **Revit 2027** (27.2.0.39), launched with `/language ENU`, settings `Language=auto`, `Theme=auto`: the journal shows `language {setting:"auto", host:"en-US", system:"en-US", used:"en"}`, `host-theme {dark:true}`; the dockable panel title is `Chat with AI`; the chat UI is dark and English (panel screenshot: "Reasoning").
+- **Revit 2022** (22.0.2.392), launched with `/language RUS`, settings `auto`: `language {setting:"auto", host:"ru-RU", system:"ru-RU", used:"ru"}`, `host-theme {dark:false}`; the ribbon button is "Chat with AI" (UI Automation), the chat UI is light (panel screenshot), although the Windows theme is dark (`AppsUseLightTheme=0`) — the theme follows Revit, not Windows.
+- **Revit 2022**, launched with `/language ENU`, saved `Language=ru`: after opening the chat, the ribbon button became "Chat with AI" (`RevitChatHost.ApplyLanguage` after host build and `Loc.Changed`); the dockable panel title remains the one registered at startup (`Chat with AI`), because Revit does not allow renaming an already registered panel.
+- A `host-theme` line (`{dark: true|false}`) was added to the journal — the result of `RevitTheme.PrefersDark()`.
 
-## Что не проверялось
+## What Was Not Tested
 
-- Подключение живого EzRag и работа `get_rules` в Revit (проверено по документации NetIntelligentChat; сервер EzRag не запускался).
-- Живой запуск на Revit 2025 (падает при запуске без надстроек) и Revit 2026 (не установлен); цель `net8.0-windows` проверена только компиляцией.
-- Работа с workshared-моделями (`sync_with_central`, `manage_worksets`), связями (`manage_links`), MEP-созданием (`create_mep_runs`, `connect_mep_elements`), несущими элементами (`create_structural_members`), операциями с документом (`open_document`, `save_document`, `save_document_as`, `close_document`) и успешным сценарием `assign_material`/`manage_join`.
-- Отдельные ветки: `manage_revisions` remove_from_sheets, `manage_family_types` delete, `manage_view_filters` apply, `manage_view_visibility` по элементам/рабочим наборам/фильтрам, другие виды `create_view`, `create_floors` с отверстиями, `manage_join` для пересекающихся элементов.
-- Закрытые продукты: NonicaTab PRO 4.8.0.14 скачан и декомпилирован (см. [mcp-research.md](mcp-research.md)); Horizun Pro 6.0.6/6.0.7 и Autodesk Revit Public MCP Server не получены — установщик Horizun Suite требует платный аккаунт (`/api/suite/installer` → 401), Autodesk MCP — аддон из Autodesk Account (в системе не установлен). Публичный Horizun Community 6.0.0 (Inno Setup 6.7) скачан, но не распакован: innoextract 1.9 поддерживает Inno Setup до 6.0.5, а исходники Community открыты и не содержат Pro-инструментов.
+- Connecting live EzRag and running `get_rules` in Revit (verified against NetIntelligentChat documentation; the EzRag server was not started).
+- Live run on Revit 2025 (crashes on startup without add-ins) and Revit 2026 (not installed); the `net8.0-windows` target was verified only by compilation.
+- Work with workshared models (`sync_with_central`, `manage_worksets`), links (`manage_links`), MEP creation (`create_mep_runs`, `connect_mep_elements`), structural members (`create_structural_members`), document operations (`open_document`, `save_document`, `save_document_as`, `close_document`), and the success scenario of `assign_material`/`manage_join`.
+- Individual branches: `manage_revisions` remove_from_sheets, `manage_family_types` delete, `manage_view_filters` apply, `manage_view_visibility` by elements/worksets/filters, other `create_view` types, `create_floors` with openings, `manage_join` for intersecting elements.
+- Closed-source products: NonicaTab PRO 4.8.0.14 downloaded and decompiled (see [mcp-research.md](mcp-research.md)); Horizun Pro 6.0.6/6.0.7 and Autodesk Revit Public MCP Server were not obtained — the Horizun Suite installer requires a paid account (`/api/suite/installer` → 401), and the Autodesk MCP is an add-on from Autodesk Account (not installed on the system). The public Horizun Community 6.0.0 (Inno Setup 6.7) was downloaded but not unpacked: innoextract 1.9 supports Inno Setup only up to 6.0.5, and the Community source is open and does not contain the Pro tools.

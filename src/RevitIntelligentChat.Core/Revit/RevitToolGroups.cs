@@ -5,31 +5,31 @@ using NetIntelligentChat.Core.Localization;
 
 namespace RevitIntelligentChat.Core.Revit
 {
-    /// <summary>Группы инструментов Revit: каждая включается своим флажком в настройках чата (вкладка «Доступ»).</summary>
+    /// <summary>Revit tool groups: each is toggled by its own checkbox in the chat settings (the “Access” tab).</summary>
     public static class RevitToolGroups
     {
-        /// <summary>Чтение модели: контекст, поиск и карточка элементов, параметры, категории, семейства, уровни, виды, листы, таблицы, материалы, помещения, предупреждения.</summary>
+        /// <summary>Reading the model: context, search and element card, parameters, categories, families, levels, views, sheets, schedules, materials, rooms, warnings.</summary>
         public const string Read = "read";
 
-        /// <summary>Изменение модели: параметры, перемещение, копирование, удаление, создание элементов. Только в режиме записи, каждое изменение по карточке.</summary>
+        /// <summary>Editing the model: parameters, move, copy, delete, create elements. Write mode only, each change via a confirmation card.</summary>
         public const string Edit = "edit";
 
-        /// <summary>Оформление: виды, шаблоны, фильтры, переопределения, марки, размеры, примечания, листы, основная надпись, таблицы.</summary>
+        /// <summary>Documentation: views, templates, filters, overrides, tags, dimensions, notes, sheets, title block, schedules.</summary>
         public const string Documentation = "documentation";
 
-        /// <summary>Семейства и типы: загрузка семейств, типы, аудит семейств.</summary>
+        /// <summary>Families and types: loading families, types, family audit.</summary>
         public const string Families = "families";
 
-        /// <summary>Проверки модели: статистика, здоровье, заполненность параметров, дубликаты, именование, коллизии, объёмы.</summary>
+        /// <summary>Model checks: statistics, health, parameter completeness, duplicates, naming, clashes, quantities.</summary>
         public const string Analysis = "analysis";
 
-        /// <summary>Инженерные сети: системы, соединители, анализ сети, создание воздуховодов, труб, лотков и соединителей.</summary>
+        /// <summary>MEP: systems, connectors, network analysis, creation of ducts, pipes, cable trays and connectors.</summary>
         public const string Mep = "mep";
 
-        /// <summary>Связи и координация: связанные модели и CAD, общие координаты, управление связями, очистка импорта.</summary>
+        /// <summary>Links and coordination: Revit and CAD links, shared coordinates, link management, cleaning imports.</summary>
         public const string Links = "links";
 
-        /// <summary>Документ и файлы: открытие, сохранение, синхронизация, экспорт, очистка неиспользуемого, рабочие наборы.</summary>
+        /// <summary>Document and files: open, save, synchronize, export, purge unused, worksets.</summary>
         public const string Documents = "documents";
 
         public static IReadOnlyList<ChatToolGroup> Declared { get; } = new[]

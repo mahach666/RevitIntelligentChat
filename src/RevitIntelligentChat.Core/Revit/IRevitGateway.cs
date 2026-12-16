@@ -5,21 +5,21 @@ using Newtonsoft.Json.Linq;
 namespace RevitIntelligentChat.Core.Revit
 {
     /// <summary>
-    /// Шлюз к открытому документу Revit. Все вызовы приходят с фонового потока агента; реализация сама переводит их на UI-поток Revit
-    /// (ExternalEvent) и не вызывает Revit API из чужого потока. Операции называются по имени инструмента.
+    /// Gateway to the open Revit document. All calls come from the agent's background thread; the implementation marshals them to the Revit UI thread
+    /// (ExternalEvent) itself and never calls the Revit API from a foreign thread. Operations are named after the tools.
     /// </summary>
     public interface IRevitGateway
     {
-        /// <summary>Выполняет read-инструмент. Ошибки для модели: <see cref="NetIntelligentChat.Core.Tools.ToolFailure"/> или <see cref="RevitToolException"/>.</summary>
+        /// <summary>Runs a read tool. Errors for the model: <see cref="NetIntelligentChat.Core.Tools.ToolFailure"/> or <see cref="RevitToolException"/>.</summary>
         Task<RevitReadResult> ReadAsync(string tool, JObject arguments, CancellationToken cancellation);
 
         /// <summary>
-        /// Готовит изменение: проверяет аргументы по текущему документу, разрешает имена в id, считает строки карточки подтверждения.
-        /// Модель ещё не меняется — можно вызвать в режиме dryRun.
+        /// Prepares a change: validates arguments against the current document, resolves names to ids, builds the confirmation card lines.
+        /// The model is not changed yet — can be called in dryRun mode.
         /// </summary>
         Task<RevitWritePlan> PrepareWriteAsync(string tool, JObject arguments, CancellationToken cancellation);
 
-        /// <summary>Применяет ранее подготовленный план одной транзакцией Revit и возвращает итог (applied, id, проверка значений и т. п.).</summary>
+        /// <summary>Applies a previously prepared plan in a single Revit transaction and returns the outcome (applied, ids, value checks, etc.).</summary>
         Task<JObject> ApplyWriteAsync(string tool, RevitWritePlan plan, CancellationToken cancellation);
     }
 }

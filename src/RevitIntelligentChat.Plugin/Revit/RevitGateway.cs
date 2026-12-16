@@ -14,7 +14,7 @@ namespace RevitIntelligentChat.Plugin.Revit
     {
         private readonly RevitApiExecutor _executor;
 
-        // Дополнительные read-инструменты подключаются из partial-файлов.
+        // Additional read tools are registered from partial files.
         private readonly Dictionary<string, Func<UIApplication, JObject, RevitReadResult>> _readHandlers = new Dictionary<string, Func<UIApplication, JObject, RevitReadResult>>(StringComparer.Ordinal);
 
         public RevitGateway(RevitApiExecutor executor)
@@ -70,7 +70,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 default:
                     if (_readHandlers.TryGetValue(tool, out var handler))
                         return handler(app, args);
-                    throw new ToolFailure("Инструмент «" + tool + "» ещё не реализован.");
+                    throw new ToolFailure("Tool \"" + tool + "\" is not implemented yet.");
             }
         }
 

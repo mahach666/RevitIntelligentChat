@@ -3,8 +3,8 @@ using System;
 namespace RevitIntelligentChat.Plugin.Hosting
 {
     /// <summary>
-    /// Тема оформления Revit для режима «как в Revit»: true — тёмная, false — светлая, null — неизвестно (тогда берётся тема Windows).
-    /// В Revit 2024+ есть UI Theme; в Revit 2020–2023 интерфейс только светлый.
+    /// Revit UI theme for the "match Revit" mode: true — dark, false — light, null — unknown (the Windows theme is used then).
+    /// Revit 2024+ has a UI Theme; in Revit 2020–2023 the interface is light only.
     /// </summary>
     internal static class RevitTheme
     {

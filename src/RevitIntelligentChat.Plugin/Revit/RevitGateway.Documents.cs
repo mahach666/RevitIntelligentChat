@@ -29,13 +29,13 @@ namespace RevitIntelligentChat.Plugin.Revit
         {
             var path = RequiredStr(args, "path");
             if (!File.Exists(path))
-                throw new ToolFailure("Файл не найден: " + path);
+                throw new ToolFailure("File not found: " + path);
             var lines = new List<string>
             {
-                "Открыть модель: " + path,
-                "Если файл сохранён в более старой версии Revit, Revit может предложить обновление — оно необратимо для файла после сохранения. Убедись, что это намеренно.",
+                "Open model: " + path,
+                "If the file was saved in an older version of Revit, Revit may prompt to upgrade it — the upgrade is irreversible for the file once saved. Make sure this is intentional.",
             };
-            return Plan("Открыть документ «" + Path.GetFileName(path) + "»", lines, new JObject { ["path"] = path });
+            return Plan("Open document \"" + Path.GetFileName(path) + "\"", lines, new JObject { ["path"] = path });
         }
 
         private JObject ApplyOpenDocument(UIApplication app, JObject payload)
@@ -48,10 +48,10 @@ namespace RevitIntelligentChat.Plugin.Revit
             }
             catch (Exception ex)
             {
-                throw new ToolFailure("Revit не смог открыть " + path + ": " + ex.Message);
+                throw new ToolFailure("Revit could not open " + path + ": " + ex.Message);
             }
             if (doc == null)
-                throw new ToolFailure("Revit не открыл документ " + path + ".");
+                throw new ToolFailure("Revit did not open document " + path + ".");
             return new JObject
             {
                 ["opened"] = true,
@@ -65,15 +65,15 @@ namespace RevitIntelligentChat.Plugin.Revit
         {
             var doc = RequireDoc(app);
             if (string.IsNullOrWhiteSpace(doc.PathName))
-                throw new ToolFailure("Документ ещё не сохранён в файл: используй save_document_as с путём.");
+                throw new ToolFailure("The document has not been saved to a file yet: use save_document_as with a path.");
             if (!doc.IsModified && File.Exists(doc.PathName))
-                return Plan("Сохранить документ", new[] { "В документе нет несохранённых изменений." }, new JObject(), "В модели нет несохранённых изменений.");
+                return Plan("Save document", new[] { "The document has no unsaved changes." }, new JObject(), "The model has no unsaved changes.");
             var lines = new List<string>
             {
-                "Сохранить документ: " + doc.PathName,
-                "Сохранение запишет все изменения модели в файл. Это действие нельзя отменить в Revit (Ctrl+Z не вернёт файл).",
+                "Save document: " + doc.PathName,
+                "Saving will write all model changes to the file. This action cannot be undone in Revit (Ctrl+Z will not restore the file).",
             };
-            return Plan("Сохранить документ «" + (doc.Title ?? "") + "»", lines, new JObject { ["path"] = doc.PathName });
+            return Plan("Save document \"" + (doc.Title ?? "") + "\"", lines, new JObject { ["path"] = doc.PathName });
         }
 
         private JObject ApplySaveDocument(UIApplication app, JObject payload)
@@ -97,13 +97,13 @@ namespace RevitIntelligentChat.Plugin.Revit
             var path = RequiredStr(args, "path");
             var overwrite = Bool(args, "overwrite", false);
             if (File.Exists(path) && !overwrite)
-                throw new ToolFailure("Файл уже существует: " + path + ". Укажи overwrite=true, чтобы перезаписать, или другой путь.");
+                throw new ToolFailure("The file already exists: " + path + ". Specify overwrite=true to overwrite it, or choose a different path.");
             var lines = new List<string>
             {
-                "Сохранить документ «" + (doc.Title ?? "") + "» как: " + path + (overwrite ? " (с перезаписью существующего файла)" : ""),
-                "После Save As документ будет связан с новым файлом. Это действие нельзя отменить.",
+                "Save document \"" + (doc.Title ?? "") + "\" as: " + path + (overwrite ? " (overwriting the existing file)" : ""),
+                "After Save As, the document will be associated with the new file. This action cannot be undone.",
             };
-            return Plan("Сохранить как «" + Path.GetFileName(path) + "»", lines, new JObject { ["path"] = path, ["overwrite"] = overwrite });
+            return Plan("Save as \"" + Path.GetFileName(path) + "\"", lines, new JObject { ["path"] = path, ["overwrite"] = overwrite });
         }
 
         private JObject ApplySaveDocumentAs(UIApplication app, JObject payload)
@@ -137,31 +137,31 @@ namespace RevitIntelligentChat.Plugin.Revit
                     matches.Add(d);
             }
             if (matches.Count == 0)
-                throw new ToolFailure("Документ «" + text + "» не найден среди открытых. list_documents покажет открытые документы.");
+                throw new ToolFailure("Document \"" + text + "\" was not found among the open documents. list_documents shows the open documents.");
             if (matches.Count > 1)
-                throw new ToolFailure("Документ «" + text + "» неоднозначен: " + string.Join(", ", matches.Take(5).Select(d => d.Title)));
+                throw new ToolFailure("Document \"" + text + "\" is ambiguous: " + string.Join(", ", matches.Take(5).Select(d => d.Title)));
             return matches[0];
         }
 
         private RevitWritePlan PrepareCloseDocument(UIApplication app, JObject args)
         {
             var doc = FindDocument(app, Str(args, "document"));
-            if (doc == null) throw new ToolFailure("Нет открытого документа.");
+            if (doc == null) throw new ToolFailure("No document is open.");
             var saveChanges = Bool(args, "saveChanges", false);
             if (saveChanges && string.IsNullOrWhiteSpace(doc.PathName))
-                throw new ToolFailure("Документ не сохранён в файл: закрыть с сохранением нельзя. Сохрани его через save_document_as или закрывай без сохранения.");
+                throw new ToolFailure("The document has not been saved to a file: it cannot be closed with saving. Save it with save_document_as or close it without saving.");
             var lines = new List<string>
             {
-                "Закрыть документ: «" + (doc.Title ?? "") + "»" + (string.IsNullOrEmpty(doc.PathName) ? "" : " (" + doc.PathName + ")"),
-                saveChanges ? "Изменения будут сохранены перед закрытием." : (doc.IsModified ? "ВНИМАНИЕ: несохранённые изменения будут потеряны." : "Несохранённых изменений нет; документ будет закрыт без сохранения."),
+                "Close document: \"" + (doc.Title ?? "") + "\"" + (string.IsNullOrEmpty(doc.PathName) ? "" : " (" + doc.PathName + ")"),
+                saveChanges ? "Changes will be saved before closing." : (doc.IsModified ? "WARNING: unsaved changes will be lost." : "There are no unsaved changes; the document will be closed without saving."),
             };
-            return Plan("Закрыть документ «" + (doc.Title ?? "") + "»", lines, new JObject { ["document"] = Str(args, "document") ?? "", ["saveChanges"] = saveChanges });
+            return Plan("Close document \"" + (doc.Title ?? "") + "\"", lines, new JObject { ["document"] = Str(args, "document") ?? "", ["saveChanges"] = saveChanges });
         }
 
         private JObject ApplyCloseDocument(UIApplication app, JObject payload)
         {
             var doc = FindDocument(app, (string)payload["document"]);
-            if (doc == null) throw new ToolFailure("Документ не найден.");
+            if (doc == null) throw new ToolFailure("Document not found.");
             var title = doc.Title ?? "";
             var saveChanges = payload["saveChanges"] != null && (bool)payload["saveChanges"];
             if (saveChanges && doc.IsModified)
@@ -174,15 +174,15 @@ namespace RevitIntelligentChat.Plugin.Revit
         {
             var doc = RequireDoc(app);
             if (!doc.IsWorkshared)
-                throw new ToolFailure("Документ не является совместной моделью: синхронизация с центральным файлом недоступна.");
+                throw new ToolFailure("The document is not a workshared model: synchronization with the central file is unavailable.");
             var lines = new List<string>
             {
-                "Синхронизировать совместную модель «" + (doc.Title ?? "") + "» с центральным файлом.",
-                "Синхронизация отправит ваши изменения в центральный файл и запросит изменения других пользователей; при конфликтах Revit может попросить разобраться. Это действие нельзя отменить.",
+                "Synchronize the workshared model \"" + (doc.Title ?? "") + "\" with the central file.",
+                "Synchronization will send your changes to the central file and retrieve changes from other users; if there are conflicts, Revit may ask you to resolve them. This action cannot be undone.",
             };
             var comment = Str(args, "comment");
-            if (!string.IsNullOrEmpty(comment)) lines.Add("Комментарий: " + comment);
-            return Plan("Синхронизировать модель с центральным файлом", lines, new JObject { ["comment"] = comment ?? "" });
+            if (!string.IsNullOrEmpty(comment)) lines.Add("Comment: " + comment);
+            return Plan("Synchronize the model with the central file", lines, new JObject { ["comment"] = comment ?? "" });
         }
 
         private JObject ApplySyncWithCentral(UIApplication app, JObject payload)
@@ -203,7 +203,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             var doc = RequireDoc(app);
             var format = RequiredStr(args, "format").ToLowerInvariant();
             if (format != "pdf" && format != "dwg" && format != "dxf" && format != "ifc" && format != "gbxml" && format != "image")
-                throw new ToolFailure("format должен быть pdf, dwg, dxf, ifc, gbxml или image.");
+                throw new ToolFailure("format must be pdf, dwg, dxf, ifc, gbxml, or image.");
             var folder = RequiredStr(args, "folder");
             var fileName = SafeFileName(Str(args, "fileName") ?? Path.GetFileNameWithoutExtension(doc.PathName ?? "") ?? doc.Title ?? "export");
             var targets = new List<long>();
@@ -211,34 +211,34 @@ namespace RevitIntelligentChat.Plugin.Revit
             targets.AddRange(Ids(args, "sheetIds"));
             if ((format == "pdf" || format == "dwg" || format == "dxf" || format == "image") && targets.Count == 0)
             {
-                if (doc.ActiveView == null) throw new ToolFailure("Нет активного вида для экспорта.");
+                if (doc.ActiveView == null) throw new ToolFailure("There is no active view to export.");
                 targets.Add(IdValue(doc.ActiveView.Id));
             }
             foreach (var id in targets)
             {
                 if (!(doc.GetElement(MakeId(id)) is View))
-                    throw new ToolFailure("Элемент " + id + " не является видом или листом для экспорта.");
+                    throw new ToolFailure("Element " + id + " is not a view or sheet that can be exported.");
             }
             if (format == "image" && targets.Count != 1)
-                throw new ToolFailure("Для экспорта изображения укажи ровно один вид или лист (viewIds/sheetIds).");
+                throw new ToolFailure("To export an image, specify exactly one view or sheet (viewIds/sheetIds).");
 #if !REVIT2022_OR_LATER
             if (format == "pdf")
-                throw new ToolFailure("Экспорт PDF через Revit API доступен начиная с Revit 2022. В этой версии используй экспорт DWG/DXF или печать.");
+                throw new ToolFailure("PDF export via the Revit API is available starting with Revit 2022. In this version, use DWG/DXF export or printing.");
 #endif
             var pixelSize = Math.Max(400, Math.Min(4000, Int(args, "pixelSize", 1600)));
             var lines = new List<string>
             {
-                "Экспорт " + format.ToUpperInvariant() + " в папку: " + folder,
-                "Базовое имя файла: " + fileName,
+                "Export " + format.ToUpperInvariant() + " to folder: " + folder,
+                "Base file name: " + fileName,
             };
             if (targets.Count > 0)
             {
-                lines.Add("Видов/листов: " + targets.Count);
+                lines.Add("Views/sheets: " + targets.Count);
                 lines.AddRange(targets.Take(5).Select(id => "  " + DescribeElement(doc, doc.GetElement(MakeId(id)))));
             }
             else
-                lines.Add("Экспортируется вся модель.");
-            return Plan("Экспорт " + format.ToUpperInvariant() + ": " + fileName, lines, new JObject
+                lines.Add("The entire model will be exported.");
+            return Plan("Export " + format.ToUpperInvariant() + ": " + fileName, lines, new JObject
             {
                 ["format"] = format,
                 ["folder"] = folder,
@@ -320,7 +320,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 doc.ExportImage(options);
             }
             var files = Directory.GetFiles(folder).Where(f => !preExisting.Contains(f) || File.GetLastWriteTimeUtc(f) > DateTime.UtcNow.AddMinutes(-1)).OrderBy(f => f).ToList();
-            // Если файлы существовали и перезаписаны, отличаем по времени изменения: берём новые или изменённые за последние минуты и с нужным базовым именем.
+            // If files already existed and were overwritten, distinguish them by modification time: take new or recently modified files matching the base name.
             if (files.Count == 0)
                 files = Directory.GetFiles(folder).Where(f => Path.GetFileName(f).StartsWith(fileName, StringComparison.OrdinalIgnoreCase)).OrderBy(f => f).ToList();
             return new JObject
@@ -361,14 +361,14 @@ namespace RevitIntelligentChat.Plugin.Revit
                     unused.Add(symbol);
             }
             if (unused.Count == 0)
-                return Plan("Очистить неиспользуемое", new[] { "Неиспользуемых семейств и типов не найдено." }, new JObject(), "В модели нет неиспользуемых типов семейств.");
+                return Plan("Purge unused", new[] { "No unused families or types found." }, new JObject(), "The model has no unused family types.");
             var lines = new List<string>
             {
-                "Будет удалено неиспользуемых типов семейств: " + unused.Count,
+                "Unused family types to be deleted: " + unused.Count,
             };
             lines.AddRange(unused.Take(10).Select(s => "  " + (FamilyName(doc, s) + ": " + (s.Name ?? "")).Trim(' ', ':')));
-            if (unused.Count > 10) lines.Add("…и ещё " + (unused.Count - 10));
-            return Plan("Удалить неиспользуемые типы семейств: " + unused.Count, lines, new JObject
+            if (unused.Count > 10) lines.Add("…and " + (unused.Count - 10) + " more");
+            return Plan("Delete unused family types: " + unused.Count, lines, new JObject
             {
                 ["typeIds"] = ToJArray(unused.Select(s => IdValue(s.Id))),
             });
@@ -381,10 +381,10 @@ namespace RevitIntelligentChat.Plugin.Revit
             var deleted = new List<long>();
             var problems = new JArray();
             List<string> warnings;
-            InTransaction(doc, "RevitIntelligentChat: очистка неиспользуемых типов", () =>
+            InTransaction(doc, "RevitIntelligentChat: purge unused types", () =>
             {
-                // Удаляем по одному: часть «неиспользуемых» по счётчику типов может быть занята
-                // (типы витражных профилей, системные семейства и т. п.) — их пропускаем с причиной.
+                // Delete one by one: some "unused" types according to the type count may still be in use
+                // (curtain wall profile types, system families, etc.) — skip them with a reason.
                 foreach (var id in ids)
                 {
                     try
@@ -393,7 +393,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                         if (removed != null && removed.Count > 0)
                             deleted.Add(IdValue(id));
                         else
-                            problems.Add(new JObject { ["elementId"] = IdValue(id), ["reason"] = "Revit не удалил тип" });
+                            problems.Add(new JObject { ["elementId"] = IdValue(id), ["reason"] = "Revit did not delete the type" });
                     }
                     catch (Exception ex)
                     {
@@ -424,23 +424,23 @@ namespace RevitIntelligentChat.Plugin.Revit
             if (id.HasValue)
             {
                 var byId = worksets.FirstOrDefault(w => w.Id.IntegerValue == id.Value);
-                if (byId == null) throw new ToolFailure("Рабочий набор с id " + id.Value + " не найден.");
+                if (byId == null) throw new ToolFailure("Workset with id " + id.Value + " not found.");
                 return byId;
             }
             if (string.IsNullOrWhiteSpace(name))
-                throw new ToolFailure("Укажи имя или id рабочего набора.");
+                throw new ToolFailure("Specify the workset name or id.");
             var exact = worksets.FirstOrDefault(w => string.Equals(w.Name, name, StringComparison.OrdinalIgnoreCase));
             if (exact != null) return exact;
             var partial = worksets.Where(w => (w.Name ?? "").IndexOf(name, StringComparison.OrdinalIgnoreCase) >= 0).ToList();
             if (partial.Count == 1) return partial[0];
-            throw new ToolFailure("Рабочий набор «" + name + "» " + (partial.Count == 0 ? "не найден." : "неоднозначен."));
+            throw new ToolFailure("Workset \"" + name + "\" " + (partial.Count == 0 ? "not found." : "is ambiguous."));
         }
 
         private RevitWritePlan PrepareManageWorksets(UIApplication app, JObject args)
         {
             var doc = RequireDoc(app);
             if (!doc.IsWorkshared)
-                throw new ToolFailure("Модель не является совместной: рабочие наборы недоступны.");
+                throw new ToolFailure("The model is not workshared: worksets are unavailable.");
             var action = RequiredStr(args, "action").ToLowerInvariant();
             var payload = new JObject { ["action"] = action };
             var lines = new List<string>();
@@ -448,9 +448,9 @@ namespace RevitIntelligentChat.Plugin.Revit
             {
                 var name = RequiredStr(args, "name");
                 if (!WorksetTable.IsWorksetNameUnique(doc, name))
-                    throw new ToolFailure("Рабочий набор с именем «" + name + "» уже есть.");
+                    throw new ToolFailure("A workset named \"" + name + "\" already exists.");
                 payload["name"] = name;
-                lines.Add("Создать рабочий набор «" + name + "»");
+                lines.Add("Create workset \"" + name + "\"");
             }
             else if (action == "rename")
             {
@@ -458,7 +458,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 var newName = RequiredStr(args, "newName");
                 payload["worksetId"] = workset.Id.IntegerValue;
                 payload["newName"] = newName;
-                lines.Add("Переименовать рабочий набор «" + workset.Name + "» → «" + newName + "»");
+                lines.Add("Rename workset \"" + workset.Name + "\" → \"" + newName + "\"");
             }
             else if (action == "delete")
             {
@@ -469,15 +469,15 @@ namespace RevitIntelligentChat.Plugin.Revit
                 {
                     var target = FindWorkset(doc, args, "moveTo", "__none");
                     payload["moveToWorksetId"] = target.Id.IntegerValue;
-                    lines.Add("Удалить рабочий набор «" + workset.Name + "», элементы перенести в «" + target.Name + "»");
+                    lines.Add("Delete workset \"" + workset.Name + "\" and move its elements to \"" + target.Name + "\"");
                 }
                 else
                 {
                     payload["moveToWorksetId"] = -1L;
-                    lines.Add("Удалить рабочий набор «" + workset.Name + "» (элементы не переносятся — Revit может отказать, если набор не пуст; укажи moveTo)");
+                    lines.Add("Delete workset \"" + workset.Name + "\" (elements are not moved — Revit may refuse if the workset is not empty; specify moveTo)");
                 }
 #if !REVIT2025_OR_LATER
-                throw new ToolFailure("Удаление рабочих наборов через API доступно начиная с Revit 2025. В этой версии переименуй набор или перенеси элементы вручную.");
+                throw new ToolFailure("Deleting worksets via the API is available starting with Revit 2025. In this version, rename the workset or move its elements manually.");
 #endif
             }
             else if (action == "move_elements")
@@ -485,21 +485,21 @@ namespace RevitIntelligentChat.Plugin.Revit
                 var workset = FindWorkset(doc, args);
                 var ids = RequiredIds(args);
                 var elements = ResolveElements(doc, ids, false);
-                if (elements.Count == 0) throw new ToolFailure("Элементы для переноса не найдены.");
+                if (elements.Count == 0) throw new ToolFailure("No elements found to move.");
                 payload["worksetId"] = workset.Id.IntegerValue;
                 payload["elementIds"] = ToJArray(elements.Select(e => IdValue(e.Id)));
-                lines.Add("Перенести элементов: " + elements.Count + " в рабочий набор «" + workset.Name + "»");
+                lines.Add("Move elements: " + elements.Count + " to workset \"" + workset.Name + "\"");
                 lines.AddRange(DescribeElements(doc, elements, 5));
             }
             else if (action == "set_active")
             {
                 var workset = FindWorkset(doc, args);
                 payload["worksetId"] = workset.Id.IntegerValue;
-                lines.Add("Сделать активным рабочий набор «" + workset.Name + "»");
+                lines.Add("Make workset \"" + workset.Name + "\" active");
             }
             else
-                throw new ToolFailure("action должен быть create, rename, delete, move_elements или set_active.");
-            return Plan("Рабочие наборы: " + action, lines, payload);
+                throw new ToolFailure("action must be create, rename, delete, move_elements, or set_active.");
+            return Plan("Worksets: " + action, lines, payload);
         }
 
         private JObject ApplyManageWorksets(UIApplication app, JObject payload)
@@ -508,12 +508,12 @@ namespace RevitIntelligentChat.Plugin.Revit
             var action = (string)payload["action"];
             List<string> warnings;
             var result = new JObject { ["applied"] = true, ["action"] = action };
-            InTransaction(doc, "RevitIntelligentChat: рабочие наборы", () =>
+            InTransaction(doc, "RevitIntelligentChat: worksets", () =>
             {
                 if (action == "create")
                 {
                     var workset = Workset.Create(doc, (string)payload["name"]);
-                    if (workset == null) throw new ToolFailure("Revit не создал рабочий набор.");
+                    if (workset == null) throw new ToolFailure("Revit did not create the workset.");
                     result["worksetId"] = workset.Id.IntegerValue;
                     result["name"] = workset.Name ?? "";
                 }
@@ -537,7 +537,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                     WorksetTable.DeleteWorkset(doc, worksetId, settings);
                     result["deleted"] = true;
 #else
-                    throw new ToolFailure("Удаление рабочих наборов через API доступно начиная с Revit 2025.");
+                    throw new ToolFailure("Deleting worksets via the API is available starting with Revit 2025.");
 #endif
                 }
                 else if (action == "move_elements")

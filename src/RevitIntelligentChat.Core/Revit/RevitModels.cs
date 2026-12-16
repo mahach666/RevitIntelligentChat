@@ -4,7 +4,7 @@ using Newtonsoft.Json.Linq;
 
 namespace RevitIntelligentChat.Core.Revit
 {
-    /// <summary>Таблица, которую инструмент отдаёт набором результатов разговора (s1, s2, …), а не строками в контекст модели.</summary>
+    /// <summary>Table returned by a tool as a conversation result set (s1, s2, …) instead of rows in the model context.</summary>
     public sealed class RevitTable
     {
         public RevitTable(string title, string[] columns, IList<object[]> rows, string note = null, bool truncated = false, int previewRows = 25)
@@ -25,7 +25,7 @@ namespace RevitIntelligentChat.Core.Revit
         public int PreviewRows { get; }
     }
 
-    /// <summary>Картинка ответа инструмента (снимок вида): уходит модели как изображение, если модель его понимает.</summary>
+    /// <summary>Image returned by a tool (a view snapshot): sent to the model as an image if the model supports images.</summary>
     public sealed class RevitImage
     {
         public RevitImage(string mimeType, byte[] data, string caption = null)
@@ -41,8 +41,8 @@ namespace RevitIntelligentChat.Core.Revit
     }
 
     /// <summary>
-    /// Ответ read-инструмента Revit. Обычный ответ — <see cref="Json"/>; табличный — <see cref="Table"/> (ядро кладёт строки в набор
-    /// разговора и отдаёт модели первые строки). <see cref="Extra"/> добавляет поля к ответу-таблице, <see cref="Images"/> — картинки.
+    /// Result of a Revit read tool. A regular result is <see cref="Json"/>; a tabular one is <see cref="Table"/> (the core puts the rows into a conversation
+    /// set and gives the model the first rows). <see cref="Extra"/> adds fields to a table result, <see cref="Images"/> adds images.
     /// </summary>
     public sealed class RevitReadResult
     {
@@ -57,8 +57,8 @@ namespace RevitIntelligentChat.Core.Revit
     }
 
     /// <summary>
-    /// План изменения модели: что именно будет сделано и что увидит пользователь в карточке подтверждения.
-    /// <see cref="Payload"/> — данные плана для <see cref="IRevitGateway.ApplyWriteAsync"/> (ядра Revit не касаются).
+    /// Model change plan: what exactly will be done and what the user will see in the confirmation card.
+    /// <see cref="Payload"/> is the plan data for <see cref="IRevitGateway.ApplyWriteAsync"/> (the Revit cores do not touch it).
     /// </summary>
     public sealed class RevitWritePlan
     {
@@ -68,7 +68,7 @@ namespace RevitIntelligentChat.Core.Revit
         public JObject Payload { get; set; }
     }
 
-    /// <summary>Ошибка инструмента Revit с коротким кодом для журнала (текст безопасен для журнала и модели).</summary>
+    /// <summary>Revit tool error with a short log code (the text is safe for logs and the model).</summary>
     public sealed class RevitToolException : Exception
     {
         public RevitToolException(string message, string code = null) : base(message)

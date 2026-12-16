@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -19,7 +19,7 @@ namespace RevitIntelligentChat.Plugin.Revit
         {
             var ui = app?.ActiveUIDocument;
             if (ui == null || ui.Document == null)
-                throw new ToolFailure("В Revit не открыт документ. Открой модель и повтори вызов.");
+                throw new ToolFailure("No document is open in Revit. Open a model and try again.");
             return ui;
         }
 
@@ -27,7 +27,7 @@ namespace RevitIntelligentChat.Plugin.Revit
 
         private static string ViewTypeName(View view) => view == null ? "" : view.ViewType.ToString();
 
-        // Не у всех видов (листы, таблицы, браузеры…) есть дисциплина/масштаб/детализация: свойства бросают InvalidOperationException.
+        // Not all views (sheets, schedules, browsers, etc.) have discipline/scale/detail level: those properties throw InvalidOperationException.
         private static string SafeViewDiscipline(View view)
         {
             try { return view == null ? "" : view.Discipline.ToString(); } catch (Exception) { return ""; }
@@ -121,7 +121,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             if (string.IsNullOrWhiteSpace(text))
             {
                 if (required)
-                    throw new ToolFailure("Не задан уровень (level).");
+                    throw new ToolFailure("Level (level) was not specified.");
                 return null;
             }
             var trimmed = text.Trim();
@@ -139,7 +139,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             if (partial != null)
                 return partial;
             if (required)
-                throw new ToolFailure("Уровень «" + text + "» не найден. Уровни модели: " + string.Join(", ", levels.Select(l => l.Name)));
+                throw new ToolFailure("Level '" + text + "' was not found. Model levels: " + string.Join(", ", levels.Select(l => l.Name)));
             return null;
         }
 
@@ -150,7 +150,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             {
                 var view = doc.GetElement(MakeId(viewId.Value)) as View;
                 if (view == null)
-                    throw new ToolFailure("Вид с id " + viewId.Value + " не найден.");
+                    throw new ToolFailure("View with id " + viewId.Value + " was not found.");
                 return view;
             }
             var name = Str(args, nameName);
@@ -163,7 +163,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 var partial = views.Where(v => (v.Name ?? "").IndexOf(name, StringComparison.OrdinalIgnoreCase) >= 0).ToList();
                 if (partial.Count == 1)
                     return partial[0];
-                throw new ToolFailure("Вид «" + name + "» " + (partial.Count == 0 ? "не найден." : "неоднозначен: " + string.Join(", ", partial.Take(10).Select(v => v.Name))));
+                throw new ToolFailure("View '" + name + "' " + (partial.Count == 0 ? "was not found." : "is ambiguous: " + string.Join(", ", partial.Take(10).Select(v => v.Name))));
             }
             return doc.ActiveView;
         }
@@ -175,12 +175,12 @@ namespace RevitIntelligentChat.Plugin.Revit
             {
                 var schedule = doc.GetElement(MakeId(scheduleId.Value)) as ViewSchedule;
                 if (schedule == null)
-                    throw new ToolFailure("Таблица с id " + scheduleId.Value + " не найдена.");
+                    throw new ToolFailure("Schedule with id " + scheduleId.Value + " was not found.");
                 return schedule;
             }
             var name = Str(doc != null ? args : args, "scheduleName");
             if (string.IsNullOrWhiteSpace(name))
-                throw new ToolFailure("Укажи scheduleId или scheduleName.");
+                throw new ToolFailure("Specify scheduleId or scheduleName.");
             var schedules = new FilteredElementCollector(doc).OfClass(typeof(ViewSchedule)).Cast<ViewSchedule>().ToList();
             var exact = schedules.FirstOrDefault(s => string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase));
             if (exact != null)
@@ -188,7 +188,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             var partial = schedules.Where(s => (s.Name ?? "").IndexOf(name, StringComparison.OrdinalIgnoreCase) >= 0).ToList();
             if (partial.Count == 1)
                 return partial[0];
-            throw new ToolFailure("Таблица «" + name + "» " + (partial.Count == 0 ? "не найдена." : "неоднозначна: " + string.Join(", ", partial.Take(10).Select(s => s.Name))));
+            throw new ToolFailure("Schedule '" + name + "' " + (partial.Count == 0 ? "was not found." : "is ambiguous: " + string.Join(", ", partial.Take(10).Select(s => s.Name))));
         }
 
         private static Phase ResolvePhase(Document doc, string text, bool required = true)
@@ -196,7 +196,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             if (string.IsNullOrWhiteSpace(text))
             {
                 if (required)
-                    throw new ToolFailure("Не задана фаза (phase).");
+                    throw new ToolFailure("Phase (phase) was not specified.");
                 return null;
             }
             var trimmed = text.Trim();
@@ -214,7 +214,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             if (partial != null)
                 return partial;
             if (required)
-                throw new ToolFailure("Фаза «" + text + "» не найдена. Фазы модели: " + string.Join(", ", phases.Select(p => p.Name)));
+                throw new ToolFailure("Phase '" + text + "' was not found. Model phases: " + string.Join(", ", phases.Select(p => p.Name)));
             return null;
         }
 
@@ -231,7 +231,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 return RevitReadResult.FromJson(new JObject
                 {
                     ["document"] = JValue.CreateNull(),
-                    ["message"] = "В Revit не открыт документ. Открой модель.",
+                    ["message"] = "No document is open in Revit. Open a model.",
                 });
             var info = doc.ProjectInformation;
             var project = new JObject
@@ -333,7 +333,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 return RevitReadResult.FromJson(new JObject
                 {
                     ["document"] = JValue.CreateNull(),
-                    ["message"] = "В Revit не открыт документ.",
+                    ["message"] = "No document is open in Revit.",
                     ["openDocuments"] = DocumentsJson(app, null),
                 });
             var selectedIds = new List<long>();
@@ -492,7 +492,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 }
             }
             rows = rows.OrderByDescending(r => (int)r[3]).ThenBy(r => (string)r[2]).ToList();
-            return RevitReadResult.FromTable(new RevitTable("Категории модели", new[] { "id", "builtInCategory", "name", "instances", "types" }, rows));
+            return RevitReadResult.FromTable(new RevitTable("Model categories", new[] { "id", "builtInCategory", "name", "instances", "types" }, rows));
         }
 
         // ---- list_levels ----
@@ -514,7 +514,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                     levelViews.Count, string.Join(",", levelViews.Select(v => IdValue(v.Id))),
                 });
             }
-            return RevitReadResult.FromTable(new RevitTable("Уровни", new[] { "id", "name", "elevation_mm", "projectElevation_mm", "planViews", "planViewIds" }, rows));
+            return RevitReadResult.FromTable(new RevitTable("Levels", new[] { "id", "name", "elevation_mm", "projectElevation_mm", "planViews", "planViewIds" }, rows));
         }
 
         // ---- list_grids ----
@@ -538,7 +538,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                     Round(ToMm(curve.Length)),
                 });
             }
-            return RevitReadResult.FromTable(new RevitTable("Оси", new[] { "id", "name", "isCurved", "start_x_mm", "start_y_mm", "start_z_mm", "end_x_mm", "end_y_mm", "end_z_mm", "length_mm" }, rows));
+            return RevitReadResult.FromTable(new RevitTable("Grids", new[] { "id", "name", "isCurved", "start_x_mm", "start_y_mm", "start_z_mm", "end_x_mm", "end_y_mm", "end_z_mm", "length_mm" }, rows));
         }
 
         private static Dictionary<long, string> SheetNumbersByView(Document doc)
@@ -632,7 +632,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 });
             }
             rows = rows.OrderBy(r => (string)r[2]).ThenBy(r => (string)r[1]).Cast<object[]>().ToList();
-            return RevitReadResult.FromTable(new RevitTable("Виды", new[] { "id", "name", "type", "level", "scale", "template", "detailLevel", "discipline", "phase", "isActive", "sheet" }, rows));
+            return RevitReadResult.FromTable(new RevitTable("Views", new[] { "id", "name", "type", "level", "scale", "template", "detailLevel", "discipline", "phase", "isActive", "sheet" }, rows));
         }
 
         private RevitReadResult ListViewTemplates(UIApplication app)
@@ -643,7 +643,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             {
                 rows.Add(new object[] { IdValue(view.Id), view.Name ?? "", ViewTypeName(view), SafeViewScale(view), SafeViewDetailLevel(view) });
             }
-            return RevitReadResult.FromTable(new RevitTable("Шаблоны видов", new[] { "id", "name", "type", "scale", "detailLevel" }, rows));
+            return RevitReadResult.FromTable(new RevitTable("View templates", new[] { "id", "name", "type", "scale", "detailLevel" }, rows));
         }
 
         // ---- sheets ----
@@ -776,7 +776,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                     string.Join("; ", ((JArray)s["revisions"]).Cast<JObject>().Select(r => ((string)r["number"] + " " + (string)r["description"]).Trim())),
                 });
             }
-            return RevitReadResult.FromTable(new RevitTable("Листы", new[] { "id", "number", "name", "titleBlock", "viewports", "schedules", "revisions" }, rows));
+            return RevitReadResult.FromTable(new RevitTable("Sheets", new[] { "id", "number", "name", "titleBlock", "viewports", "schedules", "revisions" }, rows));
         }
 
         private RevitReadResult GetSheetContent(UIApplication app, JObject args)
@@ -784,10 +784,10 @@ namespace RevitIntelligentChat.Plugin.Revit
             var doc = RequireDoc(app);
             var sheetId = OptLong(args, "sheetId");
             if (!sheetId.HasValue)
-                throw new ToolFailure("Не задан sheetId.");
+                throw new ToolFailure("sheetId was not specified.");
             var sheet = doc.GetElement(MakeId(sheetId.Value)) as ViewSheet;
             if (sheet == null)
-                throw new ToolFailure("Лист с id " + sheetId.Value + " не найден.");
+                throw new ToolFailure("Sheet with id " + sheetId.Value + " was not found.");
             return RevitReadResult.FromJson(SheetContent(doc, sheet, true));
         }
 
@@ -819,7 +819,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                     rev.IssuedBy ?? "", rev.IssuedTo ?? "", rev.Issued, rev.SequenceNumber, string.Join(", ", sheetNumbers),
                 });
             }
-            return RevitReadResult.FromTable(new RevitTable("Ревизии", new[] { "id", "number", "date", "description", "issuedBy", "issuedTo", "issued", "sequence", "sheets" }, rows));
+            return RevitReadResult.FromTable(new RevitTable("Revisions", new[] { "id", "number", "date", "description", "issuedBy", "issuedTo", "issued", "sequence", "sheets" }, rows));
         }
 
         // ---- phases ----
@@ -902,7 +902,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             }
             catch (Exception ex)
             {
-                units["note"] = "Не удалось прочитать единицы проекта: " + ex.Message;
+                units["note"] = "Failed to read project units: " + ex.Message;
             }
             var result = new JObject { ["project"] = project, ["units"] = units };
             try
@@ -979,9 +979,9 @@ namespace RevitIntelligentChat.Plugin.Revit
             }
             catch (Exception ex)
             {
-                rows.Add(new object[] { "", "Не удалось прочитать таблицу ключевых примечаний: " + ex.Message, "" });
+                rows.Add(new object[] { "", "Failed to read the keynote table: " + ex.Message, "" });
             }
-            return RevitReadResult.FromTable(new RevitTable("Ключевые примечания", new[] { "key", "description", "parentKey" }, rows));
+            return RevitReadResult.FromTable(new RevitTable("Keynotes", new[] { "key", "description", "parentKey" }, rows));
         }
 
         // ---- schedules ----
@@ -1017,7 +1017,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                     def != null ? def.GetFieldCount() : 0, sheetNumber ?? "",
                 });
             }
-            return RevitReadResult.FromTable(new RevitTable("Таблицы", new[] { "id", "name", "type", "category", "fields", "sheet" }, rows));
+            return RevitReadResult.FromTable(new RevitTable("Schedules", new[] { "id", "name", "type", "category", "fields", "sheet" }, rows));
         }
 
         private RevitReadResult GetScheduleData(UIApplication app, JObject args)
@@ -1055,7 +1055,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 ["offset"] = offset,
                 ["truncated"] = body != null && offset + rows.Count < (body.LastRowNumber - body.FirstRowNumber + 1),
             };
-            return RevitReadResult.FromTable(new RevitTable("Данные таблицы «" + schedule.Name + "»", columns.ToArray(), rows, previewRows: 25), extra);
+            return RevitReadResult.FromTable(new RevitTable("Schedule data '" + schedule.Name + "'", columns.ToArray(), rows, previewRows: 25), extra);
         }
 
         private static string FilterTypeText(ScheduleFilter filter)
@@ -1175,7 +1175,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                     m.Transparency, description,
                 });
             }
-            return RevitReadResult.FromTable(new RevitTable("Материалы", new[] { "id", "name", "class", "color", "transparency", "description" }, rows));
+            return RevitReadResult.FromTable(new RevitTable("Materials", new[] { "id", "name", "class", "color", "transparency", "description" }, rows));
         }
 
         // ---- rooms / areas / spaces ----
@@ -1187,8 +1187,8 @@ namespace RevitIntelligentChat.Plugin.Revit
             var levelFilter = Str(args, "level");
             var includeUnplaced = Bool(args, "includeUnplaced", false);
             var rows = new List<object[]>();
-            // Room/Area/Space нельзя передавать в OfClass напрямую (исключение «not in Revit's native object model»):
-            // берём общий нативный SpatialElement и фильтруем по типу через LINQ.
+            // Room/Area/Space cannot be passed to OfClass directly (throws "not in Revit's native object model"):
+            // use the common native SpatialElement base and filter by type via LINQ.
             var spatialElements = new FilteredElementCollector(doc).OfClass(typeof(SpatialElement)).Cast<SpatialElement>().ToList();
             if (kind == "area")
             {
@@ -1240,9 +1240,9 @@ namespace RevitIntelligentChat.Plugin.Revit
             }
             else
             {
-                throw new ToolFailure("kind должен быть room, area или space.");
+                throw new ToolFailure("kind must be room, area, or space.");
             }
-            return RevitReadResult.FromTable(new RevitTable("Помещения (" + kind + ")", new[] { "id", "number", "name", "level", "area_m2", "volume_m3", "perimeter_mm", "placed" }, rows));
+            return RevitReadResult.FromTable(new RevitTable("Rooms (" + kind + ")", new[] { "id", "number", "name", "level", "area_m2", "volume_m3", "perimeter_mm", "placed" }, rows));
         }
 
         private RevitReadResult GetRoomBoundaries(UIApplication app, JObject args)
@@ -1250,11 +1250,11 @@ namespace RevitIntelligentChat.Plugin.Revit
             var doc = RequireDoc(app);
             var roomId = OptLong(args, "roomId");
             if (!roomId.HasValue)
-                throw new ToolFailure("Не задан roomId.");
+                throw new ToolFailure("roomId was not specified.");
             var element = GetElement(doc, roomId.Value);
             SpatialElement spatial = element as Room ?? (SpatialElement)(element as Area) ?? (element as Space);
             if (spatial == null)
-                throw new ToolFailure("Элемент " + roomId.Value + " не является помещением, зоной или пространством.");
+                throw new ToolFailure("Element " + roomId.Value + " is not a room, area, or space.");
             var options = new SpatialElementBoundaryOptions();
             var loops = new JArray();
             foreach (var loop in spatial.GetBoundarySegments(options) ?? new List<IList<BoundarySegment>>())
@@ -1310,7 +1310,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 {
                     rows.Add(new object[] { group.Key, group.Count(), "" });
                 }
-                return RevitReadResult.FromTable(new RevitTable("Предупреждения модели", new[] { "warning", "count", "elements" }, rows));
+                return RevitReadResult.FromTable(new RevitTable("Model warnings", new[] { "warning", "count", "elements" }, rows));
             }
             var count = 0;
             foreach (var warning in warnings)
@@ -1331,7 +1331,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 }
                 rows.Add(new object[] { IdValue(warning.GetFailureDefinitionId() != null ? ElementId.InvalidElementId : ElementId.InvalidElementId), text, string.Join(",", ids) });
             }
-            return RevitReadResult.FromTable(new RevitTable("Предупреждения модели", new[] { "id", "warning", "elementIds" }, rows));
+            return RevitReadResult.FromTable(new RevitTable("Model warnings", new[] { "id", "warning", "elementIds" }, rows));
         }
 
         // ---- worksets ----
@@ -1340,7 +1340,7 @@ namespace RevitIntelligentChat.Plugin.Revit
         {
             var doc = RequireDoc(app);
             if (!doc.IsWorkshared)
-                return RevitReadResult.FromJson(new JObject { ["isWorkshared"] = false, ["worksets"] = new JArray(), ["message"] = "Модель не является совместной: рабочих наборов нет." });
+                return RevitReadResult.FromJson(new JObject { ["isWorkshared"] = false, ["worksets"] = new JArray(), ["message"] = "The model is not workshared: there are no worksets." });
             var includeOwnership = Bool(args, "includeOwnership", false);
             var table = doc.GetWorksetTable();
             var worksets = new JArray();
@@ -1362,7 +1362,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             }
             catch (Exception ex)
             {
-                return RevitReadResult.FromJson(new JObject { ["isWorkshared"] = true, ["message"] = "Не удалось прочитать рабочие наборы: " + ex.Message });
+                return RevitReadResult.FromJson(new JObject { ["isWorkshared"] = true, ["message"] = "Failed to read worksets: " + ex.Message });
             }
             var result = new JObject { ["isWorkshared"] = true, ["worksets"] = worksets };
             if (includeOwnership)
@@ -1449,7 +1449,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                     continue;
                 rows.Add(new object[] { IdValue(e.Id), kind, name, path, loaded.HasValue ? (object)loaded.Value : "", pinned });
             }
-            return RevitReadResult.FromTable(new RevitTable("Связи и импорт", new[] { "id", "kind", "name", "path", "loaded", "pinned" }, rows));
+            return RevitReadResult.FromTable(new RevitTable("Links and imports", new[] { "id", "kind", "name", "path", "loaded", "pinned" }, rows));
         }
 
         private RevitReadResult SharedCoordinates(UIApplication app)
@@ -1509,7 +1509,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             {
                 view = doc.GetElement(MakeId(viewId.Value)) as View;
                 if (view == null)
-                    throw new ToolFailure("Вид с id " + viewId.Value + " не найден.");
+                    throw new ToolFailure("View with id " + viewId.Value + " was not found.");
             }
             var rows = new List<object[]>();
             foreach (ParameterFilterElement filter in new FilteredElementCollector(doc).OfClass(typeof(ParameterFilterElement)).Cast<ParameterFilterElement>().OrderBy(f => f.Name))
@@ -1529,7 +1529,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 }
                 rows.Add(new object[] { IdValue(filter.Id), filter.Name ?? "", categories, applied });
             }
-            return RevitReadResult.FromTable(new RevitTable("Фильтры вида", new[] { "id", "name", "categories", "appliedToView" }, rows));
+            return RevitReadResult.FromTable(new RevitTable("View filters", new[] { "id", "name", "categories", "appliedToView" }, rows));
         }
     }
 }

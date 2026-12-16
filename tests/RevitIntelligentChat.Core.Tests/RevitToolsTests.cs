@@ -41,7 +41,7 @@ namespace RevitIntelligentChat.Core.Tests
                 PrepareArguments.Add((JObject)arguments.DeepClone());
                 var plan = OnPrepare != null
                     ? OnPrepare(tool, arguments)
-                    : new RevitWritePlan { Title = "Изменить: " + tool, Lines = new[] { "Строка 1", "Строка 2" }, Payload = new JObject { ["tool"] = tool } };
+                    : new RevitWritePlan { Title = "Change: " + tool, Lines = new[] { "Line 1", "Line 2" }, Payload = new JObject { ["tool"] = tool } };
                 return Task.FromResult(plan);
             }
 
@@ -81,7 +81,7 @@ namespace RevitIntelligentChat.Core.Tests
         public void Catalog_IsLargeUniqueAndConsistent()
         {
             var (tools, _, _, _) = Create();
-            Assert.True(tools.AllTools.Count >= 100, "Ожидается не менее 100 инструментов, есть " + tools.AllTools.Count);
+            Assert.True(tools.AllTools.Count >= 100, "Expected at least 100 tools, got " + tools.AllTools.Count);
             Assert.Equal(tools.AllTools.Count, tools.AllTools.Select(t => t.Name).Distinct(StringComparer.Ordinal).Count());
             var groups = new HashSet<string>(RevitToolGroups.Declared.Select(g => g.Id));
             foreach (var tool in tools.AllTools)
@@ -135,8 +135,8 @@ namespace RevitIntelligentChat.Core.Tests
             var result = await tools.CallAsync("create_levels", Parse("{\"levels\":[{\"name\":\"L1\",\"elevation\":0}]}"), CancellationToken.None);
             Assert.False(result.IsError, result.Text);
             Assert.Single(confirmations.Requests);
-            Assert.Equal("Изменить: create_levels", confirmations.Requests[0].Title);
-            Assert.Equal(new[] { "Строка 1", "Строка 2" }, confirmations.Requests[0].Lines);
+            Assert.Equal("Change: create_levels", confirmations.Requests[0].Title);
+            Assert.Equal(new[] { "Line 1", "Line 2" }, confirmations.Requests[0].Lines);
             Assert.Single(gateway.PrepareCalls);
             Assert.Single(gateway.ApplyCalls);
             Assert.True((bool)JObject.Parse(result.Text)["applied"]);
@@ -171,7 +171,7 @@ namespace RevitIntelligentChat.Core.Tests
         public async Task Write_NothingToDo_ReturnsMessageWithoutCard()
         {
             var (tools, gateway, confirmations, _) = Create();
-            gateway.OnPrepare = (tool, args) => new RevitWritePlan { Title = "Ничего", Lines = new string[0], Payload = new JObject(), NothingToDo = "Нечего менять" };
+            gateway.OnPrepare = (tool, args) => new RevitWritePlan { Title = "Nothing", Lines = new string[0], Payload = new JObject(), NothingToDo = "Nothing to change" };
             var result = await tools.CallAsync("delete_elements", new JObject(), CancellationToken.None);
             Assert.False(result.IsError, result.Text);
             Assert.Contains("nothingToDo", result.Text);
@@ -203,7 +203,7 @@ namespace RevitIntelligentChat.Core.Tests
             Assert.DoesNotContain(tools.ListTools(), t => t.Name == "analyze_mep_network");
             var result = await tools.CallAsync("analyze_mep_network", new JObject(), CancellationToken.None);
             Assert.True(result.IsError);
-            Assert.Contains("выключена", result.Text);
+            Assert.Contains("disabled", result.Text);
             Assert.Empty(gateway.ReadCalls);
         }
 
@@ -225,7 +225,7 @@ namespace RevitIntelligentChat.Core.Tests
         {
             var (tools, gateway, _, _) = Create();
             var store = new DataSetStore();
-            gateway.OnRead = (tool, args) => RevitReadResult.FromTable(new RevitTable("Таблица", new[] { "a", "b" }, new List<object[]>
+            gateway.OnRead = (tool, args) => RevitReadResult.FromTable(new RevitTable("Table", new[] { "a", "b" }, new List<object[]>
             {
                 new object[] { 1L, "x" }, new object[] { 2L, "y" }, new object[] { 3L, "z" },
             }, previewRows: 2), new JObject { ["extra"] = 7 });
@@ -249,7 +249,7 @@ namespace RevitIntelligentChat.Core.Tests
             gateway.OnRead = (tool, args) =>
             {
                 var r = RevitReadResult.FromJson(new JObject { ["viewId"] = 5 });
-                r.Images = new List<RevitImage> { new RevitImage("image/png", new byte[] { 1, 2, 3 }, "Вид") };
+                r.Images = new List<RevitImage> { new RevitImage("image/png", new byte[] { 1, 2, 3 }, "View") };
                 return r;
             };
             var result = await tools.CallAsync("capture_view", new JObject(), CancellationToken.None);
@@ -268,7 +268,7 @@ namespace RevitIntelligentChat.Core.Tests
             {
                 new object[] { 10L, "Mark", "A-1" },
                 new object[] { 11L, "Mark", "A-2" },
-            }, "Параметры", out _);
+            }, "Parameters", out _);
             McpToolResult result;
             using (DataSetScope.Enter(store))
                 result = await tools.CallAsync("set_parameters", new JObject { ["set"] = "s1", ["dryRun"] = true }, CancellationToken.None);
@@ -290,7 +290,7 @@ namespace RevitIntelligentChat.Core.Tests
             store.Add(new[] { "id", "name" }, new[]
             {
                 new object[] { 5L, "a" }, new object[] { 6L, "b" },
-            }, "Элементы", out _);
+            }, "Elements", out _);
             using (DataSetScope.Enter(store))
             {
                 var result = await tools.CallAsync("delete_elements", new JObject { ["set"] = "s1", ["dryRun"] = true }, CancellationToken.None);

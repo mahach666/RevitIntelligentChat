@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <Version>0.1.0</Version>
-    <!-- Версия общего чата (пакеты NetIntelligentChat.Core и NetIntelligentChat.Sources на nuget.org): одна на все проекты -->
+    <!-- Shared chat version (NetIntelligentChat.Core and NetIntelligentChat.Sources packages on nuget.org): the same for all projects -->
     <NicVersion>0.1.10</NicVersion>
     <Authors>mahach666</Authors>
     <Copyright>Copyright (c) 2026 mahach666</Copyright>
@@ -14,7 +14,7 @@
     <Nullable>disable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
     <IsPackable>false</IsPackable>
-    <!-- Сборка net48 на Linux (проверка в облаке) требует этого флага, на Windows он ничего не меняет -->
+    <!-- Building net48 on Linux (cloud CI check) requires this flag; on Windows it changes nothing -->
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <PublishRepositoryUrl>true</PublishRepositoryUrl>
     <EmbedUntrackedSources>true</EmbedUntrackedSources>

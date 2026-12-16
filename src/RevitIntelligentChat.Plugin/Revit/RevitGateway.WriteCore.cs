@@ -39,7 +39,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                                 {
                                     var failing = message.GetFailingElementIds();
                                     if (failing != null && failing.Count > 0)
-                                        text += " (элементы: " + string.Join(", ", failing.Select(IdValue)) + ")";
+                                        text += " (elements: " + string.Join(", ", failing.Select(IdValue)) + ")";
                                 }
                                 catch (Exception)
                                 {
@@ -59,7 +59,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             }
         }
 
-        /// <summary>Выполняет изменение одной транзакцией Revit: предупреждения гасятся и попадают в ответ, ошибки откатывают транзакцию.</summary>
+        /// <summary>Applies a change in a single Revit transaction: warnings are suppressed and returned in the response, errors roll back the transaction.</summary>
         private static T InTransaction<T>(Document doc, string name, Func<T> body, out List<string> warnings)
         {
             warnings = new List<string>();
@@ -78,8 +78,8 @@ namespace RevitIntelligentChat.Plugin.Revit
                     warnings.AddRange(failures.Warnings.Take(20));
                     if (status != TransactionStatus.Committed)
                     {
-                        var reason = failures.Errors.Count > 0 ? string.Join("; ", failures.Errors.Take(3)) : "транзакция откатана Revit (" + status + ")";
-                        throw new ToolFailure("Revit не применил изменение: " + reason);
+                        var reason = failures.Errors.Count > 0 ? string.Join("; ", failures.Errors.Take(3)) : "transaction rolled back by Revit (" + status + ")";
+                        throw new ToolFailure("Revit did not apply the change: " + reason);
                     }
                     return result;
                 }
@@ -164,14 +164,14 @@ namespace RevitIntelligentChat.Plugin.Revit
                 case "purge_unused": return PreparePurgeUnused(app, args);
                 case "manage_worksets": return PrepareManageWorksets(app, args);
                 default:
-                    throw new ToolFailure("Инструмент «" + tool + "» ещё не реализован.");
+                    throw new ToolFailure("Tool \"" + tool + "\" is not implemented yet.");
             }
         }
 
         private JObject ApplyWriteOnUiThread(UIApplication app, string tool, RevitWritePlan plan)
         {
             if (plan == null)
-                throw new ToolFailure("Нет плана изменения.");
+                throw new ToolFailure("No write plan provided.");
             var payload = plan.Payload ?? new JObject();
             switch (tool)
             {
@@ -236,7 +236,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 case "purge_unused": return ApplyPurgeUnused(app, payload);
                 case "manage_worksets": return ApplyManageWorksets(app, payload);
                 default:
-                    throw new ToolFailure("Инструмент «" + tool + "» ещё не поддерживает применение.");
+                    throw new ToolFailure("Tool \"" + tool + "\" does not support applying changes yet.");
             }
         }
 
@@ -261,7 +261,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             var name = SafeElementName(element);
             var label = !string.IsNullOrEmpty(family) && !string.IsNullOrEmpty(type) ? family + ": " + type : (!string.IsNullOrEmpty(type) ? type : name);
             if (!string.IsNullOrEmpty(name) && name != label && !string.IsNullOrEmpty(category))
-                label = label + " («" + name + "»)";
+                label = label + " (\"" + name + "\")";
             return "#" + IdValue(element.Id) + " " + category + (string.IsNullOrEmpty(label) ? "" : " " + label);
         }
 
@@ -270,7 +270,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             var list = elements.Where(e => e != null).ToList();
             var lines = list.Take(max).Select(e => DescribeElement(doc, e)).ToList();
             if (list.Count > max)
-                lines.Add("…и ещё " + (list.Count - max));
+                lines.Add("…and " + (list.Count - max) + " more");
             return lines;
         }
 
@@ -283,7 +283,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 if (element == null)
                 {
                     if (required)
-                        throw new ToolFailure("Элемент с id " + id + " не найден в активной модели.");
+                        throw new ToolFailure("Element with id " + id + " not found in the active model.");
                     continue;
                 }
                 if (!result.Any(e => e.Id == element.Id))
@@ -296,20 +296,20 @@ namespace RevitIntelligentChat.Plugin.Revit
         {
             var ids = Ids(args, name);
             if (ids.Count == 0)
-                throw new ToolFailure("Не задан список элементов " + name + ".");
+                throw new ToolFailure("Element list " + name + " is not specified.");
             return ids;
         }
 
-        /// <summary>Ищет тип элемента по typeId или typeName («Семейство: Тип» или имя типа); при необходимости — первый подходящий.</summary>
+        /// <summary>Finds an element type by typeId or typeName ("Family: Type" or the type name); optionally falls back to the first matching type.</summary>
         private static ElementType ResolveType(Document doc, JObject args, Type requiredBase, Func<ElementType, bool> predicate = null, bool allowDefault = false,
-            string typeNameField = "typeName", string typeIdField = "typeId", string what = "тип")
+            string typeNameField = "typeName", string typeIdField = "typeId", string what = "type")
         {
             var typeId = OptLong(args, typeIdField);
             if (typeId.HasValue)
             {
                 var byId = doc.GetElement(MakeId(typeId.Value)) as ElementType;
                 if (byId == null || !requiredBase.IsInstanceOfType(byId) || (predicate != null && !predicate(byId)))
-                    throw new ToolFailure("Элемент " + typeId.Value + " не подходит как " + what + ".");
+                    throw new ToolFailure("Element " + typeId.Value + " is not a valid " + what + ".");
                 return byId;
             }
             var typeName = Str(args, typeNameField);
@@ -326,19 +326,19 @@ namespace RevitIntelligentChat.Plugin.Revit
                 if (partial.Count == 1)
                     return partial[0];
                 if (partial.Count > 1)
-                    throw new ToolFailure("Тип «" + typeName + "» неоднозначен: " + string.Join(", ", partial.Take(8).Select(t => FamilyName(doc, t) + ": " + t.Name)));
-                throw new ToolFailure("Тип «" + typeName + "» не найден. Доступные: " + string.Join(", ", all.Take(12).Select(t => FamilyName(doc, t) + ": " + t.Name)));
+                    throw new ToolFailure("Type \"" + typeName + "\" is ambiguous: " + string.Join(", ", partial.Take(8).Select(t => FamilyName(doc, t) + ": " + t.Name)));
+                throw new ToolFailure("Type \"" + typeName + "\" not found. Available: " + string.Join(", ", all.Take(12).Select(t => FamilyName(doc, t) + ": " + t.Name)));
             }
             if (allowDefault && all.Count > 0)
                 return all.OrderBy(t => FamilyName(doc, t)).ThenBy(t => t.Name).First();
-            throw new ToolFailure("Не задан тип (" + typeNameField + " или " + typeIdField + ").");
+            throw new ToolFailure("Type is not specified (" + typeNameField + " or " + typeIdField + ").");
         }
 
         private static Level DefaultLevel(Document doc)
         {
             var levels = new FilteredElementCollector(doc).OfClass(typeof(Level)).Cast<Level>().ToList();
             if (levels.Count == 0)
-                throw new ToolFailure("В модели нет уровней: создай уровень через create_levels.");
+                throw new ToolFailure("The model has no levels: create a level with create_levels.");
             var zero = levels.OrderBy(l => Math.Abs(l.Elevation)).First();
             return zero;
         }
@@ -346,7 +346,7 @@ namespace RevitIntelligentChat.Plugin.Revit
         private static CurveLoop LoopFromPoints(JArray points, double zFeet)
         {
             if (points == null || points.Count < 3)
-                throw new ToolFailure("Для контура нужно не менее трёх точек.");
+                throw new ToolFailure("A boundary requires at least three points.");
             var xyz = new List<XYZ>();
             foreach (var token in points)
             {
@@ -358,7 +358,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             if (xyz.Count > 1 && xyz[0].IsAlmostEqualTo(xyz[xyz.Count - 1]))
                 xyz.RemoveAt(xyz.Count - 1);
             if (xyz.Count < 3)
-                throw new ToolFailure("Контур должен содержать не менее трёх различных точек.");
+                throw new ToolFailure("The boundary must contain at least three distinct points.");
             var curves = new List<Curve>();
             for (var i = 0; i < xyz.Count; i++)
             {

@@ -1,138 +1,138 @@
-# Архитектура
+# Architecture
 
-## Общая схема
+## Overview
 
 ```
-Revit (UI-поток)
-  RevitApp (OnStartup) ──► панель DockablePane + лента «Чат с ИИ»
+Revit (UI thread)
+  RevitApp (OnStartup) ──► DockablePane panel + ribbon "Chat with AI"
         │
   OpenChatCommand ──► RevitChatHost.EnsureStarted(uiApp)
         │                    │
         │                    ├─ ChatHostBuilder(RevitProfile.Create(), Dispatcher)
-        │                    ├─ RevitChatSurface (панель / окно)
-        │                    ├─ RevitTools (Core, 112 инструментов)
+        │                    ├─ RevitChatSurface (panel / window)
+        │                    ├─ RevitTools (Core, 112 tools)
         │                    ├─ StandardModules + ExternalEnginesModule
         │                    └─ RevitGateway ──► RevitApiExecutor (ExternalEvent)
         │
-  ChatView (NetIntelligentChat.Wpf) ◄─► ChatHost / агент (фоновый поток)
+  ChatView (NetIntelligentChat.Wpf) ◄─► ChatHost / agent (background thread)
                                              │
                                        RevitTools.CallAsync
                                              │ ReadAsync /
                                              │ PrepareWriteAsync / ApplyWriteAsync
-                                       RevitGateway (UI-поток Revit)
+                                       RevitGateway (Revit UI thread)
                                              │
                                        Revit API (Document, Transaction)
 ```
 
-## Проекты
+## Projects
 
 ### `RevitIntelligentChat.Core` (`netstandard2.0`)
 
-Не ссылается на Revit API и WPF. Зависит от `NetIntelligentChat.Core` `0.1.10`.
+Does not reference the Revit API or WPF. Depends on `NetIntelligentChat.Core` `0.1.10`.
 
-- `Revit/RevitTools*.cs` — описание и обработка 112 инструментов (`IMcpToolProvider`, `IToolCatalog`), разбитые по partial-файлам: `Read`, `Edit`, `Documentation`, `Families`, `Analysis`, `Mep`, `Links`, `Documents`.
+- `Revit/RevitTools*.cs` — definition and handling of 112 tools (`IMcpToolProvider`, `IToolCatalog`), split across partial files: `Read`, `Edit`, `Documentation`, `Families`, `Analysis`, `Mep`, `Links`, `Documents`.
 - `Revit/RevitModels.cs` — `RevitReadResult`, `RevitWritePlan`, `RevitTable`, `RevitImage`, `RevitToolException`, `ToolFailure`.
-- `Revit/IRevitGateway.cs` — контракт с надстройкой: `ReadAsync`, `PrepareWriteAsync`, `ApplyWriteAsync`.
-- `Revit/RevitSchema.cs` — помощники JSON-схем (`ToolArgs.Schema`, `Str`, `Int`, `Enum`, `Obj`, `Strs`, `Ids`, `Point`, `Vector`, `Array`).
-- `Revit/RevitToolGroups.cs` — 8 групп с флагами включения в настройках («Доступ»).
-- `Revit/RevitProfile.cs`, `RevitPrompt.cs`, `RevitRussian.cs`, `RevitDefaults.cs` — профиль чата, системный промпт, русские переводы, настройки первого запуска (`ReadWrite` — «С подтверждением»).
+- `Revit/IRevitGateway.cs` — contract with the add-in: `ReadAsync`, `PrepareWriteAsync`, `ApplyWriteAsync`.
+- `Revit/RevitSchema.cs` — JSON schema helpers (`ToolArgs.Schema`, `Str`, `Int`, `Enum`, `Obj`, `Strs`, `Ids`, `Point`, `Vector`, `Array`).
+- `Revit/RevitToolGroups.cs` — 8 groups with enable flags in settings ("Access").
+- `Revit/RevitProfile.cs`, `RevitPrompt.cs`, `RevitRussian.cs`, `RevitDefaults.cs` — chat profile, system prompt, Russian translations, first-run settings (`ReadWrite` — "With confirmation").
 
 ### `RevitIntelligentChat.Plugin`
 
-Многоцелевой проект: `net48` (R20–R24), `net8.0-windows` (R25–R26), `net10.0-windows` (R27). В одну сборку `RevitIntelligentChat.dll` компилируются:
+Multi-target project: `net48` (R20–R24), `net8.0-windows` (R25–R26), `net10.0-windows` (R27). Compiled into a single assembly `RevitIntelligentChat.dll`:
 
-- исходники `Core` (как в PilotIntelligentChat);
-- исходники `NetIntelligentChat.Sources` (ядро, WPF-чат, модули);
-- код надстройки Revit.
+- `Core` sources (as in PilotIntelligentChat);
+- `NetIntelligentChat.Sources` sources (core, WPF chat, modules);
+- Revit add-in code.
 
-Внешние зависимости при сборке:
+External build dependencies:
 
-- `Nice3point.Revit.Api.RevitAPI` и `RevitAPIUI` закреплённых версий под каждый год (`PrivateAssets=all`, без копирования в выход);
-- `Newtonsoft.Json` `13.0.1` — только для компиляции; DLL вшивается ресурсом `RevitIntelligentChat.Libs.Newtonsoft.Json.dll`;
-- `ProtectedData` (на `net8.0`/`net10.0` копируется NuGet и тоже вшивается в ресурсы целью `EmbedLibraries`);
-- `NetIntelligentChat.Sources` `0.1.10`; цель `NicCopyBridge` кладёт `nic-bridge.exe` и конфиг в `bridge\`.
+- `Nice3point.Revit.Api.RevitAPI` and `RevitAPIUI` pinned versions for each year (`PrivateAssets=all`, not copied to output);
+- `Newtonsoft.Json` `13.0.1` — compile-time only; the DLL is embedded as resource `RevitIntelligentChat.Libs.Newtonsoft.Json.dll`;
+- `ProtectedData` (on `net8.0`/`net10.0` copied by NuGet and also embedded into resources by the `EmbedLibraries` target);
+- `NetIntelligentChat.Sources` `0.1.10`; the `NicCopyBridge` target puts `nic-bridge.exe` and its config into `bridge\`.
 
-Манифест `.addin` создаётся целью `WriteAddinManifest`, Debug-сборка копируется в `%APPDATA%\Autodesk\Revit\Addins\<год>\` целью `DeployAddin` (манифест — в корень `Addins\<год>`, файлы — в подпапку `RevitIntelligentChat\`).
+The `.addin` manifest is generated by the `WriteAddinManifest` target, and the Debug build is copied to `%APPDATA%\Autodesk\Revit\Addins\<year>\` by the `DeployAddin` target (manifest to the root of `Addins\<year>`, files to the `RevitIntelligentChat\` subfolder).
 
-#### Точка входа и хостинг
+#### Entry Point and Hosting
 
-- `Entry/RevitApp.cs`, `Entry/RevitRibbon.cs` — `IExternalApplication`; на старте ставит обработчик `AssemblyResolve` (`EmbeddedLibraries.Install`), регистрирует стыкуемую панель `RevitPaneProvider` (GUID `2E9A8F41-5C7D-4B6E-9F10-7A3D4C8E1B62`, справа, мин. 420×400, скрыта по умолчанию) и строит ленту: вкладка/панель «RevitIntelligentChat» с кнопкой «Чат с ИИ» / «Chat with AI» (подписи из `RevitUiText`, обновляются при смене языка чата). Ошибки старта пишутся в `%LOCALAPPDATA%\RevitIntelligentChat\startup-failure.txt` и не роняют Revit.
-- `Entry/OpenChatCommand.cs` — `IExternalCommand`; вызывает `RevitChatHost.EnsureStarted(uiApp)` и `host.OpenChat()`.
-- `Hosting/RevitChatHost.cs` — единственный экземпляр на сеанс. Ключ документа — `PathName|Title`: при смене активного документа чат пересоздаётся (история и настройки на диске сохраняются). Собирает `ChatHostBuilder`: профиль Revit, контекст (имя и путь модели), поверхность, инструменты, `HostTheme(RevitTheme.PrefersDark)`, `HostLanguage(...)` (язык Revit через `RevitLanguage`), `Defaults(RevitDefaults.FirstRun)`, `StandardModules()`, при `NIC_ENGINES` — `ExternalEnginesModule`. Подписан на `Loc.Changed` (обновляет заголовок и подписи ленты) и на `UIApplication.ThemeChanged` (Revit 2024+, переприменяет тему в режиме «как в Revit»).
-- `Hosting/RevitChatSurface.cs` — `IChatSurface`: вставляет WPF-представление чата в `RevitPaneProvider.Root` и показывает панель; если панель недоступна, создаёт отдельное окно 520×760 с владельцем — главным окном Revit.
-- `Hosting/RevitApiExecutor.cs` — очередь вызовов на UI-поток: `ExternalEvent` + `ConcurrentQueue`; `InvokeAsync` возвращает `Task<T>`, поддерживает `CancellationToken`. Все методы `RevitGateway` работают через него.
+- `Entry/RevitApp.cs`, `Entry/RevitRibbon.cs` — `IExternalApplication`; on startup installs the `AssemblyResolve` handler (`EmbeddedLibraries.Install`), registers the dockable panel `RevitPaneProvider` (GUID `2E9A8F41-5C7D-4B6E-9F10-7A3D4C8E1B62`, right side, min. 420×400, hidden by default), and builds the ribbon: a "RevitIntelligentChat" tab/panel with a "Chat with AI" button (labels from `RevitUiText`, updated when the chat language changes). Startup errors are written to `%LOCALAPPDATA%\RevitIntelligentChat\startup-failure.txt` and do not crash Revit.
+- `Entry/OpenChatCommand.cs` — `IExternalCommand`; calls `RevitChatHost.EnsureStarted(uiApp)` and `host.OpenChat()`.
+- `Hosting/RevitChatHost.cs` — single instance per session. Document key — `PathName|Title`: when the active document changes, the chat is recreated (history and settings on disk are preserved). Builds `ChatHostBuilder`: Revit profile, context (model name and path), surface, tools, `HostTheme(RevitTheme.PrefersDark)`, `HostLanguage(...)` (Revit language via `RevitLanguage`), `Defaults(RevitDefaults.FirstRun)`, `StandardModules()`, and with `NIC_ENGINES` — `ExternalEnginesModule`. Subscribed to `Loc.Changed` (updates the title and ribbon labels) and to `UIApplication.ThemeChanged` (Revit 2024+, reapplies the theme in "same as Revit" mode).
+- `Hosting/RevitChatSurface.cs` — `IChatSurface`: inserts the WPF chat view into `RevitPaneProvider.Root` and shows the panel; if the panel is unavailable, creates a separate 520×760 window owned by the main Revit window.
+- `Hosting/RevitApiExecutor.cs` — UI thread call queue: `ExternalEvent` + `ConcurrentQueue`; `InvokeAsync` returns `Task<T>` and supports `CancellationToken`. All `RevitGateway` methods go through it.
 
-#### Слой Revit (`Revit/RevitGateway*.cs`)
+#### Revit Layer (`Revit/RevitGateway*.cs`)
 
-`RevitGateway` реализует `IRevitGateway`; `Dispatch`-файлы сопоставляют имена инструментов обработчикам чтения и записи, разбитым по доменам:
+`RevitGateway` implements `IRevitGateway`; the `Dispatch` files map tool names to read and write handlers, split by domain:
 
-- `Model.cs` — сведения о модели, виды, листы, таблицы, материалы, помещения/зоны/пространства, фазы, ревизии, проектные данные, рабочие наборы;
-- `Elements.cs` — поиск и карточка элементов, параметры, геометрия, отношения, коллизии, расстояния;
-- `Edit.cs` — параметры, трансформации, удаление, смена типа, создание уровней/осей/стен/перекрытий/потолков/помещений/семейств/материалов/групп/соединений;
-- `Docs.Views.cs`, `Docs.Annotations.cs`, `Docs.Sheets.cs` — виды, шаблоны, фильтры, переопределения, марки, примечания, размеры, ревизии, листы, видовые экраны, таблицы;
-- `Graphics.cs` — выделение элементов в окне, слои конструкций, инспекция графики вида и проверка фильтров, копирование фильтров, временная изоляция, внутренние виды-разрезы помещений;
-- `FamiliesMepLinks.cs` — загрузка и типы семейств, инженерные сети и соединители, связи и общие координаты;
-- `Documents.cs` — открытие/сохранение/закрытие/синхронизация, экспорт (PDF, DWG, DXF, IFC, gbXML, изображения), очистка неиспользуемого, рабочие наборы;
-- `Qa.cs` — статистика, здоровье модели, заполненность параметров, дубликаты, именование, ненайденные марки, анализ листов, аудит семейств;
-- `RevitHelpers.cs` — единицы, JSON-аргументы, категории, параметры, типы, форматирование.
+- `Model.cs` — model info, views, sheets, schedules, materials, rooms/areas/spaces, phases, revisions, project info, worksets;
+- `Elements.cs` — element search and card, parameters, geometry, relations, clashes, distances;
+- `Edit.cs` — parameters, transformations, deletion, type change, creation of levels/grids/walls/floors/ceilings/rooms/families/materials/groups/joins;
+- `Docs.Views.cs`, `Docs.Annotations.cs`, `Docs.Sheets.cs` — views, templates, filters, overrides, tags, notes, dimensions, revisions, sheets, viewports, schedules;
+- `Graphics.cs` — element selection in the window, compound structure layers, view graphics inspection and filter checks, filter copying, temporary isolation, interior room elevation views;
+- `FamiliesMepLinks.cs` — family loading and types, MEP systems and connectors, links and shared coordinates;
+- `Documents.cs` — open/save/close/synchronize, export (PDF, DWG, DXF, IFC, gbXML, images), purge unused, worksets;
+- `Qa.cs` — statistics, model health, parameter fill, duplicates, naming, untagged elements, sheet analysis, family audit;
+- `RevitHelpers.cs` — units, JSON arguments, categories, parameters, types, formatting.
 
-## Потоки и транзакции
+## Flows and Transactions
 
-1. Агент вызывает инструмент с фонового потока.
-2. `RevitTools` проверяет группу и режим записи, затем вызывает шлюз.
-3. `RevitGateway` ставит работу в `RevitApiExecutor`, `ExternalEvent` выполняет её на UI-потоке Revit.
-4. **Чтение**: `ReadAsync` возвращает `RevitReadResult` (`Json`, `Table`, `Extra`, `Images`).
-5. **Запись** (`WriteAsync` в Core):
-   - `PrepareWriteAsync` проверяет аргументы по документу, разрешает имена в `ElementId`, формирует строки карточки и `Payload`. Модель не меняется; `dryRun=true` останавливается здесь.
-   - `ConfirmationRequest` показывается пользователю (кроме инструментов `AlwaysConfirmed`, которые всегда спрашивают карточку: `delete_elements`, `delete_cad_imports`, `purge_unused`, `delete_schedule`, `save_document`, `save_document_as`, `open_document`, `close_document`, `sync_with_central`, `export_document`).
-   - `ApplyWriteAsync` применяет `Payload` одной транзакцией и возвращает итог (`applied`, id, `problems`, `warnings`, проверенные значения).
-6. `InTransaction` в `RevitGateway.WriteCore.cs`: `RevitFailureCollector` удаляет предупреждения (они возвращаются в `warnings`), при ошибке откатывает транзакцию; ошибки формулируются как `ToolFailure("Revit не применил изменение: …")`, к сообщению добавляются id виновных элементов. После записи многие инструменты перечитывают значения (например, `set_parameters` возвращает `verified`).
-7. Исключения откатывают транзакцию; ошибки инструментов возвращаются модели как результат с ошибкой, а не прячутся.
+1. The agent calls a tool from a background thread.
+2. `RevitTools` checks the group and write mode, then calls the gateway.
+3. `RevitGateway` queues the work in `RevitApiExecutor`; the `ExternalEvent` executes it on the Revit UI thread.
+4. **Read**: `ReadAsync` returns `RevitReadResult` (`Json`, `Table`, `Extra`, `Images`).
+5. **Write** (`WriteAsync` in Core):
+   - `PrepareWriteAsync` validates arguments against the document, resolves names to `ElementId`, builds card rows and `Payload`. The model is not modified; `dryRun=true` stops here.
+   - `ConfirmationRequest` is shown to the user (except `AlwaysConfirmed` tools, which always ask with a card: `delete_elements`, `delete_cad_imports`, `purge_unused`, `delete_schedule`, `save_document`, `save_document_as`, `open_document`, `close_document`, `sync_with_central`, `export_document`).
+   - `ApplyWriteAsync` applies the `Payload` in a single transaction and returns the result (`applied`, id, `problems`, `warnings`, verified values).
+6. `InTransaction` in `RevitGateway.WriteCore.cs`: `RevitFailureCollector` deletes warnings (they are returned in `warnings`), rolls back the transaction on error; errors are formatted as `ToolFailure("Revit did not apply the change: …")`, and IDs of offending elements are added to the message. After writing, many tools re-read values (for example, `set_parameters` returns `verified`).
+7. Exceptions roll back the transaction; tool errors are returned to the model as an error result rather than hidden.
 
-Наборы данных (`sN`) публикуются в Core после получения `RevitTable` от шлюза: `DataSetScope` — `AsyncLocal`, который не переживает переход через `ExternalEvent`, поэтому публикация выполняется в контексте вызывающего потока (`DataSetPublisher.Publish`).
+Datasets (`sN`) are published in Core after receiving the `RevitTable` from the gateway: `DataSetScope` is an `AsyncLocal` that does not survive crossing `ExternalEvent`, so publishing is performed in the caller thread context (`DataSetPublisher.Publish`).
 
-## Единицы и разрешение имён
+## Units and Name Resolution
 
-- Длины и координаты в аргументах и ответах — **мм**, площади — **м²**, объёмы — **м³**, углы — **градусы**.
-- Значения параметров Revit читаются и пишутся через строковые значения (`GetValueString`/`SetValueString`), то есть в единицах отображения проекта.
-- Параметр ищется по имени, `BuiltInParameter` (например, `ALL_MODEL_MARK`), GUID общего параметра или псевдониму; разрешение не зависит от языка интерфейса Revit.
-- Категория принимает `OST_*`, английское имя (`Walls`, `Doors`), псевдонимы или локализованное название.
+- Lengths and coordinates in arguments and responses — **mm**, areas — **m²**, volumes — **m³**, angles — **degrees**.
+- Revit parameter values are read and written via string values (`GetValueString`/`SetValueString`), i.e. in project display units.
+- A parameter is looked up by name, `BuiltInParameter` (for example, `ALL_MODEL_MARK`), shared parameter GUID, or alias; resolution does not depend on the Revit UI language.
+- A category accepts `OST_*`, an English name (`Walls`, `Doors`), aliases, or a localized name.
 
-## Совместимость с Newtonsoft.Json
+## Newtonsoft.Json Compatibility
 
-Revit и сторонние надстройки загружают в процесс разные версии Newtonsoft.Json с одинаковой идентичностью сборки `13.0.0.0`:
+Revit and third-party add-ins load different versions of Newtonsoft.Json into the process with the same assembly identity `13.0.0.0`:
 
-| Revit | Файл Newtonsoft.Json | Версия файла |
+| Revit | Newtonsoft.Json file | File version |
 |---|---|---|
 | 2020 | `Newtonsoft.Json.dll` | 9.0.1 |
 | 2021–2022 | `Newtonsoft.Json.dll` | 11.0.2 |
 | 2023–2025 | `Newtonsoft.Json.dll` | 13.0.1 |
 | 2027 | `Newtonsoft.Json.dll` | 13.0.3 |
 
-В 13.0.1–13.0.3 отсутствует перегрузка `JToken.ToString(Formatting)` (её вернули только в 13.0.4). Если компилироваться против 13.0.4, вызовы из `NetIntelligentChat.Sources` падают с `MissingMethodException` на Revit 2023–2027 или при загруженном другими надстройками Newtonsoft 13.0.1–13.0.3.
+In 13.0.1–13.0.3, the `JToken.ToString(Formatting)` overload is missing (it was restored only in 13.0.4). If compiled against 13.0.4, calls from `NetIntelligentChat.Sources` fail with `MissingMethodException` on Revit 2023–2027 or when Newtonsoft 13.0.1–13.0.3 is loaded by other add-ins.
 
-Решение:
+Solution:
 
-- проект компилируется против **Newtonsoft.Json 13.0.1**;
-- `Hosting/NewtonsoftCompat.cs` добавляет в область `Newtonsoft.Json.Linq` внутренний метод-расширение `ToString(this JToken, Formatting)`, переводящий вызов в `ToString(Formatting, JsonConverter[])`, который есть во всех версиях 13.x; при компиляции против 13.0.4 побеждает штатный метод;
-- `EmbeddedLibraries` поднимает встроенный ресурс `RevitIntelligentChat.Libs.Newtonsoft.Json.dll`, если среда не дала подходящую сборку (Revit 2020–2022 и т. п.).
+- the project compiles against **Newtonsoft.Json 13.0.1**;
+- `Hosting/NewtonsoftCompat.cs` adds an internal extension method `ToString(this JToken, Formatting)` to the `Newtonsoft.Json.Linq` scope, forwarding the call to `ToString(Formatting, JsonConverter[])`, which exists in all 13.x versions; when compiling against 13.0.4, the built-in method wins;
+- `EmbeddedLibraries` loads the embedded resource `RevitIntelligentChat.Libs.Newtonsoft.Json.dll` if the environment did not provide a suitable assembly (Revit 2020–2022, etc.).
 
-Для `net48` проект также собирается против `System.Net.Http` 4.0.0.0 из .NET Framework (цель `UseFrameworkSystemNetHttp`), иначе Revit пишет в журнал `Assembly version conflict` (Revit держит в процессе 4.0.0.0, эталонная сборка `net48` — 4.2.0.0).
+For `net48`, the project also builds against `System.Net.Http` 4.0.0.0 from .NET Framework (target `UseFrameworkSystemNetHttp`), otherwise Revit logs `Assembly version conflict` (Revit keeps 4.0.0.0 in the process, while the `net48` reference assembly is 4.2.0.0).
 
-## Совместимость с версиями Revit
+## Revit Version Compatibility
 
-Условные символы: `REVIT2020` … `REVIT2027`, `REVIT2021_OR_LATER` … `REVIT2027_OR_LATER`.
+Conditional symbols: `REVIT2020` … `REVIT2027`, `REVIT2021_OR_LATER` … `REVIT2027_OR_LATER`.
 
-- `Floor.Create` и `Ceiling.Create` с контурами доступны с Revit 2022; на 2020/2021 перекрытие создаётся через `Document.Create.NewFloor`, а создание потолка возвращает понятную ошибку `ToolFailure`.
-- `IndependentTag.GetTaggedLocalElementIds` используется с 2022, на 2020/2021 — `TaggedLocalElementId`.
-- Удаление рабочих наборов через `DeleteWorksetSettings` — только с Revit 2025.
-- Экспорт PDF (`ExportPDF`) — с Revit 2022.
-- `ParameterFilterRuleFactory`: перегрузки строковых правил без `caseSensitive` — с Revit 2023, на 2020–2022 используется трёхаргументная форма.
-- `ElementId`: `.Value` для `REVIT2024_OR_LATER` и выше, `.IntegerValue` для 2020–2023.
-- `SpatialElement`-коллекторы: `Room`, `Area`, `Space`, `SpatialElementTag` нельзя передавать в `OfClass` напрямую (Revit бросает исключение «not in Revit's native object model»); используется `OfClass(typeof(SpatialElement))`/`SpatialElementTag` с фильтрацией LINQ.
+- `Floor.Create` and `Ceiling.Create` with profiles are available starting with Revit 2022; on 2020/2021, floors are created via `Document.Create.NewFloor`, and ceiling creation returns a clear `ToolFailure` error.
+- `IndependentTag.GetTaggedLocalElementIds` is used from 2022; on 2020/2021 — `TaggedLocalElementId`.
+- Deleting worksets via `DeleteWorksetSettings` — only from Revit 2025.
+- PDF export (`ExportPDF`) — from Revit 2022.
+- `ParameterFilterRuleFactory`: string rule overloads without `caseSensitive` — from Revit 2023; on 2020–2022 the three-argument form is used.
+- `ElementId`: `.Value` for `REVIT2024_OR_LATER` and above, `.IntegerValue` for 2020–2023.
+- `SpatialElement` collectors: `Room`, `Area`, `Space`, `SpatialElementTag` cannot be passed to `OfClass` directly (Revit throws "not in Revit's native object model"); `OfClass(typeof(SpatialElement))`/`SpatialElementTag` is used with LINQ filtering.
 
-## Локализация и данные
+## Localization and Data
 
-- По умолчанию тема и язык чата — «как в Revit»: `HostTheme` (`RevitTheme.PrefersDark`) читает `UIThemeManager.CurrentTheme` в Revit 2024+ (в 2020–2023 интерфейс светлый), `HostLanguage` (`RevitLanguage.Current`) — `Application.Language` (`ru-RU`, `en-US`, …); при недоступности берётся язык/тема Windows. Пользователь может выбрать язык и тему явно в настройках; `Loc.Changed` обновляет заголовок чата и подписи кнопки/подсказок ленты (`RevitUiText`: русский для `ru`, английский для остальных). Русские тексты профиля зарегистрированы через `Loc.Register(LanguageCodes.Russian, RevitRussian.Entries)`.
-- Каталог данных: `%LOCALAPPDATA%\RevitIntelligentChat\` (`settings.json`, зашифрованные секреты и история, `logs`, `instructions`, `commands`, `workspace`). Секреты и история шифруются DPAPI текущего пользователя средствами NetIntelligentChat.
-- Журнал запуска чата: `%LOCALAPPDATA%\RevitIntelligentChat\logs\chat-YYYYMMDD.log`; ошибки старта надстройки — `%LOCALAPPDATA%\RevitIntelligentChat\startup-failure.txt`.
+- By default, chat theme and language are "same as Revit": `HostTheme` (`RevitTheme.PrefersDark`) reads `UIThemeManager.CurrentTheme` on Revit 2024+ (on 2020–2023 the UI is light), `HostLanguage` (`RevitLanguage.Current`) uses `Application.Language` (`ru-RU`, `en-US`, …); if unavailable, the Windows language/theme is used. The user can choose language and theme explicitly in settings; `Loc.Changed` updates the chat title and ribbon button/tooltip labels (`RevitUiText`: Russian for `ru`, English otherwise). Russian profile texts are registered via `Loc.Register(LanguageCodes.Russian, RevitRussian.Entries)`.
+- Data directory: `%LOCALAPPDATA%\RevitIntelligentChat\` (`settings.json`, encrypted secrets and history, `logs`, `instructions`, `commands`, `workspace`). Secrets and history are encrypted with the current user's DPAPI via NetIntelligentChat.
+- Chat startup log: `%LOCALAPPDATA%\RevitIntelligentChat\logs\chat-YYYYMMDD.log`; add-in startup errors — `%LOCALAPPDATA%\RevitIntelligentChat\startup-failure.txt`.

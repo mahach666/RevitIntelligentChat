@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -10,13 +10,13 @@ using NetIntelligentChat.Core.Tools;
 
 namespace RevitIntelligentChat.Plugin.Revit
 {
-    /// <summary>Общие помощники шлюза: единицы, разбор аргументов, категории, параметры, имена элементов.</summary>
+    /// <summary>Shared gateway helpers: units, argument parsing, categories, parameters, element names.</summary>
     internal static class RevitHelpers
     {
         public const double MmPerFoot = 304.8;
         private static readonly CultureInfo Invariant = CultureInfo.InvariantCulture;
 
-        // ---- единицы и JSON ----
+        // ---- units and JSON ----
 
         public static double ToMm(double feet) => feet * MmPerFoot;
         public static double FromMm(double mm) => mm / MmPerFoot;
@@ -25,18 +25,18 @@ namespace RevitIntelligentChat.Plugin.Revit
         public static XYZ ToXyz(JToken token, double defaultZ = 0)
         {
             if (token == null || token.Type == JTokenType.Null)
-                throw new ToolFailure("Не задана точка (нужен объект {x, y, z} в мм).");
+                throw new ToolFailure("Point is not specified (an {x, y, z} object in mm is required).");
             if (token is JArray arr)
             {
                 if (arr.Count < 2)
-                    throw new ToolFailure("Точка должна содержать x и y (в мм).");
+                    throw new ToolFailure("Point must contain x and y (in mm).");
                 var z0 = arr.Count > 2 ? arr[2].Value<double>() : defaultZ;
                 return new XYZ(FromMm(arr[0].Value<double>()), FromMm(arr[1].Value<double>()), FromMm(z0));
             }
             var x = token["x"] != null ? token["x"].Value<double>() : double.NaN;
             var y = token["y"] != null ? token["y"].Value<double>() : double.NaN;
             if (double.IsNaN(x) || double.IsNaN(y))
-                throw new ToolFailure("Точка должна содержать x и y (в мм).");
+                throw new ToolFailure("Point must contain x and y (in mm).");
             var z = token["z"] != null && token["z"].Type != JTokenType.Null ? token["z"].Value<double>() : defaultZ;
             return new XYZ(FromMm(x), FromMm(y), FromMm(z));
         }
@@ -70,7 +70,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             return new JObject { ["x"] = Round(ToMm(p.X)), ["y"] = Round(ToMm(p.Y)), ["z"] = Round(ToMm(p.Z)) };
         }
 
-        // ---- аргументы ----
+        // ---- arguments ----
 
         public static JObject Args(JObject args) => args ?? new JObject();
 
@@ -94,7 +94,7 @@ namespace RevitIntelligentChat.Plugin.Revit
         {
             var value = Str(args, name);
             if (string.IsNullOrWhiteSpace(value))
-                throw new ToolFailure("Не задан аргумент «" + name + "».");
+                throw new ToolFailure("Argument \"" + name + "\" is not specified.");
             return value;
         }
 
@@ -123,7 +123,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             int parsed;
             if (int.TryParse(token.ToString(), NumberStyles.Integer, Invariant, out parsed))
                 return parsed;
-            throw new ToolFailure("Аргумент «" + name + "» должен быть целым числом.");
+            throw new ToolFailure("Argument \"" + name + "\" must be an integer.");
         }
 
         public static int? OptInt(JObject args, string name)
@@ -152,7 +152,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             double parsed;
             if (double.TryParse(token.ToString().Replace(',', '.'), NumberStyles.Float, Invariant, out parsed))
                 return parsed;
-            throw new ToolFailure("Аргумент «" + name + "» должен быть числом.");
+            throw new ToolFailure("Argument \"" + name + "\" must be a number.");
         }
 
         public static double Num(JObject args, string name, double fallback) => OptNum(args, name) ?? fallback;
@@ -160,13 +160,13 @@ namespace RevitIntelligentChat.Plugin.Revit
         public static long ToLong(JToken token, string name = null)
         {
             if (token == null || token.Type == JTokenType.Null)
-                throw new ToolFailure("Не задан" + (name == null ? " идентификатор" : " аргумент «" + name + "»") + ".");
+                throw new ToolFailure("Missing" + (name == null ? " identifier" : " argument \"" + name + "\"") + ".");
             if (token.Type == JTokenType.Integer)
                 return (long)token;
             long parsed;
             if (long.TryParse(token.ToString().Trim(), NumberStyles.Integer, Invariant, out parsed))
                 return parsed;
-            throw new ToolFailure("Значение" + (name == null ? "" : " «" + name + "»") + " должно быть целым числом (ElementId), а не «" + token + "».");
+            throw new ToolFailure("Value" + (name == null ? "" : " \"" + name + "\"") + " must be an integer (ElementId), not \"" + token + "\".");
         }
 
         public static List<long> Ids(JObject args, string name = "elementIds")
@@ -193,7 +193,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 {
                     long id;
                     if (!long.TryParse(part.Trim(), NumberStyles.Integer, Invariant, out id))
-                        throw new ToolFailure("Аргумент «" + name + "» содержит не число: «" + part + "».");
+                        throw new ToolFailure("Argument \"" + name + "\" contains a non-numeric value: \"" + part + "\".");
                     if (!result.Contains(id))
                         result.Add(id);
                 }
@@ -248,7 +248,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                     if (item is JObject obj)
                         yield return obj;
                     else
-                        throw new ToolFailure("Аргумент «" + name + "» должен быть массивом объектов.");
+                        throw new ToolFailure("Argument \"" + name + "\" must be an array of objects.");
                 }
                 yield break;
             }
@@ -257,7 +257,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 yield return single;
                 yield break;
             }
-            throw new ToolFailure("Аргумент «" + name + "» должен быть массивом объектов.");
+            throw new ToolFailure("Argument \"" + name + "\" must be an array of objects.");
         }
 
         // ---- ElementId ----
@@ -279,7 +279,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             return new ElementId(value);
 #else
             if (value > int.MaxValue || value < int.MinValue)
-                throw new ToolFailure("ElementId " + value + " вне диапазона этой версии Revit.");
+                throw new ToolFailure("ElementId " + value + " is outside the range supported by this Revit version.");
             return new ElementId((int)value);
 #endif
         }
@@ -288,14 +288,14 @@ namespace RevitIntelligentChat.Plugin.Revit
         {
             var element = id < 0 ? null : doc.GetElement(MakeId(id));
             if (element == null && required)
-                throw new ToolFailure("Элемент с id " + id + " не найден в активной модели.");
+                throw new ToolFailure("Element with id " + id + " was not found in the active model.");
             return element;
         }
 
         public static Element GetElement(Document doc, ElementId id, bool required = false) =>
             id == null || id == ElementId.InvalidElementId ? null : GetElement(doc, IdValue(id), required);
 
-        // ---- категории ----
+        // ---- categories ----
 
         private static readonly Dictionary<string, BuiltInCategory> CategoryAliases = new Dictionary<string, BuiltInCategory>(StringComparer.OrdinalIgnoreCase)
         {
@@ -354,7 +354,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                     }
                     catch (Exception)
                     {
-                        // у части значений нет подписи — пропускаем
+                        // some values have no label — skip them
                     }
                 }
                 _englishCategoryLabels = map;
@@ -391,7 +391,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 }
                 catch (Exception)
                 {
-                    // перебор категорий документа мог не сработать — вернём false
+                    // enumerating document categories may have failed — return false
                 }
             }
             return false;
@@ -401,7 +401,7 @@ namespace RevitIntelligentChat.Plugin.Revit
         {
             BuiltInCategory category;
             if (!TryResolveCategory(doc, text, out category))
-                throw new ToolFailure("Категория «" + text + "» не найдена. Укажи BuiltInCategory (например OST_Walls), английское или локализованное имя; list_categories покажет доступные.");
+                throw new ToolFailure("Category \"" + text + "\" was not found. Specify a BuiltInCategory (for example OST_Walls), an English or localized name; list_categories shows the available ones.");
             return category;
         }
 
@@ -459,7 +459,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             }
         }
 
-        // ---- имена и описание элементов ----
+        // ---- element names and descriptions ----
 
         public static string SafeElementName(Element element)
         {
@@ -599,7 +599,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             };
         }
 
-        // ---- параметры ----
+        // ---- parameters ----
 
         public sealed class ParameterMatch
         {
@@ -627,12 +627,12 @@ namespace RevitIntelligentChat.Plugin.Revit
             var match = new ParameterMatch { Owner = element };
             if (element == null)
             {
-                match.Error = "Элемент не найден.";
+                match.Error = "Element not found.";
                 return match;
             }
             if (string.IsNullOrWhiteSpace(key))
             {
-                match.Error = "Не задано имя параметра.";
+                match.Error = "Parameter name is not specified.";
                 return match;
             }
             key = key.Trim();
@@ -722,7 +722,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 }
             }
 
-            match.Error = "Параметр «" + key + "» не найден у элемента " + IdValue(element.Id) + ". Посмотри его параметры через get_element или get_parameters.";
+            match.Error = "Parameter \"" + key + "\" was not found on element " + IdValue(element.Id) + ". Inspect its parameters via get_element or get_parameters.";
             return match;
         }
 
@@ -815,7 +815,7 @@ namespace RevitIntelligentChat.Plugin.Revit
         public static string NormalizeValueText(string text) =>
             string.IsNullOrEmpty(text) ? "" : text.Trim().Replace('\u00A0', ' ');
 
-        /// <summary>Записывает значение параметра (в единицах отображения проекта) и возвращает фактическое значение после записи.</summary>
+        /// <summary>Sets the parameter value (in project display units) and returns the actual value after writing.</summary>
         public static bool TrySetParameterValue(Parameter parameter, JToken valueToken, bool clear, out string before, out string after, out string error)
         {
             before = ParameterText(parameter) ?? "";
@@ -823,12 +823,12 @@ namespace RevitIntelligentChat.Plugin.Revit
             error = null;
             if (parameter == null)
             {
-                error = "Параметр не найден.";
+                error = "Parameter not found.";
                 return false;
             }
             if (parameter.IsReadOnly)
             {
-                error = "параметр только для чтения";
+                error = "parameter is read-only";
                 return false;
             }
             string text = null;
@@ -871,14 +871,14 @@ namespace RevitIntelligentChat.Plugin.Revit
                     }
                     catch (Exception ex)
                     {
-                        error = "не удалось очистить значение: " + ex.Message;
+                        error = "failed to clear the value: " + ex.Message;
                         return false;
                     }
                 }
                 after = ParameterText(parameter) ?? "";
                 if (!setterReported)
                 {
-                    error = "Revit не смог очистить значение параметра.";
+                    error = "Revit failed to clear the parameter value.";
                     return false;
                 }
                 return true;
@@ -937,14 +937,14 @@ namespace RevitIntelligentChat.Plugin.Revit
                 }
                 catch (Exception ex)
                 {
-                    error = "значение не подходит параметру: " + ex.Message;
+                    error = "value is not valid for the parameter: " + ex.Message;
                     return false;
                 }
             }
             after = ParameterText(parameter) ?? "";
             if (!setterReported)
             {
-                error = "Revit не принял значение «" + text + "» для параметра (единицы или тип значения не подходят).";
+                error = "Revit did not accept the value \"" + text + "\" for the parameter (units or value type do not match).";
                 return false;
             }
             return true;
@@ -987,7 +987,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             var text = hex.Trim();
             if (text.StartsWith("#", StringComparison.Ordinal))
                 text = text.Substring(1);
-            if (text.Length == 8) // AARRGGBB — альфа не нужна
+            if (text.Length == 8) // AARRGGBB — alpha is not needed
                 text = text.Substring(2);
             if (text.Length != 6)
                 return false;

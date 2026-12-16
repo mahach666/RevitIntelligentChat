@@ -15,28 +15,28 @@ namespace RevitIntelligentChat.Core.Revit
             const string g = RevitToolGroups.Families;
 
             yield return GatewayRead(g, "list_families",
-                "Загруженные в проект семейства и их типы: семейство, категория, тип, typeId, число экземпляров, встроенное ли (in-place). Возвращает набор sN. При includeTypes=false — одна строка на семейство с числом типов и экземпляров.",
+                "Families loaded into the project and their types: family, category, type, typeId, instance count, whether in-place. Returns a set sN. With includeTypes=false — one row per family with type and instance counts.",
                 ToolArgs.Schema(new JObject
                 {
-                    ["category"] = Str("Категория: OST_Doors, Doors, «Двери» и т. п."),
-                    ["name"] = Str("Часть имени семейства или типа"),
-                    ["includeTypes"] = Bool("Показывать каждый тип отдельной строкой (по умолчанию true)"),
+                    ["category"] = Str("Category: OST_Doors, Doors, “Doors”, etc."),
+                    ["name"] = Str("Part of the family or type name"),
+                    ["includeTypes"] = Bool("Show each type as a separate row (default true)"),
                 }));
 
             yield return GatewayRead(g, "get_family_details",
-                "Подробности семейства: категория, типы (id, имя, число экземпляров), параметры типов, путь к файлу семейства и его размер (если известны), встроенное ли семейство.",
+                "Family details: category, types (id, name, instance count), type parameters, family file path and size (if known), whether the family is in-place.",
                 ToolArgs.Schema(new JObject
                 {
-                    ["family"] = Str("Имя семейства"),
-                    ["familyId"] = Int("ElementId семейства (Family)"),
+                    ["family"] = Str("Family name"),
+                    ["familyId"] = Int("ElementId of the family (Family)"),
                 }));
 
             yield return WriteTool(g, "load_family",
-                "Загрузить семейство из файла .rfa (path) в проект. Файл должен лежать в папке, разрешённой чату (папку вне списка пользователь может разрешить карточкой). Возвращает id семейства и созданные/доступные типы. Изменение подтверждается карточкой.",
+                "Load a family from an .rfa file (path) into the project. The file must be in a folder allowed to the chat (the user can allow a folder outside the list with a card). Returns the family id and created/available types. The change is confirmed with a card.",
                 ToolArgs.Schema(new JObject
                 {
-                    ["path"] = Str("Полный путь к файлу .rfa"),
-                    ["dryRun"] = Bool("Проверить путь и показать план без загрузки"),
+                    ["path"] = Str("Full path to the .rfa file"),
+                    ["dryRun"] = Bool("Check the path and show the plan without loading"),
                 }, "path"),
                 async (args, ct) =>
                 {
@@ -46,22 +46,22 @@ namespace RevitIntelligentChat.Core.Revit
                 });
 
             yield return GatewayWrite(g, "manage_family_types",
-                "Управление типами семейств в проекте: action=duplicate — создать копию типа typeId с именем newName; action=rename — переименовать тип typeId в newName; action=delete — удалить тип typeId (если у него нет экземпляров). Изменение подтверждается карточкой.",
+                "Manage family types in the project: action=duplicate — create a copy of type typeId named newName; action=rename — rename type typeId to newName; action=delete — delete type typeId (if it has no instances). The change is confirmed with a card.",
                 ToolArgs.Schema(new JObject
                 {
-                    ["action"] = Enum("Операция", "duplicate", "rename", "delete"),
-                    ["typeId"] = Int("ElementId типа (FamilySymbol) из list_families"),
-                    ["newName"] = Str("Новое имя типа (duplicate, rename)"),
-                    ["dryRun"] = Bool("Показать план без изменения модели"),
+                    ["action"] = Enum("Operation", "duplicate", "rename", "delete"),
+                    ["typeId"] = Int("ElementId of the type (FamilySymbol) from list_families"),
+                    ["newName"] = Str("New type name (duplicate, rename)"),
+                    ["dryRun"] = Bool("Show the plan without changing the model"),
                 }, "action", "typeId"));
 
             yield return GatewayRead(g, "audit_families",
-                "Аудит семейств и типов: неиспользуемые семейства и типы, встроенные (in-place) семейства, семейства с большим числом типов, дубликаты имён типов. Возвращает набор sN с проблемами и рекомендациями.",
+                "Family and type audit: unused families and types, in-place families, families with many types, duplicate type names. Returns a set sN with issues and recommendations.",
                 ToolArgs.Schema(new JObject
                 {
-                    ["category"] = Str("Ограничить категорией"),
-                    ["includeUnused"] = Bool("Искать неиспользуемые семейства и типы (по умолчанию true)"),
-                    ["includeInPlace"] = Bool("Искать встроенные семейства (по умолчанию true)"),
+                    ["category"] = Str("Limit to a category"),
+                    ["includeUnused"] = Bool("Find unused families and types (default true)"),
+                    ["includeInPlace"] = Bool("Find in-place families (default true)"),
                 }));
         }
     }

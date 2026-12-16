@@ -12,210 +12,210 @@ namespace RevitIntelligentChat.Core.Revit
             const string g = RevitToolGroups.Read;
 
             yield return GatewayRead(g, "get_model_info",
-                "Сведения об активном документе Revit: имя и путь файла, версия Revit, единицы проекта, активный вид, фазы, точки проекта, счётчики элементов, видов, листов и семейств. Начни знакомство с моделью с этого инструмента и get_active_context.",
+                "Information about the active Revit document: file name and path, Revit version, project units, active view, phases, project points, and counts of elements, views, sheets and families. Start exploring the model with this tool and get_active_context.",
                 ToolArgs.Schema(new JObject()));
 
             yield return GatewayRead(g, "get_active_context",
-                "Что сейчас открыто и выбрано у пользователя: активный документ и вид (id, имя, тип, масштаб, уровень, шаблон), выбранные элементы (id, категория, имя), открытые документы, текущий рабочий набор, пользователь. Слова «выбранное», «этот вид», «это» относятся к этому ответу.",
+                "What is currently open and selected for the user: active document and view (id, name, type, scale, level, template), selected elements (id, category, name), open documents, current workset, user. The words “selected”, “this view”, “this” refer to this answer.",
                 ToolArgs.Schema(new JObject()));
 
             yield return GatewayRead(g, "list_documents",
-                "Открытые в Revit документы: id, имя, путь, активный ли, семейный или проект, есть ли несохранённые изменения.",
+                "Documents open in Revit: id, name, path, whether active, family or project, and whether there are unsaved changes.",
                 ToolArgs.Schema(new JObject()));
 
             yield return GatewayRead(g, "query_elements",
-                "Найти элементы модели по категориям, семейству, типу, уровню, виду, рабочему набору, фазе, значениям параметров и габариту в мм. Возвращает набор sN (первые 25 строк в ответе, остальное — через set_view, set_transform, set_export). Не перебирай элементы по одному и не печатай строки набора в разговор. Категории: BuiltInCategory (OST_Walls), английское или локализованное имя. Фильтры параметров (filters): объект {параметр: значение} или массив {parameter, op, value}, где op: equals, not_equals, contains, not_contains, starts_with, ends_with, gt, gte, lt, lte, has_value, no_value; имя параметра — имя, BuiltInParameter или GUID общего параметра.",
+                "Find model elements by categories, family, type, level, view, workset, phase, parameter values and bounding box in mm. Returns a set sN (first 25 rows in the answer, the rest via set_view, set_transform, set_export). Do not iterate over elements one by one and do not print set rows into the conversation. Categories: BuiltInCategory (OST_Walls), English or localized name. Parameter filters (filters): an object {parameter: value} or an array {parameter, op, value}, where op: equals, not_equals, contains, not_contains, starts_with, ends_with, gt, gte, lt, lte, has_value, no_value; the parameter name is a name, BuiltInParameter or shared parameter GUID.",
                 ToolArgs.Schema(new JObject
                 {
-                    ["categories"] = Strs("Категории: OST_Walls, Doors, «Стены» и т. п."),
-                    ["family"] = Str("Имя семейства или его часть"),
-                    ["type"] = Str("Имя типа или его часть"),
-                    ["level"] = Str("Имя или id уровня"),
-                    ["view"] = Str("Имя или id вида: только элементы, видимые на этом виде"),
-                    ["workset"] = Str("Имя или id рабочего набора"),
-                    ["phase"] = Str("Имя или id фазы"),
-                    ["filters"] = Obj("Фильтры по параметрам: {параметр: значение} или массив условий {parameter, op, value}"),
-                    ["bboxMin"] = Point("Нижний угол области поиска по габариту"),
-                    ["bboxMax"] = Point("Верхний угол области поиска по габариту"),
-                    ["includeTypes"] = Bool("Включать типы элементов (ElementType); по умолчанию false"),
-                    ["fields"] = Strs("Колонки таблицы: id, uniqueId, category, family, type, typeId, level, name, workset, phase. По умолчанию id, category, family, type, name, level"),
-                    ["sort"] = Str("Колонка сортировки (из fields)"),
-                    ["descending"] = Bool("Сортировать по убыванию"),
-                    ["limit"] = Int("Сколько строк максимум собрать в набор (по умолчанию 5000, до 20000)"),
+                    ["categories"] = Strs("Categories: OST_Walls, Doors, “Walls”, etc."),
+                    ["family"] = Str("Family name or part of it"),
+                    ["type"] = Str("Type name or part of it"),
+                    ["level"] = Str("Level name or id"),
+                    ["view"] = Str("View name or id: only elements visible in this view"),
+                    ["workset"] = Str("Workset name or id"),
+                    ["phase"] = Str("Phase name or id"),
+                    ["filters"] = Obj("Parameter filters: {parameter: value} or an array of conditions {parameter, op, value}"),
+                    ["bboxMin"] = Point("Lower corner of the bounding box search area"),
+                    ["bboxMax"] = Point("Upper corner of the bounding box search area"),
+                    ["includeTypes"] = Bool("Include element types (ElementType); default false"),
+                    ["fields"] = Strs("Table columns: id, uniqueId, category, family, type, typeId, level, name, workset, phase. Default id, category, family, type, name, level"),
+                    ["sort"] = Str("Sort column (from fields)"),
+                    ["descending"] = Bool("Sort descending"),
+                    ["limit"] = Int("Maximum number of rows to collect in the set (default 5000, up to 20000)"),
                 }));
 
             yield return GatewayRead(g, "get_element",
-                "Подробная карточка элемента или нескольких элементов (до 50): категория, семейство, тип, уровень, хост, помещение, рабочий набор, фаза, закреплён, параметры экземпляра и типа (имя, BuiltInParameter, GUID общего параметра, значение, единицы, только чтение), габарит в мм, расположение, материалы и связи. Укажи id, uniqueId или список ids.",
+                "Detailed card of an element or several elements (up to 50): category, family, type, level, host, room, workset, phase, pinned, instance and type parameters (name, BuiltInParameter, shared parameter GUID, value, units, read-only), bounding box in mm, location, materials and relations. Specify id, uniqueId or an ids list.",
                 ToolArgs.Schema(new JObject
                 {
-                    ["id"] = Int("ElementId элемента"),
-                    ["uniqueId"] = Str("Уникальный GUID элемента (UniqueId)"),
-                    ["ids"] = Ids("Несколько ElementId (до 50)"),
-                    ["uniqueIds"] = Strs("Несколько UniqueId (до 50)"),
-                    ["include"] = Strs("Что включить: parameters, typeParameters, geometry, relations, materials. По умолчанию всё"),
+                    ["id"] = Int("ElementId of the element"),
+                    ["uniqueId"] = Str("Unique element GUID (UniqueId)"),
+                    ["ids"] = Ids("Multiple ElementIds (up to 50)"),
+                    ["uniqueIds"] = Strs("Multiple UniqueIds (up to 50)"),
+                    ["include"] = Strs("What to include: parameters, typeParameters, geometry, relations, materials. Default all"),
                 }));
 
             yield return GatewayRead(g, "get_parameters",
-                "Определения параметров для категории или для элемента/типа: имя, BuiltInParameter, GUID общего параметра, группа, тип данных, области (экземпляр/тип), только чтение. Помогает узнать точное имя параметра для query_elements и set_parameters, не зависит от языка интерфейса Revit.",
+                "Parameter definitions for a category or for an element/type: name, BuiltInParameter, shared parameter GUID, group, data type, scopes (instance/type), read-only. Helps find the exact parameter name for query_elements and set_parameters, independent of the Revit UI language.",
                 ToolArgs.Schema(new JObject
                 {
-                    ["category"] = Str("Категория: OST_Doors, Doors, «Двери» и т. п."),
-                    ["elementId"] = Int("ElementId элемента или типа"),
+                    ["category"] = Str("Category: OST_Doors, Doors, “Doors”, etc."),
+                    ["elementId"] = Int("ElementId of the element or type"),
                 }));
 
             yield return GatewayRead(g, "list_categories",
-                "Категории модели: BuiltInCategory, локализованное имя, число экземпляров и типов. Возвращает набор sN. Удобно для выбора категорий в query_elements.",
+                "Model categories: BuiltInCategory, localized name, instance and type counts. Returns a set sN. Useful for choosing categories in query_elements.",
                 ToolArgs.Schema(new JObject
                 {
-                    ["includeEmpty"] = Bool("Показывать категории без элементов (по умолчанию false)"),
+                    ["includeEmpty"] = Bool("Show categories without elements (default false)"),
                 }));
 
             yield return GatewayRead(g, "list_levels",
-                "Уровни проекта: id, имя, отметка в мм, является ли этажом, id планов этажей, число экземпляров на уровне. Возвращает набор sN.",
+                "Project levels: id, name, elevation in mm, whether it is a building story, floor plan ids, number of instances on the level. Returns a set sN.",
                 ToolArgs.Schema(new JObject()));
 
             yield return GatewayRead(g, "list_grids",
-                "Оси проекта: id, имя, координаты концов в мм, длина в мм, криволинейная ли ось. Возвращает набор sN.",
+                "Project grids: id, name, endpoint coordinates in mm, length in mm, whether the grid is curved. Returns a set sN.",
                 ToolArgs.Schema(new JObject()));
 
             yield return GatewayRead(g, "list_views",
-                "Виды проекта: id, имя, тип вида, уровень, масштаб (1:N), шаблон вида, детализация, дисциплина, фаза, активный ли вид, лист (если размещён). Возвращает набор sN. Фильтруй по типу и имени, чтобы не тянуть все виды.",
+                "Project views: id, name, view type, level, scale (1:N), view template, detail level, discipline, phase, whether active, sheet (if placed). Returns a set sN. Filter by type and name to avoid pulling all views.",
                 ToolArgs.Schema(new JObject
                 {
-                    ["type"] = Str("Тип вида или его часть: FloorPlan, CeilingPlan, Section, Elevation, ThreeD, DraftingView, Schedule, Legend, AreaPlan…"),
-                    ["name"] = Str("Часть имени вида"),
-                    ["level"] = Str("Имя или id уровня"),
+                    ["type"] = Str("View type or part of it: FloorPlan, CeilingPlan, Section, Elevation, ThreeD, DraftingView, Schedule, Legend, AreaPlan…"),
+                    ["name"] = Str("Part of the view name"),
+                    ["level"] = Str("Level name or id"),
                 }));
 
             yield return GatewayRead(g, "list_view_templates",
-                "Шаблоны видов проекта: id, имя, тип вида, масштаб, детализация. Возвращает набор sN.",
+                "Project view templates: id, name, view type, scale, detail level. Returns a set sN.",
                 ToolArgs.Schema(new JObject()));
 
             yield return GatewayRead(g, "list_sheets",
-                "Листы проекта: id, номер, имя, основная надпись, число видовых экранов и таблиц, ревизии; при includeContent=true — размещённые виды и таблицы с позициями. Возвращает набор sN.",
+                "Project sheets: id, number, name, title block, viewport and schedule counts, revisions; with includeContent=true — placed views and schedules with positions. Returns a set sN.",
                 ToolArgs.Schema(new JObject
                 {
-                    ["includeContent"] = Bool("Показать содержимое каждого листа (виды, таблицы, их позиции)"),
-                    ["number"] = Str("Фильтр по номеру листа (часть)"),
-                    ["name"] = Str("Фильтр по имени листа (часть)"),
+                    ["includeContent"] = Bool("Show the contents of each sheet (views, schedules, their positions)"),
+                    ["number"] = Str("Filter by sheet number (part)"),
+                    ["name"] = Str("Filter by sheet name (part)"),
                 }));
 
             yield return GatewayRead(g, "get_sheet_content",
-                "Что размещено на листе: видовые экраны (id, viewId, имя и тип вида, центр и габарит в мм), таблицы (id, scheduleId, имя, позиция), основная надпись, ревизии.",
+                "What is placed on the sheet: viewports (id, viewId, view name and type, center and bounds in mm), schedules (id, scheduleId, name, position), title block, revisions.",
                 ToolArgs.Schema(new JObject
                 {
-                    ["sheetId"] = Int("ElementId листа"),
+                    ["sheetId"] = Int("Sheet ElementId"),
                 }, "sheetId"));
 
             yield return GatewayRead(g, "list_schedules",
-                "Таблицы и спецификации проекта: id, имя, тип (Schedule, MaterialTakeoff, SheetList, ViewList, NoteBlock, KeynoteLegend…), категория, число полей, лист (если размещена). Возвращает набор sN.",
+                "Project schedules: id, name, type (Schedule, MaterialTakeoff, SheetList, ViewList, NoteBlock, KeynoteLegend…), category, number of fields, sheet (if placed). Returns a set sN.",
                 ToolArgs.Schema(new JObject()));
 
             yield return GatewayRead(g, "get_schedule_data",
-                "Отображаемые значения таблицы (заголовки и строки) в набор sN. Укажи scheduleId из list_schedules или scheduleName. Для выгрузки данных используй set_export (CSV, XLSX, JSON) по этому набору.",
+                "Displayed schedule values (headers and rows) into a set sN. Specify scheduleId from list_schedules or scheduleName. To export data, use set_export (CSV, XLSX, JSON) on this set.",
                 ToolArgs.Schema(new JObject
                 {
-                    ["scheduleId"] = Int("ElementId таблицы"),
-                    ["scheduleName"] = Str("Имя таблицы или его часть"),
-                    ["offset"] = Int("С какой строки начать (по умолчанию 0)"),
-                    ["limit"] = Int("Сколько строк прочитать (по умолчанию 500, до 5000)"),
+                    ["scheduleId"] = Int("Schedule ElementId"),
+                    ["scheduleName"] = Str("Schedule name or part of it"),
+                    ["offset"] = Int("Row to start from (default 0)"),
+                    ["limit"] = Int("Number of rows to read (default 500, up to 5000)"),
                 }));
 
             yield return GatewayRead(g, "get_schedule_definition",
-                "Устройство таблицы: поля (имя, заголовок, fieldId, скрыто ли, сортировка/группировка/итоги), фильтры, сортировка, группировка, itemize, общие итоги, категория и тип таблицы.",
+                "Schedule structure: fields (name, header, fieldId, hidden, sort/group/totals), filters, sorting, grouping, itemize, grand totals, schedule category and type.",
                 ToolArgs.Schema(new JObject
                 {
-                    ["scheduleId"] = Int("ElementId таблицы"),
-                    ["scheduleName"] = Str("Имя таблицы или его часть"),
+                    ["scheduleId"] = Int("Schedule ElementId"),
+                    ["scheduleName"] = Str("Schedule name or part of it"),
                 }));
 
             yield return GatewayRead(g, "list_materials",
-                "Материалы проекта: id, имя, класс, цвет RGB, прозрачность, описание. Возвращает набор sN.",
+                "Project materials: id, name, class, RGB color, transparency, description. Returns a set sN.",
                 ToolArgs.Schema(new JObject
                 {
-                    ["filter"] = Str("Часть имени материала"),
+                    ["filter"] = Str("Part of the material name"),
                 }));
 
             yield return GatewayRead(g, "list_rooms",
-                "Помещения (kind=room), зоны (area) или пространства MEP (space): id, номер, имя, уровень, площадь м², объём м³, периметр мм, размещено ли, замкнуты ли границы. Возвращает набор sN.",
+                "Rooms (kind=room), areas (area) or MEP spaces (space): id, number, name, level, area m², volume m³, perimeter mm, whether placed, whether boundaries are closed. Returns a set sN.",
                 ToolArgs.Schema(new JObject
                 {
-                    ["kind"] = Enum("Что читать", "room", "area", "space"),
-                    ["level"] = Str("Имя или id уровня"),
-                    ["includeUnplaced"] = Bool("Показывать неразмещённые помещения/зоны"),
+                    ["kind"] = Enum("What to read", "room", "area", "space"),
+                    ["level"] = Str("Level name or id"),
+                    ["includeUnplaced"] = Bool("Show unplaced rooms/areas"),
                 }));
 
             yield return GatewayRead(g, "get_room_boundaries",
-                "Границы помещения, зоны или пространства: один или несколько циклов, точки сегментов в мм, тип и elementId границы, штриховка? Укажи roomId (из list_rooms).",
+                "Boundaries of a room, area or space: one or more loops, segment points in mm, boundary type and elementId, hatch? Specify roomId (from list_rooms).",
                 ToolArgs.Schema(new JObject
                 {
-                    ["roomId"] = Int("ElementId помещения, зоны или пространства"),
+                    ["roomId"] = Int("ElementId of the room, area or space"),
                 }, "roomId"));
 
             yield return GatewayRead(g, "list_warnings",
-                "Предупреждения модели Revit: при grouped=true (по умолчанию) — группы по тексту с числом; при includeElements=true — отдельные предупреждения с id и категориями элементов. Возвращает набор sN.",
+                "Revit model warnings: with grouped=true (default) — groups by text with a count; with includeElements=true — individual warnings with element ids and categories. Returns a set sN.",
                 ToolArgs.Schema(new JObject
                 {
-                    ["filter"] = Str("Часть текста предупреждения"),
-                    ["includeElements"] = Bool("Показать отдельные предупреждения с элементами"),
-                    ["grouped"] = Bool("Группировать по тексту (по умолчанию true, если includeElements=false)"),
-                    ["limit"] = Int("Сколько строк максимум (по умолчанию 200)"),
+                    ["filter"] = Str("Part of the warning text"),
+                    ["includeElements"] = Bool("Show individual warnings with elements"),
+                    ["grouped"] = Bool("Group by text (default true if includeElements=false)"),
+                    ["limit"] = Int("Maximum number of rows (default 200)"),
                 }));
 
             yield return GatewayRead(g, "list_worksets",
-                "Рабочие наборы совместной модели: id, имя, владелец, открыт ли, число элементов. При includeOwnership=true — элементы во владении и заимствовании (первые 100). Для несовместной модели сообщает, что рабочих наборов нет.",
+                "Worksets of a workshared model: id, name, owner, whether open, element count. With includeOwnership=true — owned and borrowed elements (first 100). For a non-workshared model reports that there are no worksets.",
                 ToolArgs.Schema(new JObject
                 {
-                    ["includeOwnership"] = Bool("Показать элементы во владении и заимствовании"),
+                    ["includeOwnership"] = Bool("Show owned and borrowed elements"),
                 }));
 
             yield return GatewayRead(g, "list_phases",
-                "Фазы проекта, фильтры фаз и варианты оформления (design options): id, имя, описание, связанные элементы.",
+                "Project phases, phase filters and design options: id, name, description, related elements.",
                 ToolArgs.Schema(new JObject()));
 
             yield return GatewayRead(g, "get_project_info",
-                "Параметры проекта (Project Information), единицы проекта (длина, площадь, объём, углы), базовая и проектная точки, площадки (sites).",
+                "Project parameters (Project Information), project units (length, area, volume, angles), project base point and survey point, sites.",
                 ToolArgs.Schema(new JObject()));
 
             yield return GatewayRead(g, "list_keynotes",
-                "Таблица ключевых примечаний (keynotes): код, описание, родитель; таблица кодов сборки (assembly codes), если есть. Возвращает набор sN.",
+                "Keynote table (keynotes): code, description, parent; assembly codes table, if any. Returns a set sN.",
                 ToolArgs.Schema(new JObject()));
 
             yield return GatewayRead(g, "get_element_relations",
-                "Связи элемента: хост и размещённые на нём элементы, соединения и вырезы (join/cut), опоры и поддерживаемые, группа и сборка, помещение, инженерная система, зависимые элементы.",
+                "Element relations: host and hosted elements, joins and cuts, supports and supported elements, group and assembly, room, MEP system, dependent elements.",
                 ToolArgs.Schema(new JObject
                 {
-                    ["elementId"] = Int("ElementId элемента"),
+                    ["elementId"] = Int("ElementId of the element"),
                 }, "elementId"));
 
             yield return GatewayRead(g, "list_revisions",
-                "Ревизии проекта: id, описание, дата, автор/выпустил/кому, номер на листах, листы. Возвращает набор sN.",
+                "Project revisions: id, description, date, author/issued by/issued to, sheet number, sheets. Returns a set sN.",
                 ToolArgs.Schema(new JObject()));
 
             yield return GatewayRead(g, "capture_view",
-                "Снимок вида Revit (активного или указанного viewId/viewName) в PNG или JPEG: возвращается картинкой, которую видит модель с поддержкой изображений. Используй, когда нужно посмотреть на план, разрез или 3D-вид. pixelSize — размер изображения в пикселях по длинной стороне (400–4000, по умолчанию 1600).",
+                "Snapshot of a Revit view (active or specified viewId/viewName) in PNG or JPEG: returned as an image that an image-capable model can see. Use it when you need to look at a plan, section or 3D view. pixelSize is the image size in pixels along the long side (400–4000, default 1600).",
                 ToolArgs.Schema(new JObject
                 {
-                    ["viewId"] = Int("ElementId вида; по умолчанию активный вид"),
-                    ["viewName"] = Str("Имя вида (или его часть), если не задан viewId"),
-                    ["pixelSize"] = Int("Размер изображения в пикселях (400–4000, по умолчанию 1600)"),
-                    ["format"] = Enum("Формат изображения", "png", "jpg"),
+                    ["viewId"] = Int("View ElementId; default active view"),
+                    ["viewName"] = Str("View name (or part of it) if viewId is not specified"),
+                    ["pixelSize"] = Int("Image size in pixels (400–4000, default 1600)"),
+                    ["format"] = Enum("Image format", "png", "jpg"),
                 }));
 
             yield return GatewayRead(g, "select_elements",
-                "Выделить элементы в окне Revit (изменяется только UI-выделение, модель не меняется): elementIds или clear=true для снятия выделения. Возвращает выбранные и недействительные id. Удобно, чтобы показать пользователю найденные элементы.",
+                "Select elements in the Revit window (only the UI selection changes, the model is not modified): elementIds or clear=true to clear the selection. Returns selected and invalid ids. Useful for showing found elements to the user.",
                 ToolArgs.Schema(new JObject
                 {
-                    ["elementIds"] = Ids("ElementId элементов для выделения"),
-                    ["clear"] = Bool("Снять текущее выделение"),
+                    ["elementIds"] = Ids("ElementId of elements to select"),
+                    ["clear"] = Bool("Clear the current selection"),
                 }));
 
             yield return GatewayRead(g, "get_material_layers",
-                "Слои многослойной конструкции стен, перекрытий, потолков и крыш: id и имя типа, номер слоя, функция, материал (id и имя), толщина в мм, несущий и переменный слой. Принимает elementId или elementIds типов/экземпляров. Возвращает набор sN; неподходящие id — в extra.",
+                "Layers of multilayer walls, floors, ceilings and roofs: type id and name, layer number, function, material (id and name), thickness in mm, structural and variable layer. Accepts elementId or elementIds of types/instances. Returns a set sN; invalid ids go to extra.",
                 ToolArgs.Schema(new JObject
                 {
-                    ["elementId"] = Int("ElementId типа или экземпляра"),
-                    ["elementIds"] = Ids("ElementId типов или экземпляров"),
+                    ["elementId"] = Int("ElementId of the type or instance"),
+                    ["elementIds"] = Ids("ElementIds of types or instances"),
                 }));
         }
     }

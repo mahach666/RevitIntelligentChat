@@ -5,8 +5,8 @@ using Autodesk.Revit.UI;
 namespace RevitIntelligentChat.Plugin.Hosting
 {
     /// <summary>
-    /// Язык интерфейса Revit (Application.Language / ControlledApplication.Language) в виде имени культуры.
-    /// Нужен для режима «как в Revit»: чат и подписи ленты берут язык из Revit, а не из Windows.
+    /// Revit UI language (Application.Language / ControlledApplication.Language) as a culture name.
+    /// Needed for the "match Revit" mode: the chat and ribbon labels take their language from Revit rather than from Windows.
     /// </summary>
     internal static class RevitLanguage
     {
@@ -14,7 +14,7 @@ namespace RevitIntelligentChat.Plugin.Hosting
 
         public static string Last => _last;
 
-        /// <summary>Культура языка Revit из UIApplication (на UI-потоке); null, если определить не удалось.</summary>
+        /// <summary>Revit language culture from UIApplication (on the UI thread); null if it could not be determined.</summary>
         public static string Current(UIApplication uiApp)
         {
             string culture;
@@ -30,7 +30,7 @@ namespace RevitIntelligentChat.Plugin.Hosting
             return culture;
         }
 
-        /// <summary>Культура языка Revit на старте приложения (UIControlledApplication, до появления документа).</summary>
+        /// <summary>Revit language culture at application startup (UIControlledApplication, before any document exists).</summary>
         public static string Current(UIControlledApplication application)
         {
             string culture;

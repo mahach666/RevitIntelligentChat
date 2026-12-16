@@ -7,8 +7,8 @@ using Autodesk.Revit.UI;
 namespace RevitIntelligentChat.Plugin.Hosting
 {
     /// <summary>
-    /// Переводит вызовы Revit API на главный поток Revit через ExternalEvent. Агент вызывает инструменты с фонового потока,
-    /// а Revit API можно трогать только в контексте Revit (Execute внешнего события).
+    /// Dispatches Revit API calls to the Revit main thread via ExternalEvent. The agent invokes tools from a background thread,
+    /// while the Revit API may only be touched inside the Revit context (the external event's Execute).
     /// </summary>
     internal sealed class RevitApiExecutor : IExternalEventHandler
     {
@@ -26,7 +26,7 @@ namespace RevitIntelligentChat.Plugin.Hosting
         {
         }
 
-        /// <summary>Создаётся на главном потоке Revit (в команде открытия чата).</summary>
+        /// <summary>Created on the Revit main thread (in the command that opens the chat).</summary>
         public static RevitApiExecutor CreateOnUiThread()
         {
             var executor = new RevitApiExecutor();
@@ -47,7 +47,7 @@ namespace RevitIntelligentChat.Plugin.Hosting
             }
             catch (Exception ex) when (ex is InvalidOperationException || ex is ObjectDisposedException)
             {
-                throw new InvalidOperationException("Revit сейчас не может выполнить действие (окно Revit занято или закрывается).", ex);
+                throw new InvalidOperationException("Revit cannot execute the action right now (the Revit window is busy or closing).", ex);
             }
             using (cancellation.CanBeCanceled ? cancellation.Register(() => completion.TrySetCanceled()) : default(CancellationTokenRegistration))
             {
@@ -86,7 +86,7 @@ namespace RevitIntelligentChat.Plugin.Hosting
                 }
                 catch (Exception ex) when (ex is InvalidOperationException || ex is ObjectDisposedException)
                 {
-                    // Revit закрывается: оставшиеся вызовы получат отмену по своим токенам
+                    // Revit is closing: remaining calls will be cancelled via their tokens
                 }
             }
         }

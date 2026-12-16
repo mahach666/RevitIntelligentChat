@@ -24,13 +24,13 @@ namespace RevitIntelligentChat.Plugin.Revit
             RequireDoc(app);
             var path = RequiredStr(args, "path");
             if (!File.Exists(path))
-                throw new ToolFailure("Файл семейства не найден: " + path);
+                throw new ToolFailure("Family file not found: " + path);
             var lines = new List<string>
             {
-                "Загрузить семейство из файла: " + path,
-                "Если семейство с таким именем уже загружено, Revit может обновить его или сообщить, что семейство уже есть.",
+                "Load family from file: " + path,
+                "If a family with the same name is already loaded, Revit may update it or report that the family already exists.",
             };
-            return Plan("Загрузить семейство «" + Path.GetFileName(path) + "»", lines, new JObject { ["path"] = path });
+            return Plan("Load family \"" + Path.GetFileName(path) + "\"", lines, new JObject { ["path"] = path });
         }
 
         private JObject ApplyLoadFamily(UIApplication app, JObject payload)
@@ -39,7 +39,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             var path = (string)payload["path"];
             Family family = null;
             List<string> warnings;
-            InTransaction(doc, "RevitIntelligentChat: загрузка семейства", () =>
+            InTransaction(doc, "RevitIntelligentChat: load family", () =>
             {
                 doc.LoadFamily(path, out family);
                 return 0;
@@ -51,7 +51,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                     .FirstOrDefault(f => string.Equals(f.Name, baseName, StringComparison.OrdinalIgnoreCase));
             }
             if (family == null)
-                throw new ToolFailure("Revit не загрузил семейство из файла " + path + " (возможно, файл повреждён или не является семейством Revit).");
+                throw new ToolFailure("Revit did not load the family from file " + path + " (the file may be corrupted or not a Revit family).");
             var types = new JArray();
             foreach (var id in family.GetFamilySymbolIds())
             {
@@ -75,19 +75,19 @@ namespace RevitIntelligentChat.Plugin.Revit
             var doc = RequireDoc(app);
             var action = (RequiredStr(args, "action") ?? "").ToLowerInvariant();
             if (action != "duplicate" && action != "rename" && action != "delete")
-                throw new ToolFailure("action должен быть duplicate, rename или delete.");
+                throw new ToolFailure("action must be duplicate, rename, or delete.");
             var typeId = OptLong(args, "typeId");
-            if (!typeId.HasValue) throw new ToolFailure("Не задан typeId типа семейства.");
+            if (!typeId.HasValue) throw new ToolFailure("Family type typeId is not specified.");
             var type = doc.GetElement(MakeId(typeId.Value)) as ElementType;
-            if (type == null) throw new ToolFailure("Тип с id " + typeId.Value + " не найден.");
+            if (type == null) throw new ToolFailure("Type with id " + typeId.Value + " not found.");
             var newName = Str(args, "newName");
             var lines = new List<string>();
             if (action == "duplicate" || action == "rename")
             {
-                if (string.IsNullOrWhiteSpace(newName)) throw new ToolFailure("Для " + action + " нужен newName.");
+                if (string.IsNullOrWhiteSpace(newName)) throw new ToolFailure("newName is required for " + action + ".");
                 if (action == "rename" && newName == type.Name)
-                    return Plan("Переименовать тип", new[] { "Имя уже совпадает." }, new JObject(), "Имя типа уже равно «" + newName + "».");
-                lines.Add((action == "duplicate" ? "Дублировать тип" : "Переименовать тип") + " «" + (type.Name ?? "") + "» (id " + typeId.Value + ")" + (action == "duplicate" ? " в «" + newName + "»" : " → «" + newName + "»"));
+                    return Plan("Rename type", new[] { "The name already matches." }, new JObject(), "The type name is already \"" + newName + "\".");
+                lines.Add((action == "duplicate" ? "Duplicate type" : "Rename type") + " \"" + (type.Name ?? "") + "\" (id " + typeId.Value + ")" + (action == "duplicate" ? " to \"" + newName + "\"" : " → \"" + newName + "\""));
             }
             else
             {
@@ -100,10 +100,10 @@ namespace RevitIntelligentChat.Plugin.Revit
                 {
                 }
                 if (count > 0)
-                    throw new ToolFailure("Нельзя удалить тип «" + (type.Name ?? "") + "»: в модели есть его экземпляры (" + count + "). Сначала смени им тип или удали их.");
-                lines.Add("Удалить тип «" + (type.Name ?? "") + "» (id " + typeId.Value + ")");
+                    throw new ToolFailure("Cannot delete type \"" + (type.Name ?? "") + "\": the model contains instances of it (" + count + "). Change their type or delete them first.");
+                lines.Add("Delete type \"" + (type.Name ?? "") + "\" (id " + typeId.Value + ")");
             }
-            return Plan(action == "duplicate" ? "Дублировать тип семейства" : action == "rename" ? "Переименовать тип семейства" : "Удалить тип семейства", lines, new JObject
+            return Plan(action == "duplicate" ? "Duplicate family type" : action == "rename" ? "Rename family type" : "Delete family type", lines, new JObject
             {
                 ["action"] = action,
                 ["typeId"] = typeId.Value,
@@ -119,14 +119,14 @@ namespace RevitIntelligentChat.Plugin.Revit
             var newName = (string)payload["newName"];
             List<string> warnings;
             var result = new JObject { ["applied"] = true, ["action"] = action };
-            InTransaction(doc, "RevitIntelligentChat: типы семейств", () =>
+            InTransaction(doc, "RevitIntelligentChat: family types", () =>
             {
                 var type = doc.GetElement(typeId) as ElementType;
-                if (type == null) throw new ToolFailure("Тип не найден.");
+                if (type == null) throw new ToolFailure("Type not found.");
                 if (action == "duplicate")
                 {
                     var newType = type.Duplicate(newName);
-                    if (newType == null) throw new ToolFailure("Revit не смог создать тип с именем «" + newName + "» (возможно, имя занято).");
+                    if (newType == null) throw new ToolFailure("Revit could not create a type named \"" + newName + "\" (the name may already be in use).");
                     result["typeId"] = IdValue(newType.Id);
                     result["name"] = newType.Name ?? "";
                 }
@@ -153,18 +153,18 @@ namespace RevitIntelligentChat.Plugin.Revit
         {
             var doc = RequireDoc(app);
             var items = Objects(args, "runs").ToList();
-            if (items.Count == 0) throw new ToolFailure("Не заданы участки (runs).");
+            if (items.Count == 0) throw new ToolFailure("No runs specified.");
             var payloadItems = new JArray();
             var lines = new List<string>();
             foreach (var item in items)
             {
                 var kind = RequiredStr(item, "kind").ToLowerInvariant();
                 if (kind != "duct" && kind != "pipe" && kind != "conduit" && kind != "cabletray")
-                    throw new ToolFailure("kind должен быть duct, pipe, conduit или cableTray.");
-                if (item["start"] == null || item["end"] == null) throw new ToolFailure("Для участка нужны start и end (мм).");
+                    throw new ToolFailure("kind must be duct, pipe, conduit, or cableTray.");
+                if (item["start"] == null || item["end"] == null) throw new ToolFailure("Each run requires start and end (mm).");
                 var start = ToXyz(item["start"]);
                 var end = ToXyz(item["end"]);
-                if (start.IsAlmostEqualTo(end)) throw new ToolFailure("Начало и конец участка совпадают.");
+                if (start.IsAlmostEqualTo(end)) throw new ToolFailure("The start and end of the run are the same.");
                 var level = string.IsNullOrWhiteSpace(Str(item, "level")) ? DefaultLevel(doc) : ResolveLevel(doc, Str(item, "level"));
                 var entry = new JObject
                 {
@@ -176,44 +176,44 @@ namespace RevitIntelligentChat.Plugin.Revit
                 ElementType type;
                 if (kind == "duct")
                 {
-                    type = ResolveType(doc, item, typeof(DuctType), allowDefault: true, what: "тип воздуховода");
+                    type = ResolveType(doc, item, typeof(DuctType), allowDefault: true, what: "duct type");
                     entry["typeId"] = IdValue(type.Id);
                     var systemType = (Str(item, "systemTypeId") != null || !string.IsNullOrWhiteSpace(Str(item, "systemTypeName")))
-                        ? ResolveType(doc, item, typeof(MechanicalSystemType), allowDefault: true, typeNameField: "systemTypeName", typeIdField: "systemTypeId", what: "тип механической системы")
+                        ? ResolveType(doc, item, typeof(MechanicalSystemType), allowDefault: true, typeNameField: "systemTypeName", typeIdField: "systemTypeId", what: "mechanical system type")
                         : new FilteredElementCollector(doc).OfClass(typeof(MechanicalSystemType)).Cast<ElementType>().FirstOrDefault();
-                    if (systemType == null) throw new ToolFailure("В проекте нет типа механической системы.");
+                    if (systemType == null) throw new ToolFailure("The project has no mechanical system type.");
                     entry["systemTypeId"] = IdValue(systemType.Id);
                     if (OptNum(item, "width").HasValue) entry["width"] = OptNum(item, "width").Value;
                     if (OptNum(item, "height").HasValue) entry["height"] = OptNum(item, "height").Value;
                 }
                 else if (kind == "pipe")
                 {
-                    type = ResolveType(doc, item, typeof(PipeType), allowDefault: true, what: "тип трубы");
+                    type = ResolveType(doc, item, typeof(PipeType), allowDefault: true, what: "pipe type");
                     entry["typeId"] = IdValue(type.Id);
                     var systemType = (Str(item, "systemTypeId") != null || !string.IsNullOrWhiteSpace(Str(item, "systemTypeName")))
-                        ? ResolveType(doc, item, typeof(PipingSystemType), allowDefault: true, typeNameField: "systemTypeName", typeIdField: "systemTypeId", what: "тип трубопроводной системы")
+                        ? ResolveType(doc, item, typeof(PipingSystemType), allowDefault: true, typeNameField: "systemTypeName", typeIdField: "systemTypeId", what: "piping system type")
                         : new FilteredElementCollector(doc).OfClass(typeof(PipingSystemType)).Cast<ElementType>().FirstOrDefault();
-                    if (systemType == null) throw new ToolFailure("В проекте нет типа трубопроводной системы.");
+                    if (systemType == null) throw new ToolFailure("The project has no piping system type.");
                     entry["systemTypeId"] = IdValue(systemType.Id);
                     if (OptNum(item, "diameter").HasValue) entry["diameter"] = OptNum(item, "diameter").Value;
                 }
                 else if (kind == "conduit")
                 {
-                    type = ResolveType(doc, item, typeof(ConduitType), allowDefault: true, what: "тип лотка");
+                    type = ResolveType(doc, item, typeof(ConduitType), allowDefault: true, what: "conduit type");
                     entry["typeId"] = IdValue(type.Id);
                     if (OptNum(item, "diameter").HasValue) entry["diameter"] = OptNum(item, "diameter").Value;
                 }
                 else
                 {
-                    type = ResolveType(doc, item, typeof(CableTrayType), allowDefault: true, what: "тип кабельного лотка");
+                    type = ResolveType(doc, item, typeof(CableTrayType), allowDefault: true, what: "cable tray type");
                     entry["typeId"] = IdValue(type.Id);
                     if (OptNum(item, "width").HasValue) entry["width"] = OptNum(item, "width").Value;
                     if (OptNum(item, "height").HasValue) entry["height"] = OptNum(item, "height").Value;
                 }
                 payloadItems.Add(entry);
-                lines.Add(kind + ": " + (type.Name ?? "") + " на уровне " + level.Name + ", " + PointJson(start).ToString(Newtonsoft.Json.Formatting.None) + " → " + PointJson(end).ToString(Newtonsoft.Json.Formatting.None) + " мм");
+                lines.Add(kind + ": " + (type.Name ?? "") + " on level " + level.Name + ", " + PointJson(start).ToString(Newtonsoft.Json.Formatting.None) + " → " + PointJson(end).ToString(Newtonsoft.Json.Formatting.None) + " mm");
             }
-            return Plan("Создать участки инженерных сетей: " + payloadItems.Count, lines.Take(20), new JObject { ["runs"] = payloadItems });
+            return Plan("Create MEP runs: " + payloadItems.Count, lines.Take(20), new JObject { ["runs"] = payloadItems });
         }
 
         private JObject ApplyCreateMepRuns(UIApplication app, JObject payload)
@@ -223,7 +223,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             var created = new JArray();
             var problems = new JArray();
             List<string> warnings;
-            InTransaction(doc, "RevitIntelligentChat: создание инженерных сетей", () =>
+            InTransaction(doc, "RevitIntelligentChat: create MEP runs", () =>
             {
                 foreach (JObject item in items)
                 {
@@ -245,7 +245,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                             element = CableTray.Create(doc, typeId, start, end, levelId);
                         if (element == null)
                         {
-                            problems.Add(new JObject { ["kind"] = kind, ["reason"] = "Revit не создал участок" });
+                            problems.Add(new JObject { ["kind"] = kind, ["reason"] = "Revit did not create the run" });
                             continue;
                         }
                         if (item["diameter"] != null)
@@ -255,7 +255,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                             if (p != null && !p.IsReadOnly)
                                 p.Set(FromMm((double)item["diameter"]));
                             else
-                                problems.Add(new JObject { ["elementId"] = IdValue(element.Id), ["reason"] = "не удалось задать диаметр: параметр недоступен" });
+                                problems.Add(new JObject { ["elementId"] = IdValue(element.Id), ["reason"] = "could not set diameter: parameter is unavailable" });
                         }
                         if (item["width"] != null || item["height"] != null)
                         {
@@ -318,20 +318,20 @@ namespace RevitIntelligentChat.Plugin.Revit
         {
             var doc = RequireDoc(app);
             var items = Objects(args, "connections").ToList();
-            if (items.Count == 0) throw new ToolFailure("Не заданы соединения (connections).");
+            if (items.Count == 0) throw new ToolFailure("No connections specified.");
             var payloadItems = new JArray();
             var lines = new List<string>();
             foreach (var item in items)
             {
                 var idA = OptLong(item, "elementId");
                 var idB = OptLong(item, "otherElementId");
-                if (!idA.HasValue || !idB.HasValue) throw new ToolFailure("В соединении должны быть elementId и otherElementId.");
+                if (!idA.HasValue || !idB.HasValue) throw new ToolFailure("A connection must include elementId and otherElementId.");
                 var a = GetElement(doc, idA.Value);
                 var b = GetElement(doc, idB.Value);
                 var connectorsA = ConnectorsOf(a);
                 var connectorsB = ConnectorsOf(b);
                 if (connectorsA.Count == 0 || connectorsB.Count == 0)
-                    throw new ToolFailure("У элемента " + (connectorsA.Count == 0 ? idA.Value : idB.Value) + " нет соединителей MEP.");
+                    throw new ToolFailure("Element " + (connectorsA.Count == 0 ? idA.Value : idB.Value) + " has no MEP connectors.");
                 Connector ca = null, cb = null;
                 var caId = OptInt(item, "connectorId");
                 var cbId = OptInt(item, "otherConnectorId");
@@ -351,7 +351,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                     }
                 }
                 if (ca == null || cb == null)
-                    throw new ToolFailure("Не найдена подходящая пара соединителей для элементов " + idA.Value + " и " + idB.Value + ".");
+                    throw new ToolFailure("No suitable connector pair found for elements " + idA.Value + " and " + idB.Value + ".");
                 payloadItems.Add(new JObject
                 {
                     ["elementIdA"] = idA.Value,
@@ -359,9 +359,9 @@ namespace RevitIntelligentChat.Plugin.Revit
                     ["elementIdB"] = idB.Value,
                     ["connectorIdB"] = cb.Id,
                 });
-                lines.Add(DescribeElement(doc, a) + " (соединитель " + ca.Id + ", " + ca.Domain + ") ↔ " + DescribeElement(doc, b) + " (соединитель " + cb.Id + ", " + cb.Domain + ")");
+                lines.Add(DescribeElement(doc, a) + " (connector " + ca.Id + ", " + ca.Domain + ") ↔ " + DescribeElement(doc, b) + " (connector " + cb.Id + ", " + cb.Domain + ")");
             }
-            return Plan("Соединить элементы MEP: " + payloadItems.Count, lines.Take(20), new JObject { ["connections"] = payloadItems });
+            return Plan("Connect MEP elements: " + payloadItems.Count, lines.Take(20), new JObject { ["connections"] = payloadItems });
         }
 
         private JObject ApplyConnectMepElements(UIApplication app, JObject payload)
@@ -371,7 +371,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             var applied = 0;
             var problems = new JArray();
             List<string> warnings;
-            InTransaction(doc, "RevitIntelligentChat: соединение элементов MEP", () =>
+            InTransaction(doc, "RevitIntelligentChat: connect MEP elements", () =>
             {
                 foreach (JObject item in items)
                 {
@@ -381,7 +381,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                         var b = doc.GetElement(MakeId((long)item["elementIdB"]));
                         var ca = FindConnector(a, (int)item["connectorIdA"]);
                         var cb = FindConnector(b, (int)item["connectorIdB"]);
-                        if (ca == null || cb == null) { problems.Add(new JObject { ["reason"] = "соединитель не найден" }); continue; }
+                        if (ca == null || cb == null) { problems.Add(new JObject { ["reason"] = "connector not found" }); continue; }
                         ca.ConnectTo(cb);
                         applied++;
                     }
@@ -409,30 +409,30 @@ namespace RevitIntelligentChat.Plugin.Revit
             if (action == "linkRevit" || action == "linkCad" || action == "importCad")
             {
                 var path = RequiredStr(args, "path");
-                if (!File.Exists(path)) throw new ToolFailure("Файл для связи не найден: " + path);
+                if (!File.Exists(path)) throw new ToolFailure("Link file not found: " + path);
                 payload["path"] = path;
                 if (action != "linkRevit")
                 {
                     var view = ResolveView(doc, args);
-                    if (view == null) throw new ToolFailure("Нет вида для размещения CAD.");
+                    if (view == null) throw new ToolFailure("No view available to place the CAD file.");
                     payload["viewId"] = IdValue(view.Id);
-                    lines.Add("Вид для размещения: «" + view.Name + "»");
+                    lines.Add("Placement view: \"" + view.Name + "\"");
                 }
-                lines.Insert(0, (action == "linkRevit" ? "Связать модель Revit: " : action == "linkCad" ? "Связать CAD: " : "Импортировать CAD: ") + path);
+                lines.Insert(0, (action == "linkRevit" ? "Link Revit model: " : action == "linkCad" ? "Link CAD: " : "Import CAD: ") + path);
             }
             else if (action == "unload" || action == "reload" || action == "pin" || action == "unpin" || action == "remove")
             {
                 var ids = RequiredIds(args);
                 var elements = ResolveElements(doc, ids, false);
-                if (elements.Count == 0) throw new ToolFailure("Указанные элементы связей не найдены.");
+                if (elements.Count == 0) throw new ToolFailure("The specified link elements were not found.");
                 payload["elementIds"] = ToJArray(elements.Select(e => IdValue(e.Id)));
-                lines.Add("Связи: " + string.Join(", ", elements.Take(8).Select(e => "#" + IdValue(e.Id) + " " + (e.Name ?? ""))) + (elements.Count > 8 ? " …" : ""));
-                var verb = action == "unload" ? "Выгрузить" : action == "reload" ? "Загрузить" : action == "pin" ? "Закрепить" : action == "unpin" ? "Открепить" : "Удалить";
-                lines.Insert(0, verb + " связей: " + elements.Count);
+                lines.Add("Links: " + string.Join(", ", elements.Take(8).Select(e => "#" + IdValue(e.Id) + " " + (e.Name ?? ""))) + (elements.Count > 8 ? " …" : ""));
+                var verb = action == "unload" ? "Unload" : action == "reload" ? "Reload" : action == "pin" ? "Pin" : action == "unpin" ? "Unpin" : "Delete";
+                lines.Insert(0, verb + " links: " + elements.Count);
             }
             else
-                throw new ToolFailure("action должен быть linkRevit, linkCad, importCad, unload, reload, pin, unpin или remove.");
-            return Plan("Связи: " + action, lines, payload);
+                throw new ToolFailure("action must be linkRevit, linkCad, importCad, unload, reload, pin, unpin, or remove.");
+            return Plan("Links: " + action, lines, payload);
         }
 
         private JObject ApplyManageLinks(UIApplication app, JObject payload)
@@ -443,7 +443,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             List<string> warnings;
             if (action == "linkRevit" || action == "linkCad" || action == "importCad")
             {
-                InTransaction(doc, "RevitIntelligentChat: добавление связи", () =>
+                InTransaction(doc, "RevitIntelligentChat: add link", () =>
                 {
                     var path = (string)payload["path"];
                     if (action == "linkRevit")
@@ -452,7 +452,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                         var linkOptions = new RevitLinkOptions(false);
                         var loadResult = RevitLinkType.Create(doc, modelPath, linkOptions);
                         if (loadResult == null || loadResult.ElementId == null || loadResult.ElementId == ElementId.InvalidElementId)
-                            throw new ToolFailure("Revit не создал связь Revit из файла " + path + ".");
+                            throw new ToolFailure("Revit did not create a Revit link from file " + path + ".");
                         var instance = RevitLinkInstance.Create(doc, loadResult.ElementId);
                         result["linkTypeId"] = IdValue(loadResult.ElementId);
                         if (instance != null) result["instanceId"] = IdValue(instance.Id);
@@ -460,12 +460,12 @@ namespace RevitIntelligentChat.Plugin.Revit
                     else
                     {
                         var view = doc.GetElement(MakeId((long)payload["viewId"])) as View;
-                        if (view == null) throw new ToolFailure("Вид для размещения CAD не найден.");
+                        if (view == null) throw new ToolFailure("Placement view for CAD not found.");
                         var options = new DWGImportOptions { Placement = ImportPlacement.Origin };
                         ElementId createdId;
                         bool ok = action == "linkCad" ? doc.Link(path, options, view, out createdId) : doc.Import(path, options, view, out createdId);
                         if (!ok || createdId == null || createdId == ElementId.InvalidElementId)
-                            throw new ToolFailure("Revit не " + (action == "linkCad" ? "создал связь" : "импортировал") + " CAD из файла " + path + ".");
+                            throw new ToolFailure("Revit did not " + (action == "linkCad" ? "link" : "import") + " CAD from file " + path + ".");
                         result["elementId"] = IdValue(createdId);
                     }
                     return 0;
@@ -473,7 +473,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             }
             else
             {
-                InTransaction(doc, "RevitIntelligentChat: управление связями", () =>
+                InTransaction(doc, "RevitIntelligentChat: manage links", () =>
                 {
                     foreach (var id in Ids(payload, "elementIds"))
                     {
@@ -515,13 +515,13 @@ namespace RevitIntelligentChat.Plugin.Revit
                 ids.Add(IdValue(import.Id));
             }
             if (ids.Count == 0)
-                return Plan("Удалить импортированный CAD", new[] { "Импортированных CAD-элементов не найдено." }, new JObject(), "В модели нет импортированных CAD-элементов" + (includeLinks ? "." : " (связи CAD не учитывались: includeLinks=false)."));
+                return Plan("Delete imported CAD", new[] { "No imported CAD elements found." }, new JObject(), "The model has no imported CAD elements" + (includeLinks ? "." : " (CAD links were not included: includeLinks=false)."));
             var lines = new List<string>
             {
-                "Будет удалено элементов CAD: " + ids.Count + (includeLinks ? " (включая связи CAD)" : " (только импорт, без связей CAD)"),
+                "CAD elements to be deleted: " + ids.Count + (includeLinks ? " (including CAD links)" : " (imports only, excluding CAD links)"),
             };
-            if (ids.Count > 0) lines.Add("Первые id: " + string.Join(", ", ids.Take(10)));
-            return Plan("Удалить импортированный CAD: " + ids.Count, lines, new JObject { ["elementIds"] = ToJArray(ids) });
+            if (ids.Count > 0) lines.Add("First ids: " + string.Join(", ", ids.Take(10)));
+            return Plan("Delete imported CAD: " + ids.Count, lines, new JObject { ["elementIds"] = ToJArray(ids) });
         }
 
         private JObject ApplyDeleteCadImports(UIApplication app, JObject payload)
@@ -530,7 +530,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             var ids = Ids(payload, "elementIds").Select(MakeId).ToList();
             List<string> warnings;
             ICollection<ElementId> deleted = null;
-            InTransaction(doc, "RevitIntelligentChat: удаление импортированного CAD", () =>
+            InTransaction(doc, "RevitIntelligentChat: delete imported CAD", () =>
             {
                 deleted = doc.Delete(ids);
                 return 0;

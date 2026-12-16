@@ -1,0 +1,87 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - 'docs/**'
+      - '**.md'
+      - '.github/workflows/pages.yml'
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Core tests
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+
+      - name: Run tests
+        run: dotnet test tests\RevitIntelligentChat.Core.Tests\RevitIntelligentChat.Core.Tests.csproj -c Release --nologo
+
+  build:
+    name: Build Revit ${{ matrix.year }} and MSI
+    needs: test
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - year: 2020
+            config: Release R20
+          - year: 2021
+            config: Release R21
+          - year: 2022
+            config: Release R22
+          - year: 2023
+            config: Release R23
+          - year: 2024
+            config: Release R24
+          - year: 2025
+            config: Release R25
+          - year: 2026
+            config: Release R26
+          - year: 2027
+            config: Release R27
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+
+      - name: Build plugin
+        run: dotnet build src\RevitIntelligentChat.Plugin\RevitIntelligentChat.Plugin.csproj -c "${{ matrix.config }}" --nologo
+
+      - name: Read product version
+        id: version
+        shell: pwsh
+        run: |
+          [xml]$props = Get-Content Directory.Build.props
+          $version = $props.Project.PropertyGroup.Version
+          if (-not $version) { throw 'Version is missing in Directory.Build.props' }
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      - name: Build MSI installer
+        run: dotnet build installer\RevitIntelligentChat.Installer.wixproj -c Release -p:RevitYear=${{ matrix.year }} -p:ProductVersion=${{ steps.version.outputs.version }} --nologo
+
+      - name: Upload MSI artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: msi-R${{ matrix.year }}
+          path: installer/bin/x64/Release/*.msi
+          if-no-files-found: error

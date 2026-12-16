@@ -14,13 +14,13 @@ namespace RevitIntelligentChat.Plugin.Revit
 {
     internal sealed partial class RevitGateway
     {
-        // ---- select_elements (выделение элементов в Revit) ----
+        // ---- select_elements (select elements in Revit) ----
 
         private RevitReadResult SelectElements(UIApplication app, JObject args)
         {
             var ui = app?.ActiveUIDocument;
             if (ui == null || ui.Document == null)
-                throw new ToolFailure("В Revit не открыт документ.");
+                throw new ToolFailure("No document is open in Revit.");
             var doc = ui.Document;
             var clear = Bool(args, "clear", false);
             var ids = Ids(args, "elementIds");
@@ -73,7 +73,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             if (singleId.HasValue && !ids.Contains(singleId.Value))
                 ids.Add(singleId.Value);
             if (ids.Count == 0)
-                throw new ToolFailure("Укажи elementId или elementIds (типы или экземпляры стен, перекрытий, потолков, крыш).");
+                throw new ToolFailure("Specify elementId or elementIds (types or instances of walls, floors, ceilings, roofs).");
             var rows = new List<object[]>();
             var invalid = new JArray();
             var notCompound = new JArray();
@@ -133,7 +133,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             if (notCompound.Count > 0) extra["notCompoundStructure"] = notCompound;
             if (noStructure.Count > 0) extra["noCompoundStructure"] = noStructure;
             return RevitReadResult.FromTable(new RevitTable(
-                "Слои конструкций",
+                "Compound structure layers",
                 new[] { "typeId", "typeName", "layerIndex", "function", "materialId", "materialName", "thickness_mm", "structural", "variable" },
                 rows), extra.Properties().Any() ? extra : null);
         }
@@ -205,7 +205,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             reason = null;
             if (filterElement == null || element == null)
             {
-                reason = "фильтр или элемент не найден";
+                reason = "filter or element not found";
                 return false;
             }
             var pfe = filterElement as ParameterFilterElement;
@@ -216,13 +216,13 @@ namespace RevitIntelligentChat.Plugin.Revit
                     var categories = new HashSet<long>(pfe.GetCategories().Select(c => IdValue(c)));
                     if (element.Category == null || !categories.Contains(IdValue(element.Category.Id)))
                     {
-                        reason = "категория элемента не входит в категории фильтра";
+                        reason = "element category is not among the filter categories";
                         return false;
                     }
                     var elementFilter = pfe.GetElementFilter();
                     if (elementFilter == null)
                     {
-                        reason = "у фильтра нет правил";
+                        reason = "filter has no rules";
                         return false;
                     }
                     return elementFilter.PassesFilter(element);
@@ -246,7 +246,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                     return false;
                 }
             }
-            reason = "неизвестный тип фильтра";
+            reason = "unknown filter type";
             return false;
         }
 
@@ -255,7 +255,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             var doc = RequireDoc(app);
             var view = ResolveView(doc, args);
             if (view == null)
-                throw new ToolFailure("Не удалось определить вид.");
+                throw new ToolFailure("Could not resolve the view.");
             var overridesAllowed = false;
             try { overridesAllowed = view.AreGraphicsOverridesAllowed(); } catch (Exception) { }
             var result = new JObject
@@ -413,23 +413,23 @@ namespace RevitIntelligentChat.Plugin.Revit
         {
             var doc = RequireDoc(app);
             if (args["sourceViewId"] == null && string.IsNullOrWhiteSpace(Str(args, "sourceViewName")))
-                throw new ToolFailure("Укажи sourceViewId или sourceViewName — вид-источник фильтров.");
+                throw new ToolFailure("Specify sourceViewId or sourceViewName — the source view for the filters.");
             var source = ResolveView(doc, args, "sourceViewId", "sourceViewName");
             if (source == null)
-                throw new ToolFailure("Не удалось определить вид-источник.");
+                throw new ToolFailure("Could not resolve the source view.");
             var targetIds = RequiredIds(args, "targetViewIds");
             var targets = new List<View>();
             foreach (var id in targetIds)
             {
                 var view = doc.GetElement(MakeId(id)) as View;
                 if (view == null)
-                    throw new ToolFailure("Вид с id " + id + " не найден.");
+                    throw new ToolFailure("View with id " + id + " not found.");
                 if (view.Id == source.Id)
                     continue;
                 targets.Add(view);
             }
             if (targets.Count == 0)
-                return Plan("Копировать фильтры вида", new[] { "Нет целевых видов, отличных от источника." }, new JObject(), "Все целевые виды совпадают с источником.");
+                return Plan("Copy view filters", new[] { "There are no target views other than the source." }, new JObject(), "All target views are the same as the source.");
             var filterIds = Ids(args, "filterIds");
             if (filterIds.Count == 0)
             {
@@ -447,15 +447,15 @@ namespace RevitIntelligentChat.Plugin.Revit
                 }
             }
             if (validFilters.Count == 0)
-                return Plan("Копировать фильтры вида", new[] { "У вида-источника нет применённых фильтров." }, new JObject(), "У вида «" + source.Name + "» нет применённых фильтров для копирования.");
+                return Plan("Copy view filters", new[] { "The source view has no applied filters." }, new JObject(), "View \"" + source.Name + "\" has no applied filters to copy.");
             var lines = new List<string>
             {
-                "Источник: «" + (source.Name ?? "") + "»",
-                "Целевых видов: " + targets.Count + " (" + string.Join(", ", targets.Take(5).Select(v => "«" + v.Name + "»")) + (targets.Count > 5 ? "…" : "") + ")",
-                "Фильтров: " + validFilters.Count + " (" + string.Join(", ", filterNames.Take(8)) + (filterNames.Count > 8 ? "…" : "") + ")",
-                "Переносятся переопределения графики, видимость и включённость фильтров.",
+                "Source: \"" + (source.Name ?? "") + "\"",
+                "Target views: " + targets.Count + " (" + string.Join(", ", targets.Take(5).Select(v => "\"" + v.Name + "\"")) + (targets.Count > 5 ? "…" : "") + ")",
+                "Filters: " + validFilters.Count + " (" + string.Join(", ", filterNames.Take(8)) + (filterNames.Count > 8 ? "…" : "") + ")",
+                "Graphics overrides, visibility, and filter enablement are transferred.",
             };
-            return Plan("Скопировать фильтры вида: " + validFilters.Count + " → " + targets.Count + " вид(ов)", lines, new JObject
+            return Plan("Copy view filters: " + validFilters.Count + " → " + targets.Count + " view(s)", lines, new JObject
             {
                 ["sourceViewId"] = IdValue(source.Id),
                 ["targetViewIds"] = ToJArray(targets.Select(v => IdValue(v.Id))),
@@ -468,26 +468,26 @@ namespace RevitIntelligentChat.Plugin.Revit
             var doc = RequireDoc(app);
             var source = doc.GetElement(MakeId((long)payload["sourceViewId"])) as View;
             if (source == null)
-                throw new ToolFailure("Вид-источник не найден.");
+                throw new ToolFailure("Source view not found.");
             var filterIds = Ids(payload, "filterIds");
             var added = 0;
             var problems = new JArray();
             List<string> warnings;
-            InTransaction(doc, "RevitIntelligentChat: копирование фильтров вида", () =>
+            InTransaction(doc, "RevitIntelligentChat: copy view filters", () =>
             {
                 foreach (var targetId in Ids(payload, "targetViewIds"))
                 {
                     var target = doc.GetElement(MakeId(targetId)) as View;
                     if (target == null)
                     {
-                        problems.Add(new JObject { ["viewId"] = targetId, ["reason"] = "вид не найден" });
+                        problems.Add(new JObject { ["viewId"] = targetId, ["reason"] = "view not found" });
                         continue;
                     }
                     var allowed = false;
                     try { allowed = target.AreGraphicsOverridesAllowed(); } catch (Exception) { }
                     if (!allowed)
                     {
-                        problems.Add(new JObject { ["viewId"] = targetId, ["reason"] = "вид не допускает переопределения графики" });
+                        problems.Add(new JObject { ["viewId"] = targetId, ["reason"] = "view does not allow graphics overrides" });
                         continue;
                     }
                     foreach (var filterId in filterIds)
@@ -538,15 +538,15 @@ namespace RevitIntelligentChat.Plugin.Revit
             var doc = RequireDoc(app);
             var view = ResolveView(doc, args);
             if (view == null)
-                throw new ToolFailure("Не удалось определить вид.");
+                throw new ToolFailure("Could not resolve the view.");
             var clear = Bool(args, "clear", false);
             var ids = Ids(args, "elementIds");
             if (clear || ids.Count == 0)
             {
-                return Plan("Сбросить временную изоляцию вида", new[]
+                return Plan("Reset temporary view isolation", new[]
                 {
-                    "Вид: «" + (view.Name ?? "") + "»",
-                    "Будет сброшен режим временной изоляции/скрытия элементов (Temporary Hide/Isolate).",
+                    "View: \"" + (view.Name ?? "") + "\"",
+                    "The temporary hide/isolate mode for elements (Temporary Hide/Isolate) will be reset.",
                 }, new JObject
                 {
                     ["viewId"] = IdValue(view.Id),
@@ -556,14 +556,14 @@ namespace RevitIntelligentChat.Plugin.Revit
             }
             var elements = ResolveElements(doc, ids, false);
             if (elements.Count == 0)
-                throw new ToolFailure("Не найдено ни одного элемента для изоляции.");
+                throw new ToolFailure("No elements found to isolate.");
             var lines = new List<string>
             {
-                "Вид: «" + (view.Name ?? "") + "»",
-                "Будет временно изолировано элементов: " + elements.Count + " (состояние не сохраняется в модель)",
+                "View: \"" + (view.Name ?? "") + "\"",
+                "Elements to isolate temporarily: " + elements.Count + " (state is not saved to the model)",
             };
             lines.AddRange(DescribeElements(doc, elements, 5));
-            return Plan("Временно изолировать элементы: " + elements.Count, lines, new JObject
+            return Plan("Temporarily isolate elements: " + elements.Count, lines, new JObject
             {
                 ["viewId"] = IdValue(view.Id),
                 ["reset"] = false,
@@ -576,11 +576,11 @@ namespace RevitIntelligentChat.Plugin.Revit
             var doc = RequireDoc(app);
             var view = doc.GetElement(MakeId((long)payload["viewId"])) as View;
             if (view == null)
-                throw new ToolFailure("Вид не найден.");
+                throw new ToolFailure("View not found.");
             var reset = payload["reset"] != null && (bool)payload["reset"];
             var ids = Ids(payload, "elementIds").Select(MakeId).ToList();
             List<string> warnings;
-            InTransaction(doc, "RevitIntelligentChat: временная изоляция элементов", () =>
+            InTransaction(doc, "RevitIntelligentChat: temporary isolate elements", () =>
             {
                 if (view.IsTemporaryHideIsolateActive())
                     view.DisableTemporaryViewMode(TemporaryViewMode.TemporaryHideIsolate);
@@ -674,7 +674,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 case "west": dx = -1; dy = 0; break;
                 default: return double.NaN;
             }
-            // Маркер без поворота с индексом 0 смотрит на юг (0, -1, 0); поворот вокруг Z против часовой стрелки.
+            // An unrotated marker at index 0 faces south (0, -1, 0); rotation around Z is counterclockwise.
             return Math.Atan2(dx, -dy);
         }
 
@@ -733,11 +733,11 @@ namespace RevitIntelligentChat.Plugin.Revit
                 var resolved = ResolveView(doc, args);
                 specifiedPlan = resolved as ViewPlan;
                 if (specifiedPlan == null)
-                    throw new ToolFailure("viewId/viewName должен указывать на план этажа (ViewPlan).");
+                    throw new ToolFailure("viewId/viewName must refer to a floor plan (ViewPlan).");
             }
             var scale = Int(args, "scale", 50);
             if (scale <= 0)
-                throw new ToolFailure("scale должен быть положительным целым (например, 50).");
+                throw new ToolFailure("scale must be a positive integer (for example, 50).");
             var directions = new List<string>();
             var includeNorth = Bool(args, "includeNorth", true);
             var includeWest = Bool(args, "includeWest", true);
@@ -748,7 +748,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             if (includeSouth) directions.Add("South");
             if (includeEast) directions.Add("East");
             if (directions.Count == 0)
-                throw new ToolFailure("Выбери хотя бы одно направление (includeNorth/includeWest/includeSouth/includeEast).");
+                throw new ToolFailure("Choose at least one direction (includeNorth/includeWest/includeSouth/includeEast).");
             var roomIds = Ids(args, "roomIds");
             var rooms = new List<Room>();
             if (roomIds.Count > 0)
@@ -763,7 +763,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                         rooms.Add(room);
                 }
                 if (missing.Count > 0)
-                    throw new ToolFailure("Не найдены помещения с id: " + string.Join(", ", missing.Take(10)) + ". Список помещений: list_rooms.");
+                    throw new ToolFailure("Rooms not found with ids: " + string.Join(", ", missing.Take(10)) + ". Room list: list_rooms.");
             }
             else
             {
@@ -776,13 +776,13 @@ namespace RevitIntelligentChat.Plugin.Revit
                 else if (doc.ActiveView is ViewPlan && ((ViewPlan)doc.ActiveView).GenLevel != null)
                     level = ((ViewPlan)doc.ActiveView).GenLevel;
                 if (level == null)
-                    throw new ToolFailure("Укажи roomIds или level (или открой план этажа).");
+                    throw new ToolFailure("Specify roomIds or level (or open a floor plan).");
                 rooms = new FilteredElementCollector(doc).OfCategory(BuiltInCategory.OST_Rooms).WhereElementIsNotElementType()
                     .Cast<SpatialElement>().OfType<Room>()
                     .Where(r => r.Level != null && r.Level.Id == level.Id && r.Area > 0)
                     .OrderBy(r => r.Number ?? "").ThenBy(r => r.Name ?? "").ToList();
                 if (rooms.Count == 0)
-                    throw new ToolFailure("На уровне «" + level.Name + "» нет размещённых помещений.");
+                    throw new ToolFailure("Level \"" + level.Name + "\" has no placed rooms.");
             }
             var plans = new FilteredElementCollector(doc).OfClass(typeof(ViewPlan)).Cast<ViewPlan>()
                 .Where(v => !v.IsTemplate && v.ViewType == ViewType.FloorPlan && v.GenLevel != null).ToList();
@@ -796,13 +796,13 @@ namespace RevitIntelligentChat.Plugin.Revit
                     plan = plans.Where(v => v.GenLevel.Id == room.Level.Id).OrderBy(v => v.Name).FirstOrDefault();
                 if (plan == null)
                 {
-                    skipped.Add("#" + IdValue(room.Id) + " «" + (room.Name ?? "") + "»: нет плана этажа");
+                    skipped.Add("#" + IdValue(room.Id) + " \"" + (room.Name ?? "") + "\": no floor plan");
                     continue;
                 }
                 var point = RoomInteriorPoint(room, plan);
                 if (point == null)
                 {
-                    skipped.Add("#" + IdValue(room.Id) + " «" + (room.Name ?? "") + "»: не найдена точка внутри помещения");
+                    skipped.Add("#" + IdValue(room.Id) + " \"" + (room.Name ?? "") + "\": no interior point found for the room");
                     continue;
                 }
                 payloadItems.Add(new JObject
@@ -816,13 +816,13 @@ namespace RevitIntelligentChat.Plugin.Revit
                     ["scale"] = scale,
                     ["directions"] = new JArray(directions),
                 });
-                lines.Add("Помещение «" + (room.Name ?? "") + "» (#" + IdValue(room.Id) + "): план «" + (plan.Name ?? "") + "», направления: " + string.Join(", ", directions));
+                lines.Add("Room \"" + (room.Name ?? "") + "\" (#" + IdValue(room.Id) + "): plan \"" + (plan.Name ?? "") + "\", directions: " + string.Join(", ", directions));
             }
             if (skipped.Count > 0)
                 lines.AddRange(skipped.Take(8));
             if (payloadItems.Count == 0)
-                throw new ToolFailure("Не удалось подготовить помещения для видов разрезов: " + string.Join("; ", skipped.Take(5)));
-            return Plan("Создать виды-разрезы помещений: " + payloadItems.Count + " пом. × " + directions.Count + " напр.", lines.Take(25), new JObject
+                throw new ToolFailure("Could not prepare rooms for elevation views: " + string.Join("; ", skipped.Take(5)));
+            return Plan("Create room elevation views: " + payloadItems.Count + " room(s) × " + directions.Count + " direction(s)", lines.Take(25), new JObject
             {
                 ["items"] = payloadItems,
             });
@@ -835,11 +835,11 @@ namespace RevitIntelligentChat.Plugin.Revit
             var created = new JArray();
             var problems = new JArray();
             List<string> warnings;
-            InTransaction(doc, "RevitIntelligentChat: виды-разрезы помещений", () =>
+            InTransaction(doc, "RevitIntelligentChat: room elevation views", () =>
             {
                 var elevationTypeId = DefaultElevationTypeId(doc);
                 if (elevationTypeId == ElementId.InvalidElementId)
-                    throw new ToolFailure("В проекте нет типа вида elevations (ViewFamilyType для Elevation).");
+                    throw new ToolFailure("The project has no elevations view type (ViewFamilyType for Elevation).");
                 foreach (JObject item in items)
                 {
                     var roomId = (long)item["roomId"];
@@ -849,7 +849,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                         var plan = doc.GetElement(MakeId((long)item["viewPlanId"])) as ViewPlan;
                         if (room == null || plan == null)
                         {
-                            problems.Add(new JObject { ["roomId"] = roomId, ["reason"] = "помещение или план этажа не найдены" });
+                            problems.Add(new JObject { ["roomId"] = roomId, ["reason"] = "room or floor plan not found" });
                             continue;
                         }
                         var point = new XYZ((double)item["px"], (double)item["py"], (double)item["pz"]);
@@ -861,12 +861,12 @@ namespace RevitIntelligentChat.Plugin.Revit
                                 continue;
                             try
                             {
-                                // Для каждого направления — отдельный маркер с индексом 0, повёрнутый вокруг Z:
-                                // это работает и в шаблонах, где тип марки допускает только один вид (MaximumViewCount == 1).
+                                // Use a separate marker at index 0 for each direction, rotated around Z:
+                                // this works in templates where the marker type allows only one view (MaximumViewCount == 1).
                                 var marker = ElevationMarker.CreateElevationMarker(doc, elevationTypeId, point, scale);
                                 if (marker == null)
                                 {
-                                    problems.Add(new JObject { ["roomId"] = roomId, ["direction"] = direction, ["reason"] = "Revit не создал маркер elevations" });
+                                    problems.Add(new JObject { ["roomId"] = roomId, ["direction"] = direction, ["reason"] = "Revit did not create an elevations marker" });
                                     continue;
                                 }
                                 if (Math.Abs(angle) > 1e-9)
@@ -874,11 +874,11 @@ namespace RevitIntelligentChat.Plugin.Revit
                                 var view = marker.CreateElevation(doc, plan.Id, 0);
                                 if (view == null)
                                 {
-                                    problems.Add(new JObject { ["roomId"] = roomId, ["direction"] = direction, ["reason"] = "Revit не создал вид разреза" });
+                                    problems.Add(new JObject { ["roomId"] = roomId, ["direction"] = direction, ["reason"] = "Revit did not create the elevation view" });
                                     continue;
                                 }
                                 var roomName = (string)item["roomName"];
-                                var baseName = (string.IsNullOrWhiteSpace(roomName) ? "Помещение" : roomName) + " - " + direction;
+                                var baseName = (string.IsNullOrWhiteSpace(roomName) ? "Room" : roomName) + " - " + direction;
                                 var name = SetUniqueViewName(view, baseName);
                                 AdjustElevationCropBox(doc, room, view);
                                 created.Add(new JObject

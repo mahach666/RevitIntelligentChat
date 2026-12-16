@@ -1,19 +1,19 @@
-# История изменений
+# Changelog
 
 ## 0.1.0 — 2026-12-16
 
-Первая версия RevitIntelligentChat.
+Initial release of RevitIntelligentChat.
 
-- Надстройка Revit 2020–2027 (мультицелевая сборка `net48` / `net8.0-windows` / `net10.0-windows`) на базе `NetIntelligentChat.Sources` 0.1.10.
-- Стыкуемая панель чата справа и кнопка «Чат с ИИ» на вкладке RevitIntelligentChat; резервное отдельное окно.
-- 112 инструментов в 8 группах: чтение, изменение, оформление, семейства, анализ, MEP, связи, документ и файлы; русская локализация и системный промпт.
-- Карточки подтверждения, режимы «Только чтение» / «С подтверждением» / «Без подтверждений», `AlwaysConfirmed` для удаления, очистки, операций с документом и экспорта.
-- Наборы данных `sN` для больших выборок и работа с ними через `set_view`, `set_transform`, `set_export`.
-- Все вызовы Revit API на UI-потоке через `ExternalEvent`; одна транзакция на изменение с откатом по ошибкам, сбором предупреждений и проверкой результата.
-- Файловая политика для чтения семейств, открытия/сохранения и экспорта; интеграция с MCP-расширениями и базой знаний EzRag (настройка «Add a knowledge base…»).
-- Совместимость с Newtonsoft.Json 13.0.1–13.0.4 (включая предзагруженные Revit 2023–2027 и сторонними надстройками) и `System.Net.Http` 4.0.0.0 для Revit 2020–2024.
-- Учтены ограничения API Revit 2020–2021 (потолки, PDF-экспорт), 2024/2025 (`ElementId`, наборы, фильтры, рабочие наборы).
-- Тема и язык чата по умолчанию следуют Revit («Как в Revit»): `HostTheme` берёт тему Revit 2024+ (`UIThemeManager.CurrentTheme`; в 2020–2023 светлая), `HostLanguage` — `Application.Language`; кнопка ленты и заголовок панели локализованы («Чат с ИИ» / «Chat with AI») и обновляются при смене языка, тема — при смене темы Revit.
-- 17 модульных тестов ядра; живая проверка на Revit 2022: открытие чата, чтение модели, создание и изменение элементов, видов, листов, таблиц, экспорт PNG/PDF.
-- По итогам декомпиляции NonicaTab PRO 4.8.0.14 добавлены инструменты `select_elements`, `get_material_layers`, `inspect_view_graphics`, `copy_view_filters`, `isolate_elements`, `create_room_elevations`; проверены живым прогоном в Revit 2022.
-- Проверен сквозной чат через OpenCode Go с моделью `deepseek-v4.1-flash` (DeepSeek V4.1 Flash 1214): реальный вызов `get_model_info` агентом и ответ модели; живой прогон выполнен на Revit 2020, 2021, 2022, 2023, 2024 и 2027 (на 2027 также вызваны `get_active_context`, `list_levels`, `list_views`, `inspect_view_graphics`, `query_elements`). Revit 2025 на тестовой машине падает при запуске без надстроек, Revit 2026 не установлен; сборка R27 переведена на API-пакет `2027.2.0`.
+- Revit 2020–2027 add-in (multi-targeted build `net48` / `net8.0-windows` / `net10.0-windows`) based on `NetIntelligentChat.Sources` 0.1.10.
+- Dockable chat panel on the right and a "Chat with AI" button on the RevitIntelligentChat tab; fallback separate window.
+- 112 tools in 8 groups: read, edit, documentation, families, analysis, MEP, links, document and files; Russian localization and system prompt.
+- Confirmation cards, "Read-only" / "With confirmation" / "No confirmations" modes, `AlwaysConfirmed` for deletion, cleanup, document operations, and export.
+- `sN` datasets for large selections and working with them via `set_view`, `set_transform`, `set_export`.
+- All Revit API calls on the UI thread via `ExternalEvent`; one transaction per change with rollback on errors, warning collection, and result verification.
+- File policy for reading families, opening/saving, and export; integration with MCP extensions and the EzRag knowledge base ("Add a knowledge base…" setting).
+- Compatibility with Newtonsoft.Json 13.0.1–13.0.4 (including versions preloaded by Revit 2023–2027 and third-party add-ins) and `System.Net.Http` 4.0.0.0 for Revit 2020–2024.
+- Accounted for Revit 2020–2021 API limitations (ceilings, PDF export), 2024/2025 (`ElementId`, sets, filters, worksets).
+- Theme and chat language follow Revit by default ("Same as Revit"): `HostTheme` takes the Revit 2024+ theme (`UIThemeManager.CurrentTheme`; light in 2020–2023), `HostLanguage` uses `Application.Language`; the ribbon button and panel title are localized ("Chat with AI") and update when the language changes, and the theme updates when the Revit theme changes.
+- 17 Core unit tests; live verification on Revit 2022: opening chat, reading the model, creating and modifying elements, views, sheets, schedules, PNG/PDF export.
+- Based on the decompilation of NonicaTab PRO 4.8.0.14, added tools `select_elements`, `get_material_layers`, `inspect_view_graphics`, `copy_view_filters`, `isolate_elements`, `create_room_elevations`; verified by a live run in Revit 2022.
+- Verified end-to-end chat via OpenCode Go with the `deepseek-v4.1-flash` model (DeepSeek V4.1 Flash 1214): a real `get_model_info` call by the agent and a model response; live runs were performed on Revit 2020, 2021, 2022, 2023, 2024, and 2027 (on 2027 also called `get_active_context`, `list_levels`, `list_views`, `inspect_view_graphics`, `query_elements`). Revit 2025 on the test machine crashes on startup without add-ins, Revit 2026 is not installed; the R27 build was switched to API package `2027.2.0`.

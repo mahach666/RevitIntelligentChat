@@ -1,0 +1,120 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+
+  <Package Name="RevitIntelligentChat for Revit $(var.RevitYear)"
+           Manufacturer="mahach666"
+           Version="$(var.ProductVersion)"
+           UpgradeCode="$(var.UpgradeCode)"
+           Scope="perUser"
+           Compressed="yes">
+
+    <MajorUpgrade AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="A newer version of RevitIntelligentChat for Revit $(var.RevitYear) is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <ui:WixUI Id="WixUI_Minimal" />
+    <WixVariable Id="WixUILicenseRtf" Value="$(var.LicenseRtf)" />
+
+    <Feature Id="Main" Title="RevitIntelligentChat" Level="1">
+      <ComponentRef Id="AddinManifest" />
+      <ComponentRef Id="PluginDll" />
+      <ComponentRef Id="PluginPdb" />
+<?if $(var.Modern) = "true" ?>
+      <ComponentRef Id="PluginDepsJson" />
+      <ComponentRef Id="PluginRuntimeConfig" />
+<?endif ?>
+      <ComponentRef Id="BridgeExe" />
+      <ComponentRef Id="BridgeExeConfig" />
+      <ComponentRef Id="BridgeNewtonsoftJson" />
+    </Feature>
+
+  </Package>
+
+  <Fragment>
+    <StandardDirectory Id="AppDataFolder">
+      <Directory Id="AUTODESKFOLDER" Name="Autodesk">
+        <Directory Id="REVITFOLDER" Name="Revit">
+          <Directory Id="ADDINSFOLDER" Name="Addins">
+            <Directory Id="YEARFOLDER" Name="$(var.RevitYear)">
+              <Component Id="AddinManifest" Guid="*">
+                <File Id="AddinManifestFile"
+                      Source="$(var.PublishDir)\RevitIntelligentChat.addin"
+                      Name="RevitIntelligentChat.addin" />
+                <RegistryValue Root="HKCU"
+                               Key="Software\mahach666\RevitIntelligentChat\$(var.RevitYear)"
+                               Name="AddinManifest" Type="integer" Value="1" />
+                <RemoveFolder Id="RemoveYearFolder" Directory="YEARFOLDER" On="uninstall" />
+              </Component>
+              <Directory Id="INSTALLFOLDER" Name="RevitIntelligentChat">
+                <Component Id="PluginDll" Guid="*">
+                  <File Id="PluginDllFile"
+                        Source="$(var.PublishDir)\RevitIntelligentChat.dll"
+                        Name="RevitIntelligentChat.dll" />
+                  <RegistryValue Root="HKCU"
+                                 Key="Software\mahach666\RevitIntelligentChat\$(var.RevitYear)"
+                                 Name="PluginDll" Type="integer" Value="1" />
+                  <RemoveFolder Id="RemoveInstallFolder" Directory="INSTALLFOLDER" On="uninstall" />
+                </Component>
+                <Component Id="PluginPdb" Guid="*">
+                  <File Id="PluginPdbFile"
+                        Source="$(var.PublishDir)\RevitIntelligentChat.pdb"
+                        Name="RevitIntelligentChat.pdb" />
+                  <RegistryValue Root="HKCU"
+                                 Key="Software\mahach666\RevitIntelligentChat\$(var.RevitYear)"
+                                 Name="PluginPdb" Type="integer" Value="1" />
+                </Component>
+<?if $(var.Modern) = "true" ?>
+                <Component Id="PluginDepsJson" Guid="*">
+                  <File Id="PluginDepsJsonFile"
+                        Source="$(var.PublishDir)\RevitIntelligentChat.deps.json"
+                        Name="RevitIntelligentChat.deps.json" />
+                  <RegistryValue Root="HKCU"
+                                 Key="Software\mahach666\RevitIntelligentChat\$(var.RevitYear)"
+                                 Name="PluginDepsJson" Type="integer" Value="1" />
+                </Component>
+                <Component Id="PluginRuntimeConfig" Guid="*">
+                  <File Id="PluginRuntimeConfigFile"
+                        Source="$(var.PublishDir)\RevitIntelligentChat.runtimeconfig.json"
+                        Name="RevitIntelligentChat.runtimeconfig.json" />
+                  <RegistryValue Root="HKCU"
+                                 Key="Software\mahach666\RevitIntelligentChat\$(var.RevitYear)"
+                                 Name="PluginRuntimeConfig" Type="integer" Value="1" />
+                </Component>
+<?endif ?>
+                <Directory Id="BRIDGEFOLDER" Name="bridge">
+                  <Component Id="BridgeExe" Guid="*">
+                    <File Id="BridgeExeFile"
+                          Source="$(var.PublishDir)\bridge\nic-bridge.exe"
+                          Name="nic-bridge.exe" />
+                    <RegistryValue Root="HKCU"
+                                   Key="Software\mahach666\RevitIntelligentChat\$(var.RevitYear)"
+                                   Name="BridgeExe" Type="integer" Value="1" />
+                    <RemoveFolder Id="RemoveBridgeFolder" Directory="BRIDGEFOLDER" On="uninstall" />
+                  </Component>
+                  <Component Id="BridgeExeConfig" Guid="*">
+                    <File Id="BridgeExeConfigFile"
+                          Source="$(var.PublishDir)\bridge\nic-bridge.exe.config"
+                          Name="nic-bridge.exe.config" />
+                    <RegistryValue Root="HKCU"
+                                   Key="Software\mahach666\RevitIntelligentChat\$(var.RevitYear)"
+                                   Name="BridgeExeConfig" Type="integer" Value="1" />
+                  </Component>
+                  <Component Id="BridgeNewtonsoftJson" Guid="*">
+                    <File Id="BridgeNewtonsoftJsonFile"
+                          Source="$(var.PublishDir)\bridge\Newtonsoft.Json.dll"
+                          Name="Newtonsoft.Json.dll" />
+                    <RegistryValue Root="HKCU"
+                                   Key="Software\mahach666\RevitIntelligentChat\$(var.RevitYear)"
+                                   Name="BridgeNewtonsoftJson" Type="integer" Value="1" />
+                  </Component>
+                </Directory>
+              </Directory>
+            </Directory>
+          </Directory>
+        </Directory>
+      </Directory>
+    </StandardDirectory>
+  </Fragment>
+
+</Wix>

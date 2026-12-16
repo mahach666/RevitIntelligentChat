@@ -1,65 +1,90 @@
 # RevitIntelligentChat
 
-ИИ-агент для Autodesk Revit в виде стыкуемой панели: видит активную модель, ищет и читает элементы, меняет параметры и создаёт виды, листы, таблицы и инженерные элементы. Каждое изменение показывается карточкой подтверждения и выполняется одной транзакцией Revit с проверкой результата.
+An AI agent for Autodesk Revit as a dockable panel: it sees the active model, searches and reads elements, changes parameters, and creates views, sheets, schedules, and engineering elements. Every change is shown in a confirmation card and executed in a single Revit transaction with result verification.
 
-Устройство повторяет [PilotIntelligentChat](https://github.com/PilotOpenTools/PilotIntelligentChat): общий чат берётся из `NetIntelligentChat.Sources` `0.1.10`, а слой Revit (инструменты, шлюз к Revit API, профиль и локализация) написан в этом репозитории. Поддерживается интеграция с базой знаний через MCP-расширения NetIntelligentChat (EzRag).
+The design follows [PilotIntelligentChat](https://github.com/PilotOpenTools/PilotIntelligentChat): the shared chat comes from `NetIntelligentChat.Sources` `0.1.10`, while the Revit layer (tools, Revit API gateway, profile, and localization) is implemented in this repository. Knowledge base integration is supported through NetIntelligentChat MCP extensions (EzRag).
 
-## Что умеет
+## Features
 
-- Стыкуемая панель справа в Revit (при ошибке регистрации — отдельное окно), кнопка **«Чат с ИИ»** (в англоязычном Revit — **Chat with AI**) на вкладке **RevitIntelligentChat**. Тема и язык чата по умолчанию следуют Revit.
-- **112 инструментов** в 8 группах: чтение модели, изменение, оформление, семейства, анализ, инженерные сети, связи, документ и файлы. Полный каталог: [docs/tools.md](docs/tools.md).
-- Режимы доступа из NetIntelligentChat: «Только чтение», «С подтверждением» (по умолчанию при первом запуске), «Без подтверждений» (включается пользователем в настройках). Удаление, очистка, открытие/сохранение/закрытие, синхронизация и экспорт подтверждаются всегда.
-- Большие выборки возвращаются наборами `sN`: модель работает с ними через `set_view`, `set_transform`, `set_export`, не загружая тысячи строк в контекст.
-- Выделение элементов в окне Revit, временная изоляция, разбор графики вида (переопределения категорий/элементов/фильтров и проверка прохождения фильтра), копирование фильтров между видами, слои многослойных конструкций и создание внутренних видов-разрезов помещений (North/West/South/East).
-- Все операции с Revit API выполняются на UI-потоке Revit через `ExternalEvent`.
-- База знаний EzRag подключается в настройках чата: **Settings → Extensions → Add a knowledge base…** (адрес `localhost:8765` и ключ со вкладки Connect сервера EzRag).
-- Многоязычная сборка под Revit 2020–2027 из одного проекта.
+- Dockable panel on the right in Revit (falls back to a separate window if registration fails), a **Chat with AI** button on the **RevitIntelligentChat** tab. Chat theme and language follow Revit by default.
+- **112 tools** in 8 groups: model reading, editing, documentation, families, analysis, MEP, links, document and files. Full catalog: [docs/tools.md](docs/tools.md).
+- Access modes from NetIntelligentChat: "Read-only", "With confirmation" (default on first launch), "No confirmations" (enabled by the user in settings). Deletion, cleanup, open/save/close, synchronization, and export are always confirmed.
+- Large selections are returned as `sN` datasets: the model works with them via `set_view`, `set_transform`, `set_export`, without loading thousands of rows into context.
+- Element selection in the Revit window, temporary isolation, view graphics inspection (category/element/filter overrides and filter pass checks), copying filters between views, compound structure layers, and creation of interior room elevation views (North/West/South/East).
+- All Revit API operations run on the Revit UI thread via `ExternalEvent`.
+- The EzRag knowledge base is connected in chat settings: **Settings → Extensions → Add a knowledge base…** (`localhost:8765` address and the key from the Connect tab of the EzRag server).
+- Multi-language build for Revit 2020–2027 from a single project.
 
-## Структура репозитория
+## Repository Structure
 
-| Путь | Назначение |
+| Path | Purpose |
 |---|---|
-| `src/RevitIntelligentChat.Core` | Ядро без Revit API: описание 112 инструментов, схемы, группы, профиль, системный промпт, русская локализация, контракт `IRevitGateway` |
-| `src/RevitIntelligentChat.Plugin` | Надстройка Revit: точка входа, лента, панель, хостинг чата, планировщик UI-потока, реализация `RevitGateway` |
-| `tests/RevitIntelligentChat.Core.Tests` | 17 модульных тестов ядра (xUnit, `net10.0`) |
-| `docs/` | Архитектура, использование, безопасность, тестирование, исследование MCP и каталог инструментов |
+| `src/RevitIntelligentChat.Core` | Core without Revit API: definition of 112 tools, schemas, groups, profile, system prompt, Russian localization, `IRevitGateway` contract |
+| `src/RevitIntelligentChat.Plugin` | Revit add-in: entry point, ribbon, panel, chat hosting, UI thread dispatcher, `RevitGateway` implementation |
+| `tests/RevitIntelligentChat.Core.Tests` | 17 unit tests for Core (xUnit, `net10.0`) |
+| `docs/` | Architecture, usage, security, testing, MCP research, and tool catalog |
 
-## Сборка
+## Build
 
-Требуется .NET SDK 11 (для `net10.0`), .NET 8 для целей `net8.0-windows` и .NET Framework 4.8 для `net48` (ставится вместе с Revit или Visual Studio Build Tools).
+Requires .NET SDK 10 or later (for `net10.0`), .NET 8 for `net8.0-windows` targets, and .NET Framework 4.8 for `net48` (installed with Revit or Visual Studio Build Tools).
 
-Конфигурации: `Release R20`, `R21`, `R22`, `R23`, `R24`, `R25`, `R26`, `R27` (и аналогичные `Debug …`). Обычные `Debug`/`Release` без года собирают Revit 2025.
+Configurations: `Release R20`, `R21`, `R22`, `R23`, `R24`, `R25`, `R26`, `R27` (and corresponding `Debug …`). Plain `Debug`/`Release` without a year build for Revit 2025.
 
 ```powershell
 dotnet build src\RevitIntelligentChat.Plugin\RevitIntelligentChat.Plugin.csproj -c "Release R22"
 dotnet test tests\RevitIntelligentChat.Core.Tests\RevitIntelligentChat.Core.Tests.csproj -c Release
 ```
 
-Выход: `src\RevitIntelligentChat.Plugin\bin\<Debug|Release>\<год>\` — `RevitIntelligentChat.dll`, `.pdb`, `.addin`, `bridge\` (мост для внешних движков). Для `net8.0`/`net10.0` рядом лежат `deps.json`/`runtimeconfig.json`.
+Output: `src\RevitIntelligentChat.Plugin\bin\<Debug|Release>\<year>\` — `RevitIntelligentChat.dll`, `.pdb`, `.addin`, `bridge\` (bridge for external engines). For `net8.0`/`net10.0`, `deps.json`/`runtimeconfig.json` sit alongside.
 
-Debug-сборка автоматически устанавливается в профиль пользователя:
-`%APPDATA%\Autodesk\Revit\Addins\<год>\RevitIntelligentChat.addin` и `...\<год>\RevitIntelligentChat\`. Release-сборка только пишет файлы в `bin\Release\<год>\`; для установки скопируйте `.addin` в корень `Addins\<год>` (в нём путь `RevitIntelligentChat\RevitIntelligentChat.dll`), а DLL, PDB и `bridge\` — в `Addins\<год>\RevitIntelligentChat\`.
+A Debug build is automatically installed into the user profile:
+`%APPDATA%\Autodesk\Revit\Addins\<year>\RevitIntelligentChat.addin` and `...\<year>\RevitIntelligentChat\`. A Release build only writes files to `bin\Release\<year>\`; to install, copy the `.addin` to the root of `Addins\<year>` (it references the path `RevitIntelligentChat\RevitIntelligentChat.dll`), and copy the DLL, PDB, and `bridge\` to `Addins\<year>\RevitIntelligentChat\`.
 
-## Быстрый старт
+### MSI installer (WiX)
 
-1. Соберите и установите надстройку для нужной версии Revit.
-2. Запустите Revit, откройте модель и нажмите **RevitIntelligentChat → Чат с ИИ** (в англоязычном Revit — **Chat with AI**). Панель откроется справа.
-3. В настройках чата выберите провайдера и модель (OpenAI-совместимый API, OpenRouter, локальный шлюз и т. п.) и укажите ключ.
-4. Для первого знакомства спросите: «Что в модели?», «Покажи параметры выделенного», «Проверь здоровье модели».
-5. Для работы с нормами и регламентами поднимите EzRag и добавьте его: **Settings → Extensions → Add a knowledge base…** (адрес `localhost:8765`, ключ со вкладки **Connect** EzRag).
+Each Revit version has its own per-user MSI package built with WiX Toolset (the WiX SDK and UI extension are restored from NuGet; no separate WiX installation is needed). Build the plugin Release configuration first, then the installer:
 
-Подробнее: [docs/usage.md](docs/usage.md).
+```powershell
+dotnet build src\RevitIntelligentChat.Plugin\RevitIntelligentChat.Plugin.csproj -c "Release R22"
+dotnet build installer\RevitIntelligentChat.Installer.wixproj -c Release -p:RevitYear=2022 -p:ProductVersion=0.1.0
+```
 
-## Документация
+Output: `installer\bin\x64\Release\RevitIntelligentChat-<version>-R22.msi`. The MSI installs for the current user without administrator rights into `%APPDATA%\Autodesk\Revit\Addins\<year>` (the `.addin` manifest and the `RevitIntelligentChat` folder with the DLL, PDB, `bridge\` and, for Revit 2025+, `deps.json`/`runtimeconfig.json`). Silent install and uninstall:
 
-- [docs/architecture.md](docs/architecture.md) — архитектура, потоки, транзакции, совместимость с Newtonsoft.Json и версиями Revit.
-- [docs/usage.md](docs/usage.md) — установка, настройка, режимы работы, база знаний EzRag, устранение неполадок.
-- [docs/tools.md](docs/tools.md) — справочник всех 112 инструментов с параметрами и описаниями.
-- [docs/mcp-research.md](docs/mcp-research.md) — обзор популярных Revit MCP-серверов, результаты декомпиляции NonicaTab PRO и что из них взято и какие пробелы закрыты.
-- [docs/security.md](docs/security.md) — модель угроз и защитные механизмы.
-- [docs/testing.md](docs/testing.md) — что и как проверялось, включая живые прогоны в Revit 2020–2024 и 2027.
-- [CHANGELOG.md](CHANGELOG.md) — история изменений.
+```powershell
+msiexec /i RevitIntelligentChat-0.1.0-R22.msi /qn
+msiexec /x RevitIntelligentChat-0.1.0-R22.msi /qn
+```
 
-## Лицензия
+Ready-to-install MSI files are attached to [GitHub Releases](https://github.com/mahach666/RevitIntelligentChat/releases).
 
-Apache-2.0 (указана в `Directory.Build.props`).
+## CI/CD and Documentation Site
+
+- `.github/workflows/ci.yml` — runs the Core tests and builds the plugin and MSI for every Revit version (2020–2027) on pushes and pull requests.
+- `.github/workflows/release.yml` — triggered by `v*` tags or manually; builds all eight MSI packages and publishes a GitHub Release with them.
+- `.github/workflows/pages.yml` — builds `docs/` with Jekyll and deploys it to GitHub Pages: **https://mahach666.github.io/RevitIntelligentChat/**.
+
+## Quick Start
+
+1. Download the MSI for the required Revit version from [Releases](https://github.com/mahach666/RevitIntelligentChat/releases) and install it (or build and install the add-in from source).
+2. Launch Revit, open a model, and click **RevitIntelligentChat → Chat with AI**. The panel opens on the right.
+3. In chat settings, select a provider and model (OpenAI-compatible API, OpenRouter, a local gateway, etc.) and specify the key.
+4. For a first look, ask: "What's in the model?", "Show the parameters of the selection", "Check model health".
+5. To work with codes and regulations, start EzRag and add it: **Settings → Extensions → Add a knowledge base…** (address `localhost:8765`, key from the **Connect** tab of EzRag).
+
+Details: [docs/usage.md](docs/usage.md).
+
+## Documentation
+
+- [docs/architecture.md](docs/architecture.md) — architecture, flows, transactions, compatibility with Newtonsoft.Json and Revit versions.
+- [docs/usage.md](docs/usage.md) — installation, setup, operating modes, EzRag knowledge base, troubleshooting.
+- [docs/tools.md](docs/tools.md) — reference for all 112 tools with parameters and descriptions.
+- [docs/mcp-research.md](docs/mcp-research.md) — overview of popular Revit MCP servers, decompilation results of NonicaTab PRO, what was borrowed from them, and which gaps were closed.
+- [docs/security.md](docs/security.md) — threat model and safeguards.
+- [docs/testing.md](docs/testing.md) — what and how it was tested, including live runs in Revit 2020–2024 and 2027.
+- [Online documentation](https://mahach666.github.io/RevitIntelligentChat/) — the same docs published with GitHub Pages.
+- [CHANGELOG.md](CHANGELOG.md) — change history.
+
+## License
+
+Apache-2.0 (specified in `Directory.Build.props`).

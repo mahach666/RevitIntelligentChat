@@ -20,13 +20,13 @@ namespace RevitIntelligentChat.Plugin.Revit
             {
                 var byId = doc.GetElement(MakeId(typeId.Value)) as FamilySymbol;
                 if (byId == null || byId.Category == null || IdValue(byId.Category.Id) != (long)(int)BuiltInCategory.OST_TitleBlocks)
-                    throw new ToolFailure("Элемент " + typeId.Value + " не является типом основной надписи.");
+                    throw new ToolFailure("Element " + typeId.Value + " is not a title block type.");
                 return byId.Id;
             }
             var name = Str(args, "titleBlockName");
             var all = new FilteredElementCollector(doc).OfCategory(BuiltInCategory.OST_TitleBlocks).OfClass(typeof(FamilySymbol)).Cast<FamilySymbol>().ToList();
             if (all.Count == 0)
-                throw new ToolFailure("В проекте нет загруженных основных надписей (title blocks). Загрузи семейство основной надписи через load_family.");
+                throw new ToolFailure("No title blocks are loaded in the project. Load a title block family via load_family.");
             if (string.IsNullOrWhiteSpace(name))
                 return all[0].Id;
             var exact = all.FirstOrDefault(t => string.Equals(t.Name, name, StringComparison.OrdinalIgnoreCase)
@@ -36,7 +36,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             var partial = all.Where(t => (t.Name ?? "").IndexOf(name, StringComparison.OrdinalIgnoreCase) >= 0).ToList();
             if (partial.Count == 1)
                 return partial[0].Id;
-            throw new ToolFailure("Тип основной надписи «" + name + "» " + (partial.Count == 0 ? "не найден." : "неоднозначен: " + string.Join(", ", partial.Take(8).Select(t => t.Name))));
+            throw new ToolFailure("Title block type «" + name + "» " + (partial.Count == 0 ? "not found." : "is ambiguous: " + string.Join(", ", partial.Take(8).Select(t => t.Name))));
         }
 
         // ---- create_sheets ----
@@ -45,7 +45,7 @@ namespace RevitIntelligentChat.Plugin.Revit
         {
             var doc = RequireDoc(app);
             var items = Objects(args, "sheets").ToList();
-            if (items.Count == 0) throw new ToolFailure("Не заданы листы (sheets).");
+            if (items.Count == 0) throw new ToolFailure("No sheets (sheets) specified.");
             var payloadItems = new JArray();
             var lines = new List<string>();
             var existingNumbers = new HashSet<string>(new FilteredElementCollector(doc).OfClass(typeof(ViewSheet)).Cast<ViewSheet>().Select(s => s.SheetNumber ?? ""), StringComparer.OrdinalIgnoreCase);
@@ -54,13 +54,13 @@ namespace RevitIntelligentChat.Plugin.Revit
                 var number = RequiredStr(item, "number");
                 var name = RequiredStr(item, "name");
                 if (existingNumbers.Contains(number))
-                    throw new ToolFailure("Лист с номером «" + number + "» уже есть в проекте.");
+                    throw new ToolFailure("A sheet with number «" + number + "» already exists in the project.");
                 var titleBlockId = ResolveTitleBlockType(doc, item);
                 var titleBlock = doc.GetElement(titleBlockId) as FamilySymbol;
                 payloadItems.Add(new JObject { ["number"] = number, ["name"] = name, ["titleBlockTypeId"] = IdValue(titleBlockId) });
-                lines.Add("Лист " + number + " «" + name + "», основная надпись «" + (titleBlock?.Name ?? "") + "»");
+                lines.Add("Sheet " + number + " «" + name + "», title block «" + (titleBlock?.Name ?? "") + "»");
             }
-            return Plan("Создать листы: " + payloadItems.Count, lines, new JObject { ["sheets"] = payloadItems });
+            return Plan("Create sheets: " + payloadItems.Count, lines, new JObject { ["sheets"] = payloadItems });
         }
 
         private JObject ApplyCreateSheets(UIApplication app, JObject payload)
@@ -70,7 +70,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             var created = new JArray();
             var problems = new JArray();
             List<string> warnings;
-            InTransaction(doc, "RevitIntelligentChat: создание листов", () =>
+            InTransaction(doc, "RevitIntelligentChat: create sheets", () =>
             {
                 foreach (JObject item in items)
                 {
@@ -79,7 +79,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                         var sheet = ViewSheet.Create(doc, MakeId((long)item["titleBlockTypeId"]));
                         if (sheet == null)
                         {
-                            problems.Add(new JObject { ["number"] = (string)item["number"], ["reason"] = "Revit не создал лист" });
+                            problems.Add(new JObject { ["number"] = (string)item["number"], ["reason"] = "Revit did not create the sheet" });
                             continue;
                         }
                         var number = (string)item["number"];
@@ -109,32 +109,32 @@ namespace RevitIntelligentChat.Plugin.Revit
         {
             var doc = RequireDoc(app);
             var items = Objects(args, "sheets").ToList();
-            if (items.Count == 0) throw new ToolFailure("Не заданы листы (sheets).");
+            if (items.Count == 0) throw new ToolFailure("No sheets (sheets) specified.");
             var payloadItems = new JArray();
             var lines = new List<string>();
             foreach (var item in items)
             {
                 var id = OptLong(item, "sheetId");
-                if (!id.HasValue) throw new ToolFailure("У листа не задан sheetId.");
+                if (!id.HasValue) throw new ToolFailure("Sheet is missing sheetId.");
                 var sheet = doc.GetElement(MakeId(id.Value)) as ViewSheet;
-                if (sheet == null) throw new ToolFailure("Лист с id " + id.Value + " не найден.");
+                if (sheet == null) throw new ToolFailure("Sheet with id " + id.Value + " not found.");
                 var number = Str(item, "number");
                 var name = Str(item, "name");
                 if (string.IsNullOrWhiteSpace(number) && string.IsNullOrWhiteSpace(name))
-                    throw new ToolFailure("Для листа " + id.Value + " не заданы новые number или name.");
+                    throw new ToolFailure("No new number or name specified for sheet " + id.Value + ".");
                 var entry = new JObject { ["sheetId"] = id.Value };
                 var changes = new List<string>();
-                if (!string.IsNullOrWhiteSpace(number) && number != sheet.SheetNumber) { entry["number"] = number; changes.Add("номер «" + sheet.SheetNumber + "» → «" + number + "»"); }
-                if (!string.IsNullOrWhiteSpace(name) && name != sheet.Name) { entry["name"] = name; changes.Add("имя «" + sheet.Name + "» → «" + name + "»"); }
+                if (!string.IsNullOrWhiteSpace(number) && number != sheet.SheetNumber) { entry["number"] = number; changes.Add("number «" + sheet.SheetNumber + "» → «" + number + "»"); }
+                if (!string.IsNullOrWhiteSpace(name) && name != sheet.Name) { entry["name"] = name; changes.Add("name «" + sheet.Name + "» → «" + name + "»"); }
                 if (changes.Count > 0)
                 {
                     payloadItems.Add(entry);
-                    lines.Add("Лист «" + sheet.SheetNumber + " " + sheet.Name + "»: " + string.Join(", ", changes));
+                    lines.Add("Sheet «" + sheet.SheetNumber + " " + sheet.Name + "»: " + string.Join(", ", changes));
                 }
             }
             if (payloadItems.Count == 0)
-                return Plan("Изменить листы", new[] { "Изменений нет." }, new JObject(), "Номера и имена листов уже совпадают с указанными.");
-            return Plan("Изменить листы: " + payloadItems.Count, lines, new JObject { ["sheets"] = payloadItems });
+                return Plan("Modify sheets", new[] { "No changes." }, new JObject(), "Sheet numbers and names already match the specified values.");
+            return Plan("Modify sheets: " + payloadItems.Count, lines, new JObject { ["sheets"] = payloadItems });
         }
 
         private JObject ApplyUpdateSheets(UIApplication app, JObject payload)
@@ -144,12 +144,12 @@ namespace RevitIntelligentChat.Plugin.Revit
             var changed = new JArray();
             var problems = new JArray();
             List<string> warnings;
-            InTransaction(doc, "RevitIntelligentChat: изменение листов", () =>
+            InTransaction(doc, "RevitIntelligentChat: update sheets", () =>
             {
                 foreach (JObject item in items)
                 {
                     var sheet = doc.GetElement(MakeId((long)item["sheetId"])) as ViewSheet;
-                    if (sheet == null) { problems.Add(new JObject { ["sheetId"] = item["sheetId"], ["reason"] = "лист не найден" }); continue; }
+                    if (sheet == null) { problems.Add(new JObject { ["sheetId"] = item["sheetId"], ["reason"] = "sheet not found" }); continue; }
                     try
                     {
                         if (item["number"] != null) sheet.SheetNumber = (string)item["number"];
@@ -194,17 +194,17 @@ namespace RevitIntelligentChat.Plugin.Revit
             foreach (var id in ids)
             {
                 var sheet = doc.GetElement(MakeId(id)) as ViewSheet;
-                if (sheet == null) throw new ToolFailure("Лист с id " + id + " не найден.");
+                if (sheet == null) throw new ToolFailure("Sheet with id " + id + " not found.");
                 sheets.Add(sheet);
             }
             var copies = Math.Max(1, Math.Min(50, Int(args, "copies", 1)));
             var lines = new List<string>
             {
-                "Листов: " + sheets.Count + ", копий каждого: " + copies,
-                "Виды: " + (Bool(args, "duplicateViews", true) ? "дублировать с детализацией" : "разместить те же виды на новых листах"),
+                "Sheets: " + sheets.Count + ", copies per sheet: " + copies,
+                "Views: " + (Bool(args, "duplicateViews", true) ? "duplicate with detailing" : "place the same views on new sheets"),
             };
-            lines.AddRange(sheets.Take(5).Select(s => "Лист «" + s.SheetNumber + " " + s.Name + "»"));
-            return Plan("Дублировать листы: " + (sheets.Count * copies), lines, new JObject
+            lines.AddRange(sheets.Take(5).Select(s => "Sheet «" + s.SheetNumber + " " + s.Name + "»"));
+            return Plan("Duplicate sheets: " + (sheets.Count * copies), lines, new JObject
             {
                 ["sheetIds"] = ToJArray(sheets.Select(s => IdValue(s.Id))),
                 ["copies"] = copies,
@@ -226,9 +226,9 @@ namespace RevitIntelligentChat.Plugin.Revit
             if (source == null || target == null) return;
             foreach (Parameter src in source.Parameters)
             {
-                // Встроенные параметры листа (номер, имя, даты, подписи) принадлежат листу, а не основной надписи:
-                // их копирование, например, пытается записать чужой Sheet Number и откатывает транзакцию.
-                // Переносим только пользовательские параметры основной надписи.
+                // Built-in sheet parameters (number, name, dates, signatures) belong to the sheet, not the title block:
+                // copying them, for example, attempts to overwrite another sheet's Sheet Number and rolls back the transaction.
+                // Copy only custom title block parameters.
                 if (src?.Definition == null || src.IsReadOnly || IsBuiltInParameter(src)) continue;
                 var tgt = target.LookupParameter(src.Definition.Name);
                 if (tgt == null || tgt.IsReadOnly) continue;
@@ -269,12 +269,12 @@ namespace RevitIntelligentChat.Plugin.Revit
             var problems = new JArray();
             var usedNumbers = new HashSet<string>(new FilteredElementCollector(doc).OfClass(typeof(ViewSheet)).Cast<ViewSheet>().Select(s => s.SheetNumber ?? ""), StringComparer.OrdinalIgnoreCase);
             List<string> warnings;
-            InTransaction(doc, "RevitIntelligentChat: дублирование листов", () =>
+            InTransaction(doc, "RevitIntelligentChat: duplicate sheets", () =>
             {
                 foreach (var sheetId in Ids(payload, "sheetIds"))
                 {
                     var source = doc.GetElement(MakeId(sheetId)) as ViewSheet;
-                    if (source == null) { problems.Add(new JObject { ["sheetId"] = sheetId, ["reason"] = "лист не найден" }); continue; }
+                    if (source == null) { problems.Add(new JObject { ["sheetId"] = sheetId, ["reason"] = "sheet not found" }); continue; }
                     try
                     {
                         var titleBlockInstance = new FilteredElementCollector(doc, source.Id).OfCategory(BuiltInCategory.OST_TitleBlocks).WhereElementIsNotElementType().FirstElement();
@@ -282,13 +282,13 @@ namespace RevitIntelligentChat.Plugin.Revit
                             (new FilteredElementCollector(doc).OfCategory(BuiltInCategory.OST_TitleBlocks).OfClass(typeof(FamilySymbol)).FirstElement()?.Id ?? ElementId.InvalidElementId);
                         if (titleBlockTypeId == ElementId.InvalidElementId)
                         {
-                            problems.Add(new JObject { ["sheetId"] = sheetId, ["reason"] = "нет типа основной надписи" });
+                            problems.Add(new JObject { ["sheetId"] = sheetId, ["reason"] = "no title block type" });
                             continue;
                         }
                         var viewports = new FilteredElementCollector(doc, source.Id).OfClass(typeof(Viewport)).Cast<Viewport>()
                             .Select(vp => new { ViewId = vp.ViewId, Center = vp.GetBoxCenter() }).ToList();
-                        // Внутренние таблицы (ревизии основной надписи, примечания-ключи) не переносятся вручную:
-                        // новая основная надпись создаёт их сама, а Revit запрещает добавлять их на лист.
+                        // Internal schedules (title block revisions, keynote schedules) are not copied manually:
+                        // the new title block creates them itself, and Revit does not allow adding them to a sheet.
                         var schedules = new FilteredElementCollector(doc, source.Id).OfClass(typeof(ScheduleSheetInstance)).Cast<ScheduleSheetInstance>()
                             .Where(si => !si.IsTitleblockRevisionSchedule)
                             .Where(si =>
@@ -306,9 +306,9 @@ namespace RevitIntelligentChat.Plugin.Revit
                                 number = baseNumber + "-" + (bump++);
                             usedNumbers.Add(number);
                             var newSheet = ViewSheet.Create(doc, titleBlockTypeId);
-                            if (newSheet == null) { problems.Add(new JObject { ["sheetId"] = sheetId, ["reason"] = "Revit не создал лист" }); continue; }
-                            // Revit мог сам назначить номер из автонумерации: повторная установка того же номера
-                            // даёт ошибку «Sheet Number is already in use». Назначаем только если номер другой.
+                            if (newSheet == null) { problems.Add(new JObject { ["sheetId"] = sheetId, ["reason"] = "Revit did not create the sheet" }); continue; }
+                            // Revit may have assigned a number through auto-numbering: setting the same number again
+                            // raises the error «Sheet Number is already in use». Assign only if the number differs.
                             if (!string.Equals(newSheet.SheetNumber ?? "", number, StringComparison.OrdinalIgnoreCase))
                             {
                                 try { newSheet.SheetNumber = number; } catch (Exception) { }
@@ -357,13 +357,13 @@ namespace RevitIntelligentChat.Plugin.Revit
                                 }
                                 catch (Exception ex)
                                 {
-                                    problems.Add(new JObject { ["sheetId"] = sheetId, ["reason"] = "вид не размещён: " + ex.Message });
+                                    problems.Add(new JObject { ["sheetId"] = sheetId, ["reason"] = "view not placed: " + ex.Message });
                                 }
                             }
                             foreach (var si in schedules)
                             {
                                 try { ScheduleSheetInstance.Create(doc, newSheet.Id, si.ScheduleId, si.Point); }
-                                catch (Exception ex) { problems.Add(new JObject { ["sheetId"] = sheetId, ["reason"] = "таблица не размещена: " + ex.Message }); }
+                                catch (Exception ex) { problems.Add(new JObject { ["sheetId"] = sheetId, ["reason"] = "schedule not placed: " + ex.Message }); }
                             }
                             created.Add(new JObject { ["sourceSheetId"] = sheetId, ["id"] = IdValue(newSheet.Id), ["number"] = newSheet.SheetNumber ?? "", ["name"] = newSheet.Name ?? "", ["newElements"] = newViewIds });
                         }
@@ -387,20 +387,20 @@ namespace RevitIntelligentChat.Plugin.Revit
         {
             var doc = RequireDoc(app);
             var placements = Objects(args, "placements").ToList();
-            if (placements.Count == 0) throw new ToolFailure("Не заданы размещения (placements).");
+            if (placements.Count == 0) throw new ToolFailure("No placements (placements) specified.");
             var payloadItems = new JArray();
             var lines = new List<string>();
             foreach (var item in placements)
             {
                 var sheetId = OptLong(item, "sheetId");
                 var viewId = OptLong(item, "viewId");
-                if (!sheetId.HasValue || !viewId.HasValue) throw new ToolFailure("У размещения должны быть sheetId и viewId.");
+                if (!sheetId.HasValue || !viewId.HasValue) throw new ToolFailure("Each placement must have sheetId and viewId.");
                 var sheet = doc.GetElement(MakeId(sheetId.Value)) as ViewSheet;
-                if (sheet == null) throw new ToolFailure("Лист с id " + sheetId.Value + " не найден.");
+                if (sheet == null) throw new ToolFailure("Sheet with id " + sheetId.Value + " not found.");
                 var view = doc.GetElement(MakeId(viewId.Value)) as View;
-                if (view == null) throw new ToolFailure("Вид с id " + viewId.Value + " не найден.");
+                if (view == null) throw new ToolFailure("View with id " + viewId.Value + " not found.");
                 if (!Viewport.CanAddViewToSheet(doc, sheet.Id, view.Id))
-                    throw new ToolFailure("Вид «" + view.Name + "» нельзя разместить на листе «" + sheet.SheetNumber + " " + sheet.Name + "» (уже размещён или неподходящий тип вида).");
+                    throw new ToolFailure("View «" + view.Name + "» cannot be placed on sheet «" + sheet.SheetNumber + " " + sheet.Name + "» (already placed or incompatible view type).");
                 var entry = new JObject { ["sheetId"] = sheetId.Value, ["viewId"] = viewId.Value };
                 if (item["point"] != null && item["point"].Type != JTokenType.Null)
                 {
@@ -408,9 +408,9 @@ namespace RevitIntelligentChat.Plugin.Revit
                     entry["point"] = item["point"].DeepClone();
                 }
                 payloadItems.Add(entry);
-                lines.Add("Вид «" + view.Name + "» на лист «" + sheet.SheetNumber + " " + sheet.Name + "»" + (entry["point"] != null ? " в точку " + item["point"].ToString(Newtonsoft.Json.Formatting.None) : " (авторазмещение)"));
+                lines.Add("View «" + view.Name + "» to sheet «" + sheet.SheetNumber + " " + sheet.Name + "»" + (entry["point"] != null ? " at point " + item["point"].ToString(Newtonsoft.Json.Formatting.None) : " (auto placement)"));
             }
-            return Plan("Разместить виды на листах: " + payloadItems.Count, lines.Take(20), new JObject { ["placements"] = payloadItems });
+            return Plan("Place views on sheets: " + payloadItems.Count, lines.Take(20), new JObject { ["placements"] = payloadItems });
         }
 
         private JObject ApplyPlaceViewsOnSheet(UIApplication app, JObject payload)
@@ -421,7 +421,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             var problems = new JArray();
             var slotBySheet = new Dictionary<long, int>();
             List<string> warnings;
-            InTransaction(doc, "RevitIntelligentChat: размещение видов на листах", () =>
+            InTransaction(doc, "RevitIntelligentChat: place views on sheets", () =>
             {
                 foreach (JObject item in items)
                 {
@@ -430,10 +430,10 @@ namespace RevitIntelligentChat.Plugin.Revit
                         var sheetId = (long)item["sheetId"];
                         var sheet = doc.GetElement(MakeId(sheetId)) as ViewSheet;
                         var viewId = MakeId((long)item["viewId"]);
-                        if (sheet == null) { problems.Add(new JObject { ["reason"] = "лист не найден" }); continue; }
+                        if (sheet == null) { problems.Add(new JObject { ["reason"] = "sheet not found" }); continue; }
                         if (!Viewport.CanAddViewToSheet(doc, sheet.Id, viewId))
                         {
-                            problems.Add(new JObject { ["sheetId"] = sheetId, ["viewId"] = item["viewId"], ["reason"] = "вид нельзя разместить на листе" });
+                            problems.Add(new JObject { ["sheetId"] = sheetId, ["viewId"] = item["viewId"], ["reason"] = "view cannot be placed on the sheet" });
                             continue;
                         }
                         XYZ point;
@@ -451,7 +451,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                             int slot;
                             if (!slotBySheet.TryGetValue(sheetId, out slot))
                             {
-                                // Учитываем уже размещённые на листе виды, чтобы размещения из разных вызовов не совпадали.
+                                // Account for views already placed on the sheet so placements from separate calls do not overlap.
                                 slot = new FilteredElementCollector(doc, sheet.Id).OfClass(typeof(Viewport)).GetElementCount();
                             }
                             const int marginSlots = 1;
@@ -469,7 +469,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                         if (vp != null)
                             created.Add(new JObject { ["viewportId"] = IdValue(vp.Id), ["sheetId"] = sheetId, ["viewId"] = (long)item["viewId"], ["center"] = PointJson(vp.GetBoxCenter()) });
                         else
-                            problems.Add(new JObject { ["sheetId"] = sheetId, ["viewId"] = item["viewId"], ["reason"] = "Revit не создал видовой экран" });
+                            problems.Add(new JObject { ["sheetId"] = sheetId, ["viewId"] = item["viewId"], ["reason"] = "Revit did not create the viewport" });
                     }
                     catch (Exception ex)
                     {
@@ -489,21 +489,21 @@ namespace RevitIntelligentChat.Plugin.Revit
             var doc = RequireDoc(app);
             var sheetId = OptLong(args, "sheetId");
             var sourceId = OptLong(args, "sourceViewportId");
-            if (!sheetId.HasValue || !sourceId.HasValue) throw new ToolFailure("Нужны sheetId и sourceViewportId.");
+            if (!sheetId.HasValue || !sourceId.HasValue) throw new ToolFailure("sheetId and sourceViewportId are required.");
             var sheet = doc.GetElement(MakeId(sheetId.Value)) as ViewSheet;
-            if (sheet == null) throw new ToolFailure("Лист с id " + sheetId.Value + " не найден.");
+            if (sheet == null) throw new ToolFailure("Sheet with id " + sheetId.Value + " not found.");
             var source = doc.GetElement(MakeId(sourceId.Value)) as Viewport;
-            if (source == null || source.SheetId != sheet.Id) throw new ToolFailure("Исходный видовой экран " + sourceId.Value + " не найден на листе.");
+            if (source == null || source.SheetId != sheet.Id) throw new ToolFailure("Source viewport " + sourceId.Value + " not found on the sheet.");
             var targets = Ids(args, "targetViewportIds").Select(id => doc.GetElement(MakeId(id)) as Viewport).Where(v => v != null && v.SheetId == sheet.Id).ToList();
-            if (targets.Count == 0) throw new ToolFailure("Не найдены видовые экраны targetViewportIds на листе.");
+            if (targets.Count == 0) throw new ToolFailure("Target viewports (targetViewportIds) not found on the sheet.");
             var align = (RequiredStr(args, "align") ?? "").ToLowerInvariant();
             if (align != "left" && align != "right" && align != "top" && align != "bottom" && align != "centerhorizontal" && align != "centervertical" && align != "center")
-                throw new ToolFailure("align должен быть left, right, top, bottom, centerHorizontal, centerVertical или center.");
-            return Plan("Выровнять видовые экраны: " + targets.Count, new[]
+                throw new ToolFailure("align must be left, right, top, bottom, centerHorizontal, centerVertical, or center.");
+            return Plan("Align viewports: " + targets.Count, new[]
             {
-                "Лист «" + sheet.SheetNumber + " " + sheet.Name + "»",
-                "Исходный экран: #" + sourceId.Value + ", выравнивание: " + align,
-                "Выравниваемые экраны: " + string.Join(", ", targets.Select(t => "#" + IdValue(t.Id))),
+                "Sheet «" + sheet.SheetNumber + " " + sheet.Name + "»",
+                "Source viewport: #" + sourceId.Value + ", alignment: " + align,
+                "Target viewports: " + string.Join(", ", targets.Select(t => "#" + IdValue(t.Id))),
             }, new JObject
             {
                 ["sheetId"] = IdValue(sheet.Id),
@@ -517,12 +517,12 @@ namespace RevitIntelligentChat.Plugin.Revit
         {
             var doc = RequireDoc(app);
             var source = doc.GetElement(MakeId((long)payload["sourceViewportId"])) as Viewport;
-            if (source == null) throw new ToolFailure("Исходный видовой экран не найден.");
+            if (source == null) throw new ToolFailure("Source viewport not found.");
             var align = (string)payload["align"];
             var sourceCenter = source.GetBoxCenter();
             var moved = 0;
             List<string> warnings;
-            InTransaction(doc, "RevitIntelligentChat: выравнивание видовых экранов", () =>
+            InTransaction(doc, "RevitIntelligentChat: align viewports", () =>
             {
                 foreach (var id in Ids(payload, "targetViewportIds"))
                 {
@@ -568,7 +568,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 case "lte": return Autodesk.Revit.DB.ScheduleFilterType.LessThanOrEqual;
                 case "has_value": return Autodesk.Revit.DB.ScheduleFilterType.HasValue;
                 case "no_value": return Autodesk.Revit.DB.ScheduleFilterType.HasNoValue;
-                default: throw new ToolFailure("Неизвестное условие фильтра таблицы: " + op);
+                default: throw new ToolFailure("Unknown schedule filter condition: " + op);
             }
         }
 
@@ -595,19 +595,19 @@ namespace RevitIntelligentChat.Plugin.Revit
             var name = RequiredStr(args, "name");
             var bic = ResolveCategory(doc, RequiredStr(args, "category"));
             var type = (Str(args, "scheduleType", "regular") ?? "regular").ToLowerInvariant();
-            if (type != "regular" && type != "materialtakeoff") throw new ToolFailure("scheduleType должен быть regular или materialTakeoff.");
+            if (type != "regular" && type != "materialtakeoff") throw new ToolFailure("scheduleType must be regular or materialTakeoff.");
             var fields = Strings(args, "fields");
-            if (fields.Count == 0) throw new ToolFailure("Укажи fields — имена полей из list_schedulable_fields.");
+            if (fields.Count == 0) throw new ToolFailure("Specify fields — field names from list_schedulable_fields.");
             var filters = Objects(args, "filters").ToList();
             var sorts = Objects(args, "sort").ToList();
             var lines = new List<string>
             {
-                "Таблица «" + name + "» по категории " + bic,
-                "Поля: " + string.Join(", ", fields),
+                "Schedule «" + name + "» for category " + bic,
+                "Fields: " + string.Join(", ", fields),
             };
-            if (filters.Count > 0) lines.Add("Фильтров: " + filters.Count);
-            if (sorts.Count > 0) lines.Add("Сортировка/группировка: " + sorts.Count);
-            return Plan("Создать таблицу «" + name + "»", lines, new JObject
+            if (filters.Count > 0) lines.Add("Filters: " + filters.Count);
+            if (sorts.Count > 0) lines.Add("Sorting/grouping: " + sorts.Count);
+            return Plan("Create schedule «" + name + "»", lines, new JObject
             {
                 ["name"] = name,
                 ["category"] = bic.ToString(),
@@ -647,26 +647,26 @@ namespace RevitIntelligentChat.Plugin.Revit
             var doc = RequireDoc(app);
             List<string> warnings;
             long scheduleId = -1;
-            InTransaction(doc, "RevitIntelligentChat: создание таблицы", () =>
+            InTransaction(doc, "RevitIntelligentChat: create schedule", () =>
             {
                 var bicText = (string)payload["category"];
                 BuiltInCategory bic;
                 if (!Enum.TryParse(bicText, true, out bic))
-                    throw new ToolFailure("Категория «" + bicText + "» не найдена.");
+                    throw new ToolFailure("Category «" + bicText + "» not found.");
                 var categoryId = CategoryId(doc, bic);
-                if (categoryId == ElementId.InvalidElementId) throw new ToolFailure("Категория «" + bicText + "» не найдена в документе.");
+                if (categoryId == ElementId.InvalidElementId) throw new ToolFailure("Category «" + bicText + "» not found in the document.");
                 var scheduleType = (string)payload["scheduleType"];
                 var schedule = scheduleType == "materialtakeoff"
                     ? ViewSchedule.CreateMaterialTakeoff(doc, categoryId)
                     : ViewSchedule.CreateSchedule(doc, categoryId);
-                if (schedule == null) throw new ToolFailure("Revit не создал таблицу (возможно, для категории нельзя построить таблицу).");
+                if (schedule == null) throw new ToolFailure("Revit did not create the schedule (a schedule may not be available for this category).");
                 schedule.Name = (string)payload["name"];
                 var definition = schedule.Definition;
                 foreach (var fieldName in Strings(payload, "fields"))
                 {
                     var sf = FindSchedulableField(definition, doc, fieldName);
                     if (sf == null)
-                        throw new ToolFailure("Поле «" + fieldName + "» недоступно для категории " + bic + ". Посмотри доступные поля через list_schedulable_fields.");
+                        throw new ToolFailure("Field «" + fieldName + "» is not available for category " + bic + ". Use list_schedulable_fields to see available fields.");
                     if (FindScheduleField(definition, doc, fieldName) == null)
                         definition.AddField(sf);
                 }
@@ -674,14 +674,14 @@ namespace RevitIntelligentChat.Plugin.Revit
                 {
                     var fieldName = RequiredStr(filterItem, "field");
                     var field = FindScheduleField(definition, doc, fieldName);
-                    if (field == null) throw new ToolFailure("Поле фильтра «" + fieldName + "» не найдено в таблице. Добавь его в fields.");
+                    if (field == null) throw new ToolFailure("Filter field «" + fieldName + "» not found in the schedule. Add it to fields.");
                     definition.AddFilter(BuildScheduleFilter(field.FieldId, Str(filterItem, "op", "equals"), Str(filterItem, "value", "") ?? ""));
                 }
                 foreach (JObject sortItem in (JArray)payload["sort"])
                 {
                     var fieldName = RequiredStr(sortItem, "field");
                     var field = FindScheduleField(definition, doc, fieldName);
-                    if (field == null) throw new ToolFailure("Поле сортировки «" + fieldName + "» не найдено в таблице. Добавь его в fields.");
+                    if (field == null) throw new ToolFailure("Sort field «" + fieldName + "» not found in the schedule. Add it to fields.");
                     definition.AddSortGroupField(BuildScheduleSort(field.FieldId, sortItem));
                 }
                 scheduleId = IdValue(schedule.Id);
@@ -697,28 +697,28 @@ namespace RevitIntelligentChat.Plugin.Revit
             var doc = RequireDoc(app);
             var schedule = ResolveSchedule(doc, args);
             var payload = new JObject { ["scheduleId"] = IdValue(schedule.Id) };
-            var lines = new List<string> { "Таблица: «" + schedule.Name + "» (id " + IdValue(schedule.Id) + ")" };
+            var lines = new List<string> { "Schedule: «" + schedule.Name + "» (id " + IdValue(schedule.Id) + ")" };
             var addFields = Strings(args, "addFields");
             var addFilters = Objects(args, "addFilters").ToList();
             var addSort = Objects(args, "addSort").ToList();
             var clearFilters = Bool(args, "clearFilters", false);
             var clearSort = Bool(args, "clearSort", false);
-            if (addFields.Count > 0) { payload["addFields"] = new JArray(addFields); lines.Add("Добавить поля: " + string.Join(", ", addFields)); }
-            if (addFilters.Count > 0) { payload["addFilters"] = new JArray(addFilters.Select(f => f.DeepClone())); lines.Add("Добавить фильтров: " + addFilters.Count); }
-            if (addSort.Count > 0) { payload["addSort"] = new JArray(addSort.Select(f => f.DeepClone())); lines.Add("Добавить сортировку/группировку: " + addSort.Count); }
-            if (clearFilters) { payload["clearFilters"] = true; lines.Add("Очистить фильтры"); }
-            if (clearSort) { payload["clearSort"] = true; lines.Add("Очистить сортировку и группировку"); }
-            if (lines.Count == 1) throw new ToolFailure("Не задано ни одного изменения таблицы.");
-            return Plan("Изменить таблицу «" + schedule.Name + "»", lines, payload);
+            if (addFields.Count > 0) { payload["addFields"] = new JArray(addFields); lines.Add("Add fields: " + string.Join(", ", addFields)); }
+            if (addFilters.Count > 0) { payload["addFilters"] = new JArray(addFilters.Select(f => f.DeepClone())); lines.Add("Add filters: " + addFilters.Count); }
+            if (addSort.Count > 0) { payload["addSort"] = new JArray(addSort.Select(f => f.DeepClone())); lines.Add("Add sorting/grouping: " + addSort.Count); }
+            if (clearFilters) { payload["clearFilters"] = true; lines.Add("Clear filters"); }
+            if (clearSort) { payload["clearSort"] = true; lines.Add("Clear sorting and grouping"); }
+            if (lines.Count == 1) throw new ToolFailure("No schedule changes specified.");
+            return Plan("Modify schedule «" + schedule.Name + "»", lines, payload);
         }
 
         private JObject ApplyModifySchedule(UIApplication app, JObject payload)
         {
             var doc = RequireDoc(app);
             var schedule = doc.GetElement(MakeId((long)payload["scheduleId"])) as ViewSchedule;
-            if (schedule == null) throw new ToolFailure("Таблица не найдена.");
+            if (schedule == null) throw new ToolFailure("Schedule not found.");
             List<string> warnings;
-            InTransaction(doc, "RevitIntelligentChat: изменение таблицы", () =>
+            InTransaction(doc, "RevitIntelligentChat: modify schedule", () =>
             {
                 var definition = schedule.Definition;
                 if (payload["clearFilters"] != null && (bool)payload["clearFilters"])
@@ -731,7 +731,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                     {
                         if (FindScheduleField(definition, doc, fieldName) != null) continue;
                         var sf = FindSchedulableField(definition, doc, fieldName);
-                        if (sf == null) throw new ToolFailure("Поле «" + fieldName + "» недоступно для таблицы.");
+                        if (sf == null) throw new ToolFailure("Field «" + fieldName + "» is not available for the schedule.");
                         definition.AddField(sf);
                     }
                 }
@@ -740,7 +740,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                     foreach (JObject filterItem in addFilters)
                     {
                         var field = FindScheduleField(definition, doc, RequiredStr(filterItem, "field"));
-                        if (field == null) throw new ToolFailure("Поле фильтра не найдено в таблице: " + RequiredStr(filterItem, "field"));
+                        if (field == null) throw new ToolFailure("Filter field not found in the schedule: " + RequiredStr(filterItem, "field"));
                         definition.AddFilter(BuildScheduleFilter(field.FieldId, Str(filterItem, "op", "equals"), Str(filterItem, "value", "") ?? ""));
                     }
                 }
@@ -749,7 +749,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                     foreach (JObject sortItem in addSort)
                     {
                         var field = FindScheduleField(definition, doc, RequiredStr(sortItem, "field"));
-                        if (field == null) throw new ToolFailure("Поле сортировки не найдено в таблице: " + RequiredStr(sortItem, "field"));
+                        if (field == null) throw new ToolFailure("Sort field not found in the schedule: " + RequiredStr(sortItem, "field"));
                         definition.AddSortGroupField(BuildScheduleSort(field.FieldId, sortItem));
                     }
                 }
@@ -765,7 +765,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             var doc = RequireDoc(app);
             var schedule = ResolveSchedule(doc, args);
             var newName = RequiredStr(args, "newName");
-            return Plan("Дублировать таблицу «" + schedule.Name + "»", new[] { "Новое имя: «" + newName + "»" }, new JObject
+            return Plan("Duplicate schedule «" + schedule.Name + "»", new[] { "New name: «" + newName + "»" }, new JObject
             {
                 ["scheduleId"] = IdValue(schedule.Id),
                 ["newName"] = newName,
@@ -776,14 +776,14 @@ namespace RevitIntelligentChat.Plugin.Revit
         {
             var doc = RequireDoc(app);
             var schedule = doc.GetElement(MakeId((long)payload["scheduleId"])) as ViewSchedule;
-            if (schedule == null) throw new ToolFailure("Таблица не найдена.");
+            if (schedule == null) throw new ToolFailure("Schedule not found.");
             List<string> warnings;
             ViewSchedule duplicate = null;
-            InTransaction(doc, "RevitIntelligentChat: дублирование таблицы", () =>
+            InTransaction(doc, "RevitIntelligentChat: duplicate schedule", () =>
             {
                 var newId = schedule.Duplicate(ViewDuplicateOption.Duplicate);
                 duplicate = newId != null && newId != ElementId.InvalidElementId ? doc.GetElement(newId) as ViewSchedule : null;
-                if (duplicate == null) throw new ToolFailure("Revit не смог продублировать таблицу.");
+                if (duplicate == null) throw new ToolFailure("Revit could not duplicate the schedule.");
                 duplicate.Name = (string)payload["newName"];
                 return 0;
             }, out warnings);
@@ -796,7 +796,7 @@ namespace RevitIntelligentChat.Plugin.Revit
         {
             var doc = RequireDoc(app);
             var schedule = ResolveSchedule(doc, args);
-            return Plan("Удалить таблицу «" + schedule.Name + "»", new[] { "Таблица: «" + schedule.Name + "» (id " + IdValue(schedule.Id) + ")" }, new JObject
+            return Plan("Delete schedule «" + schedule.Name + "»", new[] { "Schedule: «" + schedule.Name + "» (id " + IdValue(schedule.Id) + ")" }, new JObject
             {
                 ["scheduleId"] = IdValue(schedule.Id),
             });
@@ -806,7 +806,7 @@ namespace RevitIntelligentChat.Plugin.Revit
         {
             var doc = RequireDoc(app);
             List<string> warnings;
-            InTransaction(doc, "RevitIntelligentChat: удаление таблицы", () =>
+            InTransaction(doc, "RevitIntelligentChat: delete schedule", () =>
             {
                 doc.Delete(MakeId((long)payload["scheduleId"]));
                 return 0;

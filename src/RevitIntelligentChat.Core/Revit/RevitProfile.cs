@@ -4,17 +4,17 @@ using NetIntelligentChat.Core.Localization;
 namespace RevitIntelligentChat.Core.Revit
 {
     /// <summary>
-    /// Всё, что отличает чат внутри Autodesk Revit от того же чата в другом приложении: имя папки данных, тексты окна,
-    /// часть системного промпта об инструментах Revit. Окно, агент, история и модули общие (пакет NetIntelligentChat).
+    /// Everything that distinguishes the chat inside Autodesk Revit from the same chat in another application: the data folder name, UI texts,
+    /// and the part of the system prompt about Revit tools. The window, agent, history and modules are shared (the NetIntelligentChat package).
     /// </summary>
     public static class RevitProfile
     {
-        /// <summary>Папка данных в %LocalAppData% и соль шифрования.</summary>
+        /// <summary>Data folder in %LocalAppData% and the encryption salt.</summary>
         public const string ProductId = "RevitIntelligentChat";
 
         public static ChatProfile Create(string languageCode = null)
         {
-            // Тексты окна написаны по-английски (это ключи) и переводятся на русский по таблице RevitRussian; язык интерфейса выбирает сам чат.
+            // UI texts are written in English (they are keys) and translated to Russian via the RevitRussian table; the chat chooses the UI language itself.
             Loc.Register(LanguageCodes.Russian, RevitRussian.Entries);
             return CreateProfile(RevitUiText.ChatTitle(languageCode));
         }
@@ -28,7 +28,7 @@ namespace RevitIntelligentChat.Core.Revit
             ToolServerName = "revit",
             AutomationPrefix = "RevitChat",
             SecretEnvironmentPrefixes = new string[0],
-            // «Без подтверждений» доступен, только если пользователь сам разрешил его в настройках; удаление, очистка, сохранение и экспорт всё равно с карточкой.
+            // “No confirmations” is available only if the user explicitly enabled it in settings; deletion, purging, saving and export still use a card.
             OfferUnattendedWrites = true,
             ToolGroups = RevitToolGroups.Declared,
             SystemPrompt = RevitPrompt.System,

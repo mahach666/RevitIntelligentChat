@@ -12,418 +12,418 @@ namespace RevitIntelligentChat.Core.Revit
             const string g = RevitToolGroups.Documentation;
 
             yield return GatewayWrite(g, "create_view",
-                "Создать виды в одном вызове: kind=FloorPlan или CeilingPlan (нужен level); kind=ThreeD (изометрия); kind=Section (bboxMin и bboxMax в мм — объём, который попадает в разрез, и direction — куда смотрит вид: north/south/east/west, по умолчанию south); kind=Elevation (point — точка марки на плане в мм и direction — сторона света); kind=DraftingView. Необязательные name, scale (1:N), detailLevel, templateName/templateId. Возвращает id созданных видов.",
+                "Create views in one call: kind=FloorPlan or CeilingPlan (requires level); kind=ThreeD (isometric); kind=Section (bboxMin and bboxMax in mm — the volume captured by the section, and direction — where the view looks: north/south/east/west, default south); kind=Elevation (point — the elevation marker point on the plan in mm and direction — cardinal direction); kind=DraftingView. Optional name, scale (1:N), detailLevel, templateName/templateId. Returns ids of created views.",
                 ToolArgs.Schema(new JObject
                 {
                     ["views"] = Array(Object(new[]
                     {
-                        P("kind", Enum("Тип вида", "FloorPlan", "CeilingPlan", "Section", "Elevation", "ThreeD", "DraftingView")),
-                        P("name", Str("Имя вида")),
-                        P("level", Str("Имя или id уровня (FloorPlan, CeilingPlan)")),
-                        P("bboxMin", Point("Минимальная точка области разреза, мм (Section)")),
-                        P("bboxMax", Point("Максимальная точка области разреза, мм (Section)")),
-                        P("point", Point("Точка марки Elevation на плане, мм")),
-                        P("direction", Enum("Направление взгляда или сторона света", "north", "south", "east", "west")),
-                        P("scale", Int("Масштаб 1:N, например 100")),
-                        P("detailLevel", Enum("Уровень детализации", "Coarse", "Medium", "Fine")),
-                        P("templateName", Str("Имя шаблона вида")),
-                        P("templateId", Int("ElementId шаблона вида")),
-                    }, "kind"), "Создаваемые виды"),
-                    ["dryRun"] = Bool("Показать план без изменения модели"),
+                        P("kind", Enum("View type", "FloorPlan", "CeilingPlan", "Section", "Elevation", "ThreeD", "DraftingView")),
+                        P("name", Str("View name")),
+                        P("level", Str("Level name or id (FloorPlan, CeilingPlan)")),
+                        P("bboxMin", Point("Minimum point of the section region, mm (Section)")),
+                        P("bboxMax", Point("Maximum point of the section region, mm (Section)")),
+                        P("point", Point("Elevation marker point on the plan, mm")),
+                        P("direction", Enum("View direction or cardinal direction", "north", "south", "east", "west")),
+                        P("scale", Int("Scale 1:N, e.g. 100")),
+                        P("detailLevel", Enum("Detail level", "Coarse", "Medium", "Fine")),
+                        P("templateName", Str("View template name")),
+                        P("templateId", Int("ElementId of the view template")),
+                    }, "kind"), "Views to create"),
+                    ["dryRun"] = Bool("Show the plan without changing the model"),
                 }, "views"));
 
             yield return GatewayWrite(g, "duplicate_view",
-                "Дублировать виды (viewIds): option=duplicate (без детализации), dependent (зависимый вид), withDetailing (с детализацией, по умолчанию). Для одного вида можно задать name, для нескольких — prefix и/или suffix к имени. Возвращает id новых видов.",
+                "Duplicate views (viewIds): option=duplicate (without detailing), dependent (dependent view), withDetailing (with detailing, default). For a single view you can specify name; for several — prefix and/or suffix for the name. Returns ids of the new views.",
                 ToolArgs.Schema(new JObject
                 {
-                    ["viewIds"] = Ids("ElementId дублируемых видов"),
-                    ["option"] = Enum("Способ дублирования", "duplicate", "dependent", "withDetailing"),
-                    ["name"] = Str("Имя нового вида (для одного вида)"),
-                    ["prefix"] = Str("Префикс имени новых видов"),
-                    ["suffix"] = Str("Суффикс имени новых видов"),
-                    ["dryRun"] = Bool("Показать план без изменения модели"),
+                    ["viewIds"] = Ids("ElementId of views to duplicate"),
+                    ["option"] = Enum("Duplication method", "duplicate", "dependent", "withDetailing"),
+                    ["name"] = Str("New view name (for a single view)"),
+                    ["prefix"] = Str("Prefix for new view names"),
+                    ["suffix"] = Str("Suffix for new view names"),
+                    ["dryRun"] = Bool("Show the plan without changing the model"),
                 }, "viewIds"));
 
             yield return GatewayWrite(g, "apply_view_template",
-                "Применить шаблон вида (templateId или templateName) к видам viewIds; action=remove снимает шаблон с видов (templateId не нужен).",
+                "Apply a view template (templateId or templateName) to views viewIds; action=remove removes the template from views (templateId not needed).",
                 ToolArgs.Schema(new JObject
                 {
-                    ["viewIds"] = Ids("ElementId видов"),
-                    ["action"] = Enum("Операция", "apply", "remove"),
-                    ["templateId"] = Int("ElementId шаблона вида"),
-                    ["templateName"] = Str("Имя шаблона вида"),
-                    ["dryRun"] = Bool("Показать план без изменения модели"),
+                    ["viewIds"] = Ids("View ElementId"),
+                    ["action"] = Enum("Operation", "apply", "remove"),
+                    ["templateId"] = Int("ElementId of the view template"),
+                    ["templateName"] = Str("View template name"),
+                    ["dryRun"] = Bool("Show the plan without changing the model"),
                 }, "viewIds"));
 
             yield return GatewayWrite(g, "create_view_template",
-                "Создать шаблон вида templateName из существующего вида sourceViewId (копируются настройки вида). Возвращает id шаблона.",
+                "Create view template templateName from existing view sourceViewId (view settings are copied). Returns the template id.",
                 ToolArgs.Schema(new JObject
                 {
-                    ["sourceViewId"] = Int("ElementId вида-образца"),
-                    ["templateName"] = Str("Имя нового шаблона"),
-                    ["dryRun"] = Bool("Показать план без изменения модели"),
+                    ["sourceViewId"] = Int("ElementId of the sample view"),
+                    ["templateName"] = Str("New template name"),
+                    ["dryRun"] = Bool("Show the plan without changing the model"),
                 }, "sourceViewId", "templateName"));
 
             yield return GatewayWrite(g, "set_view_properties",
-                "Изменить свойства вида (viewId; по умолчанию активный вид): name, scale (1:N), detailLevel, discipline, phase (имя или id фазы), cropActive, cropVisible, annotationCropActive, annotationCropVisible, sectionBoxMin/sectionBoxMax (для 3D-вида, мм). Меняются только указанные свойства.",
+                "Change view properties (viewId; default active view): name, scale (1:N), detailLevel, discipline, phase (phase name or id), cropActive, cropVisible, annotationCropActive, annotationCropVisible, sectionBoxMin/sectionBoxMax (for a 3D view, mm). Only the specified properties are changed.",
                 ToolArgs.Schema(new JObject
                 {
-                    ["viewId"] = Int("ElementId вида; по умолчанию активный"),
-                    ["name"] = Str("Новое имя вида"),
-                    ["scale"] = Int("Масштаб 1:N"),
-                    ["detailLevel"] = Enum("Уровень детализации", "Coarse", "Medium", "Fine"),
-                    ["discipline"] = Enum("Дисциплина", "Architectural", "Structural", "Mechanical", "Electrical", "Plumbing", "Coordination"),
-                    ["phase"] = Str("Имя или id фазы"),
-                    ["cropActive"] = Bool("Область обрезки включена"),
-                    ["cropVisible"] = Bool("Показывать область обрезки"),
-                    ["annotationCropActive"] = Bool("Обрезка аннотаций включена"),
-                    ["annotationCropVisible"] = Bool("Показывать обрезку аннотаций"),
-                    ["sectionBoxMin"] = Point("Минимум секущего бокса 3D-вида, мм"),
-                    ["sectionBoxMax"] = Point("Максимум секущего бокса 3D-вида, мм"),
-                    ["dryRun"] = Bool("Показать план без изменения модели"),
+                    ["viewId"] = Int("View ElementId; default active"),
+                    ["name"] = Str("New view name"),
+                    ["scale"] = Int("Scale 1:N"),
+                    ["detailLevel"] = Enum("Detail level", "Coarse", "Medium", "Fine"),
+                    ["discipline"] = Enum("Discipline", "Architectural", "Structural", "Mechanical", "Electrical", "Plumbing", "Coordination"),
+                    ["phase"] = Str("Phase name or id"),
+                    ["cropActive"] = Bool("Crop region enabled"),
+                    ["cropVisible"] = Bool("Show crop region"),
+                    ["annotationCropActive"] = Bool("Annotation crop enabled"),
+                    ["annotationCropVisible"] = Bool("Show annotation crop"),
+                    ["sectionBoxMin"] = Point("Minimum of the 3D view section box, mm"),
+                    ["sectionBoxMax"] = Point("Maximum of the 3D view section box, mm"),
+                    ["dryRun"] = Bool("Show the plan without changing the model"),
                 }));
 
             yield return GatewayWrite(g, "manage_view_visibility",
-                "Постоянно скрыть или показать на виде (viewId; по умолчанию активный): категории (hideCategories/showCategories), элементы (hideElements/showElements), рабочие наборы (hideWorksets/showWorksets), фильтры вида (addFilters/removeFilters — имена фильтров). Указанные списки применяются одной транзакцией.",
+                "Permanently hide or show on the view (viewId; default active): categories (hideCategories/showCategories), elements (hideElements/showElements), worksets (hideWorksets/showWorksets), view filters (addFilters/removeFilters — filter names). The specified lists are applied in one transaction.",
                 ToolArgs.Schema(new JObject
                 {
-                    ["viewId"] = Int("ElementId вида; по умолчанию активный"),
-                    ["hideCategories"] = Strs("Категории: OST_..., английские или локализованные имена"),
-                    ["showCategories"] = Strs("Категории"),
-                    ["hideElements"] = Ids("ElementId элементов"),
-                    ["showElements"] = Ids("ElementId элементов"),
-                    ["hideWorksets"] = Strs("Имена рабочих наборов"),
-                    ["showWorksets"] = Strs("Имена рабочих наборов"),
-                    ["addFilters"] = Strs("Имена фильтров вида"),
-                    ["removeFilters"] = Strs("Имена фильтров вида"),
-                    ["dryRun"] = Bool("Показать план без изменения модели"),
+                    ["viewId"] = Int("View ElementId; default active"),
+                    ["hideCategories"] = Strs("Categories: OST_..., English or localized names"),
+                    ["showCategories"] = Strs("Categories"),
+                    ["hideElements"] = Ids("ElementId of elements"),
+                    ["showElements"] = Ids("ElementId of elements"),
+                    ["hideWorksets"] = Strs("Workset names"),
+                    ["showWorksets"] = Strs("Workset names"),
+                    ["addFilters"] = Strs("View filter names"),
+                    ["removeFilters"] = Strs("View filter names"),
+                    ["dryRun"] = Bool("Show the plan without changing the model"),
                 }));
 
             yield return ReadTool(g, "list_view_filters",
-                "Фильтры вида: все фильтры проекта (если viewId не задан) или применённые к виду viewId: id, имя, категории, применён ли к виду, переопределения (цвет, прозрачность, видимость). Возвращает набор sN.",
+                "View filters: all project filters (if viewId is not specified) or those applied to view viewId: id, name, categories, whether applied to the view, overrides (color, transparency, visibility). Returns a set sN.",
                 ToolArgs.Schema(new JObject
                 {
-                    ["viewId"] = Int("ElementId вида; без него — все фильтры проекта"),
+                    ["viewId"] = Int("View ElementId; without it — all project filters"),
                 }),
                 (args, ct) => ReadFromGateway("list_view_filters", args, ct));
 
             yield return ReadTool(g, "inspect_view_graphics",
-                "Графика вида (активного или viewId/viewName): шаблон, разрешены ли переопределения; переопределения категорий (categories), элементов (elementIds) и фильтров вида (порядок, тип, категории/элементы, видимость, включённость, цвета и штриховки). Если заданы filterId и elementIds — проверяет, какие элементы проходят фильтр (filterTest).",
+                "View graphics (active or viewId/viewName): template, whether overrides are allowed; category overrides (categories), element overrides (elementIds) and view filter overrides (order, type, categories/elements, visibility, enabled state, colors and hatches). If filterId and elementIds are given, checks which elements pass the filter (filterTest).",
                 ToolArgs.Schema(new JObject
                 {
-                    ["viewId"] = Int("ElementId вида; по умолчанию активный"),
-                    ["viewName"] = Str("Имя вида или его часть"),
-                    ["categories"] = Strs("Категории для проверки переопределений категорий"),
-                    ["elementIds"] = Ids("ElementId элементов для проверки переопределений и фильтра"),
-                    ["filterId"] = Int("ElementId фильтра для проверки elementIds"),
+                    ["viewId"] = Int("View ElementId; default active"),
+                    ["viewName"] = Str("View name or part of it"),
+                    ["categories"] = Strs("Categories to check category overrides"),
+                    ["elementIds"] = Ids("ElementId of elements to check overrides and filter"),
+                    ["filterId"] = Int("ElementId of the filter to test elementIds against"),
                 }),
                 (args, ct) => ReadFromGateway("inspect_view_graphics", args, ct));
 
             yield return GatewayWrite(g, "manage_view_filters",
-                "Фильтры вида: action=create — создать фильтр name для категорий categories с правилами rules [{parameter, op, value}] и, если задан viewId, применить к виду; action=apply — применить фильтр filterId/filterName к виду viewId; action=remove — убрать фильтр с вида; action=delete — удалить фильтр из проекта. Необязательное override: {color:#RRGGBB, transparency:0-100, visible:true/false, halftone:true/false} — переопределения графики фильтра на виде (для create/apply).",
+                "View filters: action=create — create filter name for categories with rules [{parameter, op, value}] and, if viewId is given, apply it to the view; action=apply — apply filter filterId/filterName to view viewId; action=remove — remove the filter from the view; action=delete — delete the filter from the project. Optional override: {color:#RRGGBB, transparency:0-100, visible:true/false, halftone:true/false} — filter graphic overrides on the view (for create/apply).",
                 ToolArgs.Schema(new JObject
                 {
-                    ["action"] = Enum("Операция", "create", "apply", "remove", "delete"),
-                    ["name"] = Str("Имя фильтра (create)"),
-                    ["categories"] = Strs("Категории фильтра"),
+                    ["action"] = Enum("Operation", "create", "apply", "remove", "delete"),
+                    ["name"] = Str("Filter name (create)"),
+                    ["categories"] = Strs("Filter categories"),
                     ["rules"] = Array(Object(new[]
                     {
-                        P("parameter", Str("Имя параметра, BuiltInParameter или GUID")),
-                        P("op", Enum("Условие", "equals", "not_equals", "contains", "not_contains", "starts_with", "ends_with", "gt", "gte", "lt", "lte", "has_value", "no_value")),
-                        P("value", Str("Значение")),
-                    }, "parameter", "op"), "Правила фильтра"),
-                    ["filterId"] = Int("ElementId фильтра (apply, remove, delete)"),
-                    ["filterName"] = Str("Имя фильтра (apply, remove, delete)"),
-                    ["viewId"] = Int("ElementId вида"),
-                    ["override"] = Obj("Переопределения графики: {color, transparency, visible, halftone}"),
-                    ["dryRun"] = Bool("Показать план без изменения модели"),
+                        P("parameter", Str("Parameter name, BuiltInParameter or GUID")),
+                        P("op", Enum("Condition", "equals", "not_equals", "contains", "not_contains", "starts_with", "ends_with", "gt", "gte", "lt", "lte", "has_value", "no_value")),
+                        P("value", Str("Value")),
+                    }, "parameter", "op"), "Filter rules"),
+                    ["filterId"] = Int("ElementId of the filter (apply, remove, delete)"),
+                    ["filterName"] = Str("Filter name (apply, remove, delete)"),
+                    ["viewId"] = Int("View ElementId"),
+                    ["override"] = Obj("Graphic overrides: {color, transparency, visible, halftone}"),
+                    ["dryRun"] = Bool("Show the plan without changing the model"),
                 }, "action"));
 
             yield return GatewayWrite(g, "override_graphics",
-                "Переопределить графику элементов или категорий на виде (viewId; по умолчанию активный): color («#RRGGBB»), transparency (0–100), halftone (true/false). Укажи elementIds (или set) и/или categories.",
+                "Override graphics of elements or categories on the view (viewId; default active): color (“#RRGGBB”), transparency (0–100), halftone (true/false). Specify elementIds (or set) and/or categories.",
                 ToolArgs.Schema(new JObject
                 {
-                    ["viewId"] = Int("ElementId вида; по умолчанию активный"),
-                    ["elementIds"] = Ids("ElementId элементов (или используй set)"),
-                    ["categories"] = Strs("Категории"),
-                    ["color"] = Str("Цвет в виде #RRGGBB"),
-                    ["transparency"] = Int("Прозрачность 0–100"),
-                    ["halftone"] = Bool("Блёклый (полутон)"),
-                    ["dryRun"] = Bool("Показать план без изменения модели"),
+                    ["viewId"] = Int("View ElementId; default active"),
+                    ["elementIds"] = Ids("ElementId of elements (or use set)"),
+                    ["categories"] = Strs("Categories"),
+                    ["color"] = Str("Color as #RRGGBB"),
+                    ["transparency"] = Int("Transparency 0–100"),
+                    ["halftone"] = Bool("Halftone (faded)"),
+                    ["dryRun"] = Bool("Show the plan without changing the model"),
                 }));
 
             yield return GatewayWrite(g, "copy_view_filters",
-                "Скопировать фильтры вида-источника (sourceViewId/sourceViewName) на другие виды targetViewIds с их переопределениями графики, видимостью и включённостью. filterIds — какие фильтры копировать (по умолчанию все применённые к источнику).",
+                "Copy filters of the source view (sourceViewId/sourceViewName) to other views targetViewIds with their graphic overrides, visibility and enabled state. filterIds — which filters to copy (default all applied to the source).",
                 ToolArgs.Schema(new JObject
                 {
-                    ["sourceViewId"] = Int("ElementId вида-источника"),
-                    ["sourceViewName"] = Str("Имя вида-источника"),
-                    ["targetViewIds"] = Ids("ElementId видов-назначений"),
-                    ["filterIds"] = Ids("ElementId фильтров; пусто — все фильтры источника"),
-                    ["dryRun"] = Bool("Показать план без изменения модели"),
+                    ["sourceViewId"] = Int("ElementId of the source view"),
+                    ["sourceViewName"] = Str("Source view name"),
+                    ["targetViewIds"] = Ids("ElementId of target views"),
+                    ["filterIds"] = Ids("ElementId of filters; empty — all filters of the source"),
+                    ["dryRun"] = Bool("Show the plan without changing the model"),
                 }, "targetViewIds"));
 
             yield return GatewayWrite(g, "isolate_elements",
-                "Временно изолировать элементы на виде (Temporary Hide/Isolate, состояние не сохраняется в модель): elementIds или clear=true для сброса изоляции. viewId — вид (по умолчанию активный).",
+                "Temporarily isolate elements in the view (Temporary Hide/Isolate, state is not saved to the model): elementIds or clear=true to reset isolation. viewId — view (default active).",
                 ToolArgs.Schema(new JObject
                 {
-                    ["viewId"] = Int("ElementId вида; по умолчанию активный"),
-                    ["viewName"] = Str("Имя вида"),
-                    ["elementIds"] = Ids("ElementId элементов (или set)"),
-                    ["clear"] = Bool("Сбросить временную изоляцию/скрытие на виде"),
-                    ["dryRun"] = Bool("Показать план без изменения модели"),
+                    ["viewId"] = Int("View ElementId; default active"),
+                    ["viewName"] = Str("View name"),
+                    ["elementIds"] = Ids("ElementId of elements (or set)"),
+                    ["clear"] = Bool("Reset temporary isolation/hiding in the view"),
+                    ["dryRun"] = Bool("Show the plan without changing the model"),
                 }));
 
             yield return GatewayWrite(g, "color_by_parameter",
-                "Раскрасить элементы категорий categories на виде (viewId; по умолчанию активный) по значениям параметра parameter: каждому значению — свой цвет из palette (список #RRGGBB) или автоматическая палитра. Возвращает соответствие значение → цвет. Элементы без значения не меняются.",
+                "Color elements of categories on the view (viewId; default active) by values of parameter parameter: each value gets its own color from palette (list of #RRGGBB) or an automatic palette. Returns value → color mapping. Elements without a value are not changed.",
                 ToolArgs.Schema(new JObject
                 {
-                    ["viewId"] = Int("ElementId вида; по умолчанию активный"),
-                    ["categories"] = Strs("Категории"),
-                    ["parameter"] = Str("Имя параметра, BuiltInParameter или GUID"),
-                    ["palette"] = Strs("Цвета #RRGGBB по порядку"),
-                    ["dryRun"] = Bool("Показать план без изменения модели"),
+                    ["viewId"] = Int("View ElementId; default active"),
+                    ["categories"] = Strs("Categories"),
+                    ["parameter"] = Str("Parameter name, BuiltInParameter or GUID"),
+                    ["palette"] = Strs("Colors #RRGGBB in order"),
+                    ["dryRun"] = Bool("Show the plan without changing the model"),
                 }, "categories", "parameter"));
 
             yield return GatewayWrite(g, "tag_elements",
-                "Поставить марки элементов на виде (viewId; по умолчанию активный). Можно указать elementIds (или set) или categories — тогда маркируются все подходящие элементы вида. onlyUntagged=true (по умолчанию) пропускает уже маркированные. tagTypeName/tagTypeId — тип марки; если не задан, берётся первый подходящий тип марки категории. Возвращает число марок и пропущенные элементы.",
+                "Tag elements in the view (viewId; default active). You can specify elementIds (or set) or categories — then all matching elements in the view are tagged. onlyUntagged=true (default) skips already tagged elements. tagTypeName/tagTypeId — tag type; if omitted, the first matching tag type of the category is used. Returns the number of tags and skipped elements.",
                 ToolArgs.Schema(new JObject
                 {
-                    ["viewId"] = Int("ElementId вида; по умолчанию активный"),
-                    ["elementIds"] = Ids("ElementId элементов (или используй set)"),
-                    ["categories"] = Strs("Категории для маркировки всех элементов вида"),
-                    ["tagTypeName"] = Str("Имя типа марки"),
-                    ["tagTypeId"] = Int("ElementId типа марки"),
-                    ["onlyUntagged"] = Bool("Не ставить марки на уже маркированные (по умолчанию true)"),
-                    ["dryRun"] = Bool("Показать план без изменения модели"),
+                    ["viewId"] = Int("View ElementId; default active"),
+                    ["elementIds"] = Ids("ElementId of elements (or use set)"),
+                    ["categories"] = Strs("Categories to tag all view elements"),
+                    ["tagTypeName"] = Str("Tag type name"),
+                    ["tagTypeId"] = Int("ElementId of the tag type"),
+                    ["onlyUntagged"] = Bool("Do not tag already tagged elements (default true)"),
+                    ["dryRun"] = Bool("Show the plan without changing the model"),
                 }));
 
             yield return GatewayWrite(g, "create_text_notes",
-                "Создать текстовые примечания: viewId (optional), text, point (мм в координатах вида), textTypeName (необязательно). Возвращает id примечаний. Для примечаний на листе укажи viewId листа и точку в его координатах.",
+                "Create text notes: viewId (optional), text, point (mm in view coordinates), textTypeName (optional). Returns the note ids. For notes on a sheet specify the sheet viewId and the point in its coordinates.",
                 ToolArgs.Schema(new JObject
                 {
                     ["notes"] = Array(Object(new[]
                     {
-                        P("viewId", Int("ElementId вида; по умолчанию активный")),
-                        P("text", Str("Текст примечания")),
-                        P("point", Point("Точка вставки, мм")),
-                        P("textTypeName", Str("Имя типа текста")),
-                    }, "text", "point"), "Примечания"),
-                    ["dryRun"] = Bool("Показать план без изменения модели"),
+                        P("viewId", Int("View ElementId; default active")),
+                        P("text", Str("Note text")),
+                        P("point", Point("Insertion point, mm")),
+                        P("textTypeName", Str("Text type name")),
+                    }, "text", "point"), "Notes"),
+                    ["dryRun"] = Bool("Show the plan without changing the model"),
                 }, "notes"));
 
             yield return GatewayWrite(g, "create_detail_lines",
-                "Создать линии детализации на виде: points — 2 и более точек в мм (отрезок или ломаная), lineStyleName — имя стиля линий (необязательно), closed=true замкнёт ломаную. Возвращает id созданных линий.",
+                "Create detail lines in the view: points — 2 or more points in mm (segment or polyline), lineStyleName — line style name (optional), closed=true closes the polyline. Returns ids of created lines.",
                 ToolArgs.Schema(new JObject
                 {
                     ["lines"] = Array(Object(new[]
                     {
-                        P("viewId", Int("ElementId вида; по умолчанию активный")),
-                        P("points", Points("Точки ломаной в мм (2+)")),
-                        P("lineStyleName", Str("Имя стиля линий")),
-                        P("closed", Bool("Замкнуть контур")),
-                    }, "points"), "Линии"),
-                    ["dryRun"] = Bool("Показать план без изменения модели"),
+                        P("viewId", Int("View ElementId; default active")),
+                        P("points", Points("Polyline points in mm (2+)")),
+                        P("lineStyleName", Str("Line style name")),
+                        P("closed", Bool("Close the contour")),
+                    }, "points"), "Lines"),
+                    ["dryRun"] = Bool("Show the plan without changing the model"),
                 }, "lines"));
 
             yield return GatewayWrite(g, "create_filled_regions",
-                "Создать залитые области на виде: points — замкнутый контур в мм, filledRegionTypeName — имя типа залитой области (по умолчанию первый доступный), masking=true — маскирующая область. Возвращает id областей.",
+                "Create filled regions in the view: points — a closed loop in mm, filledRegionTypeName — filled region type name (default first available), masking=true — masking region. Returns region ids.",
                 ToolArgs.Schema(new JObject
                 {
                     ["regions"] = Array(Object(new[]
                     {
-                        P("viewId", Int("ElementId вида; по умолчанию активный")),
-                        P("points", Points("Замкнутый контур в мм")),
-                        P("filledRegionTypeName", Str("Имя типа залитой области")),
-                        P("masking", Bool("Маскирующая область")),
-                    }, "points"), "Области"),
-                    ["dryRun"] = Bool("Показать план без изменения модели"),
+                        P("viewId", Int("View ElementId; default active")),
+                        P("points", Points("Closed loop in mm")),
+                        P("filledRegionTypeName", Str("Filled region type name")),
+                        P("masking", Bool("Masking region")),
+                    }, "points"), "Regions"),
+                    ["dryRun"] = Bool("Show the plan without changing the model"),
                 }, "regions"));
 
             yield return GatewayWrite(g, "create_dimensions",
-                "Создать линейные размеры между элементами на виде (viewId; по умолчанию активный): elementIds — 2 и более элемента, linePoint — точка, через которую проходит размерная линия (мм; по умолчанию со смещением от середины), dimensionTypeName — тип размера (необязательно). Для нескольких размеров передай массив dimensions. Возвращает id размеров и предупреждения.",
+                "Create linear dimensions between elements in the view (viewId; default active): elementIds — 2 or more elements, linePoint — point the dimension line passes through (mm; default offset from the midpoint), dimensionTypeName — dimension type (optional). For multiple dimensions pass the dimensions array. Returns dimension ids and warnings.",
                 ToolArgs.Schema(new JObject
                 {
                     ["dimensions"] = Array(Object(new[]
                     {
-                        P("viewId", Int("ElementId вида; по умолчанию активный")),
-                        P("elementIds", Ids("ElementId элементов для размера (2+)")),
-                        P("linePoint", Point("Точка на размерной линии, мм")),
-                        P("dimensionTypeName", Str("Имя типа размера")),
-                    }, "elementIds"), "Размеры"),
-                    ["dryRun"] = Bool("Показать план без изменения модели"),
+                        P("viewId", Int("View ElementId; default active")),
+                        P("elementIds", Ids("ElementId of elements to dimension (2+)")),
+                        P("linePoint", Point("Point on the dimension line, mm")),
+                        P("dimensionTypeName", Str("Dimension type name")),
+                    }, "elementIds"), "Dimensions"),
+                    ["dryRun"] = Bool("Show the plan without changing the model"),
                 }, "dimensions"));
 
             yield return GatewayWrite(g, "create_room_elevations",
-                "Создать виды-разрезы (внутренние elevations) помещений: для каждого помещения маркер elevations в плане этажа и виды North/West/South/East (includeNorth/includeWest/includeSouth/includeEast, по умолчанию все). roomIds — конкретные помещения (иначе все размещённые помещения уровня level или активного/указанного плана viewId с масштабом scale, по умолчанию 50). Возвращает id и имена созданных видов.",
+                "Create room elevation views (interior elevations): for each room an elevation marker on the floor plan and North/West/South/East views (includeNorth/includeWest/includeSouth/includeEast, default all). roomIds — specific rooms (otherwise all placed rooms of level level or of the active/specified view viewId plan with scale scale, default 50). Returns ids and names of created views.",
                 ToolArgs.Schema(new JObject
                 {
-                    ["roomIds"] = Ids("ElementId помещений (из list_rooms)"),
-                    ["level"] = Str("Имя или id уровня для отбора помещений"),
-                    ["viewId"] = Int("ElementId плана этажа (ViewPlan), где ставить маркер"),
-                    ["viewName"] = Str("Имя плана этажа"),
-                    ["scale"] = Int("Масштаб вида 1:N (по умолчанию 50)"),
-                    ["includeNorth"] = Bool("Создать вид North"),
-                    ["includeWest"] = Bool("Создать вид West"),
-                    ["includeSouth"] = Bool("Создать вид South"),
-                    ["includeEast"] = Bool("Создать вид East"),
-                    ["dryRun"] = Bool("Показать план без изменения модели"),
+                    ["roomIds"] = Ids("ElementId of rooms (from list_rooms)"),
+                    ["level"] = Str("Level name or id to select rooms"),
+                    ["viewId"] = Int("ElementId of the floor plan (ViewPlan) where the marker is placed"),
+                    ["viewName"] = Str("Floor plan name"),
+                    ["scale"] = Int("View scale 1:N (default 50)"),
+                    ["includeNorth"] = Bool("Create the North view"),
+                    ["includeWest"] = Bool("Create the West view"),
+                    ["includeSouth"] = Bool("Create the South view"),
+                    ["includeEast"] = Bool("Create the East view"),
+                    ["dryRun"] = Bool("Show the plan without changing the model"),
                 }));
 
             yield return GatewayWrite(g, "manage_revisions",
-                "Ревизии и листы: action=create — создать ревизию (description, issuedBy, issuedTo, date «ГГГГ-ММ-ДД»); action=add_to_sheets — добавить ревизию revisionId на листы sheetIds; action=remove_from_sheets — убрать ревизию с листов (revisionId, sheetIds). Возвращает id ревизии и итог.",
+                "Revisions and sheets: action=create — create a revision (description, issuedBy, issuedTo, date “YYYY-MM-DD”); action=add_to_sheets — add revision revisionId to sheets sheetIds; action=remove_from_sheets — remove the revision from sheets (revisionId, sheetIds). Returns the revision id and the outcome.",
                 ToolArgs.Schema(new JObject
                 {
-                    ["action"] = Enum("Операция", "create", "add_to_sheets", "remove_from_sheets"),
-                    ["description"] = Str("Описание ревизии"),
-                    ["issuedBy"] = Str("Кто выпустил"),
-                    ["issuedTo"] = Str("Кому"),
-                    ["date"] = Str("Дата ревизии, ГГГГ-ММ-ДД"),
-                    ["revisionId"] = Int("ElementId ревизии"),
-                    ["sheetIds"] = Ids("ElementId листов"),
-                    ["dryRun"] = Bool("Показать план без изменения модели"),
+                    ["action"] = Enum("Operation", "create", "add_to_sheets", "remove_from_sheets"),
+                    ["description"] = Str("Revision description"),
+                    ["issuedBy"] = Str("Issued by"),
+                    ["issuedTo"] = Str("Issued to"),
+                    ["date"] = Str("Revision date, YYYY-MM-DD"),
+                    ["revisionId"] = Int("Revision ElementId"),
+                    ["sheetIds"] = Ids("Sheet ElementIds"),
+                    ["dryRun"] = Bool("Show the plan without changing the model"),
                 }, "action"));
 
             yield return GatewayWrite(g, "create_sheets",
-                "Создать листы: number (уникальный номер), name, titleBlockName или titleBlockTypeId — тип основной надписи (если не указан — первая доступная). Возвращает id листов.",
+                "Create sheets: number (unique number), name, titleBlockName or titleBlockTypeId — title block type (if omitted — the first available). Returns sheet ids.",
                 ToolArgs.Schema(new JObject
                 {
                     ["sheets"] = Array(Object(new[]
                     {
-                        P("number", Str("Номер листа")),
-                        P("name", Str("Имя листа")),
-                        P("titleBlockName", Str("Имя типа основной надписи или «Семейство: Тип»")),
-                        P("titleBlockTypeId", Int("ElementId типа основной надписи")),
-                    }, "number", "name"), "Создаваемые листы"),
-                    ["dryRun"] = Bool("Показать план без изменения модели"),
+                        P("number", Str("Sheet number")),
+                        P("name", Str("Sheet name")),
+                        P("titleBlockName", Str("Title block type name or “Family: Type”")),
+                        P("titleBlockTypeId", Int("ElementId of the title block type")),
+                    }, "number", "name"), "Sheets to create"),
+                    ["dryRun"] = Bool("Show the plan without changing the model"),
                 }, "sheets"));
 
             yield return GatewayWrite(g, "update_sheets",
-                "Изменить номер и/или имя листов: sheets — массив {sheetId, number?, name?}.",
+                "Change sheet number and/or name: sheets — an array of {sheetId, number?, name?}.",
                 ToolArgs.Schema(new JObject
                 {
                     ["sheets"] = Array(Object(new[]
                     {
-                        P("sheetId", Int("ElementId листа")),
-                        P("number", Str("Новый номер")),
-                        P("name", Str("Новое имя")),
-                    }, "sheetId"), "Изменяемые листы"),
-                    ["dryRun"] = Bool("Показать план без изменения модели"),
+                        P("sheetId", Int("Sheet ElementId")),
+                        P("number", Str("New number")),
+                        P("name", Str("New name")),
+                    }, "sheetId"), "Sheets to update"),
+                    ["dryRun"] = Bool("Show the plan without changing the model"),
                 }, "sheets"));
 
             yield return GatewayWrite(g, "duplicate_sheets",
-                "Дублировать листы sheetIds: copies копий каждого листа, duplicateViews — дублировать размещённые виды вместе с детализацией (иначе виды ставятся на новый лист повторно), numberPrefix/numberSuffix — добавить к номеру листа (по умолчанию «-1», «-2» для нескольких копий), viewNameSuffix — суффикс имён новых видов. Возвращает id новых листов и их видов.",
+                "Duplicate sheets sheetIds: copies copies of each sheet, duplicateViews — duplicate placed views together with detailing (otherwise views are placed on the new sheet again), numberPrefix/numberSuffix — added to the sheet number (default “-1”, “-2” for multiple copies), viewNameSuffix — suffix for new view names. Returns ids of new sheets and their views.",
                 ToolArgs.Schema(new JObject
                 {
-                    ["sheetIds"] = Ids("ElementId листов"),
-                    ["copies"] = Int("Сколько копий каждого листа (по умолчанию 1)"),
-                    ["duplicateViews"] = Bool("Дублировать размещённые виды (по умолчанию true)"),
-                    ["numberPrefix"] = Str("Префикс номера новых листов"),
-                    ["numberSuffix"] = Str("Суффикс номера новых листов"),
-                    ["viewNameSuffix"] = Str("Суффикс имени новых видов"),
-                    ["dryRun"] = Bool("Показать план без изменения модели"),
+                    ["sheetIds"] = Ids("Sheet ElementIds"),
+                    ["copies"] = Int("Number of copies of each sheet (default 1)"),
+                    ["duplicateViews"] = Bool("Duplicate placed views (default true)"),
+                    ["numberPrefix"] = Str("Prefix for new sheet numbers"),
+                    ["numberSuffix"] = Str("Suffix for new sheet numbers"),
+                    ["viewNameSuffix"] = Str("Suffix for new view names"),
+                    ["dryRun"] = Bool("Show the plan without changing the model"),
                 }, "sheetIds"));
 
             yield return GatewayWrite(g, "place_views_on_sheet",
-                "Разместить виды на листах: placements — массив {sheetId, viewId, point?}. point — центр видового экрана в мм от левого нижнего угла листа; если не указан, инструмент сам находит свободное место в сетке на листе. Возвращает id видовых экранов.",
+                "Place views on sheets: placements — an array of {sheetId, viewId, point?}. point — viewport center in mm from the bottom-left corner of the sheet; if omitted, the tool finds a free spot in a grid on the sheet itself. Returns viewport ids.",
                 ToolArgs.Schema(new JObject
                 {
                     ["placements"] = Array(Object(new[]
                     {
-                        P("sheetId", Int("ElementId листа")),
-                        P("viewId", Int("ElementId вида")),
-                        P("point", Point("Центр видового экрана на листе, мм от левого нижнего угла (z не нужен)")),
-                    }, "sheetId", "viewId"), "Размещения видов"),
-                    ["dryRun"] = Bool("Показать план без изменения модели"),
+                        P("sheetId", Int("Sheet ElementId")),
+                        P("viewId", Int("View ElementId")),
+                        P("point", Point("Viewport center on the sheet, mm from the bottom-left corner (z not needed)")),
+                    }, "sheetId", "viewId"), "View placements"),
+                    ["dryRun"] = Bool("Show the plan without changing the model"),
                 }, "placements"));
 
             yield return GatewayWrite(g, "align_viewports",
-                "Выровнять видовые экраны на листе sheetId по исходному sourceViewportId: align=left|right|top|bottom|centerHorizontal|centerVertical|center — выравнивание targetViewportIds по соответствующей координате или центру исходного.",
+                "Align viewports on sheet sheetId relative to source viewport sourceViewportId: align=left|right|top|bottom|centerHorizontal|centerVertical|center — align targetViewportIds by the corresponding coordinate or center of the source.",
                 ToolArgs.Schema(new JObject
                 {
-                    ["sheetId"] = Int("ElementId листа"),
-                    ["sourceViewportId"] = Int("ElementId исходного видового экрана"),
-                    ["targetViewportIds"] = Ids("ElementId выравниваемых видовых экранов"),
-                    ["align"] = Enum("Как выровнять", "left", "right", "top", "bottom", "centerHorizontal", "centerVertical", "center"),
-                    ["dryRun"] = Bool("Показать план без изменения модели"),
+                    ["sheetId"] = Int("Sheet ElementId"),
+                    ["sourceViewportId"] = Int("ElementId of the source viewport"),
+                    ["targetViewportIds"] = Ids("ElementId of viewports to align"),
+                    ["align"] = Enum("How to align", "left", "right", "top", "bottom", "centerHorizontal", "centerVertical", "center"),
+                    ["dryRun"] = Bool("Show the plan without changing the model"),
                 }, "sheetId", "sourceViewportId", "targetViewportIds", "align"));
 
             yield return ReadTool(g, "list_schedulable_fields",
-                "Поля, доступные для таблицы категории category (для create_schedule): имя поля, тип поля, единицы. Возвращает набор sN. Сначала вызови этот инструмент, затем create_schedule с нужными именами полей.",
+                "Fields available for a schedule of category category (for create_schedule): field name, field type, units. Returns a set sN. First call this tool, then create_schedule with the required field names.",
                 ToolArgs.Schema(new JObject
                 {
-                    ["category"] = Str("Категория: OST_Doors, Doors, «Двери» и т. п."),
+                    ["category"] = Str("Category: OST_Doors, Doors, “Doors”, etc."),
                 }, "category"),
                 (args, ct) => ReadFromGateway("list_schedulable_fields", args, ct));
 
             yield return GatewayWrite(g, "create_schedule",
-                "Создать таблицу (спецификацию): name, category, scheduleType=regular|materialTakeoff, fields — имена полей из list_schedulable_fields, filters — [{field, op, value}], sort — [{field, descending, group, header, footer}]. Возвращает id таблицы.",
+                "Create a schedule: name, category, scheduleType=regular|materialTakeoff, fields — field names from list_schedulable_fields, filters — [{field, op, value}], sort — [{field, descending, group, header, footer}]. Returns the schedule id.",
                 ToolArgs.Schema(new JObject
                 {
-                    ["name"] = Str("Имя таблицы"),
-                    ["category"] = Str("Категория: OST_Doors, Doors, «Двери» и т. п."),
-                    ["scheduleType"] = Enum("Тип таблицы", "regular", "materialTakeoff"),
-                    ["fields"] = Strs("Имена полей из list_schedulable_fields"),
+                    ["name"] = Str("Schedule name"),
+                    ["category"] = Str("Category: OST_Doors, Doors, “Doors”, etc."),
+                    ["scheduleType"] = Enum("Schedule type", "regular", "materialTakeoff"),
+                    ["fields"] = Strs("Field names from list_schedulable_fields"),
                     ["filters"] = Array(Object(new[]
                     {
-                        P("field", Str("Имя поля")),
-                        P("op", Enum("Условие", "equals", "not_equals", "contains", "not_contains", "gt", "gte", "lt", "lte", "has_value", "no_value")),
-                        P("value", Str("Значение")),
-                    }, "field", "op"), "Фильтры таблицы"),
+                        P("field", Str("Field name")),
+                        P("op", Enum("Condition", "equals", "not_equals", "contains", "not_contains", "gt", "gte", "lt", "lte", "has_value", "no_value")),
+                        P("value", Str("Value")),
+                    }, "field", "op"), "Schedule filters"),
                     ["sort"] = Array(Object(new[]
                     {
-                        P("field", Str("Имя поля")),
-                        P("descending", Bool("По убыванию")),
-                        P("group", Bool("Группировать по полю")),
-                        P("header", Str("Заголовок группы")),
-                        P("footer", Str("Подвал группы")),
-                    }, "field"), "Сортировка и группировка"),
-                    ["dryRun"] = Bool("Показать план без изменения модели"),
+                        P("field", Str("Field name")),
+                        P("descending", Bool("Descending")),
+                        P("group", Bool("Group by field")),
+                        P("header", Str("Group header")),
+                        P("footer", Str("Group footer")),
+                    }, "field"), "Sorting and grouping"),
+                    ["dryRun"] = Bool("Show the plan without changing the model"),
                 }, "name", "category"));
 
             yield return GatewayWrite(g, "modify_schedule",
-                "Изменить таблицу (scheduleId или scheduleName): добавить поля addFields, фильтры addFilters [{field, op, value}], сортировку/группировку addSort [{field, descending, group, header, footer}], очистить фильтры clearFilters=true и/или сортировку clearSort=true.",
+                "Modify a schedule (scheduleId or scheduleName): add fields addFields, filters addFilters [{field, op, value}], sorting/grouping addSort [{field, descending, group, header, footer}], clear filters clearFilters=true and/or sorting clearSort=true.",
                 ToolArgs.Schema(new JObject
                 {
-                    ["scheduleId"] = Int("ElementId таблицы"),
-                    ["scheduleName"] = Str("Имя таблицы или его часть"),
-                    ["addFields"] = Strs("Имена добавляемых полей"),
+                    ["scheduleId"] = Int("Schedule ElementId"),
+                    ["scheduleName"] = Str("Schedule name or part of it"),
+                    ["addFields"] = Strs("Names of fields to add"),
                     ["addFilters"] = Array(Object(new[]
                     {
-                        P("field", Str("Имя поля")),
-                        P("op", Enum("Условие", "equals", "not_equals", "contains", "not_contains", "gt", "gte", "lt", "lte", "has_value", "no_value")),
-                        P("value", Str("Значение")),
-                    }, "field", "op"), "Добавляемые фильтры"),
+                        P("field", Str("Field name")),
+                        P("op", Enum("Condition", "equals", "not_equals", "contains", "not_contains", "gt", "gte", "lt", "lte", "has_value", "no_value")),
+                        P("value", Str("Value")),
+                    }, "field", "op"), "Filters to add"),
                     ["addSort"] = Array(Object(new[]
                     {
-                        P("field", Str("Имя поля")),
-                        P("descending", Bool("По убыванию")),
-                        P("group", Bool("Группировать")),
-                        P("header", Str("Заголовок группы")),
-                        P("footer", Str("Подвал группы")),
-                    }, "field"), "Добавляемая сортировка"),
-                    ["clearFilters"] = Bool("Очистить все фильтры"),
-                    ["clearSort"] = Bool("Очистить сортировку и группировку"),
-                    ["dryRun"] = Bool("Показать план без изменения модели"),
+                        P("field", Str("Field name")),
+                        P("descending", Bool("Descending")),
+                        P("group", Bool("Group")),
+                        P("header", Str("Group header")),
+                        P("footer", Str("Group footer")),
+                    }, "field"), "Sorting to add"),
+                    ["clearFilters"] = Bool("Clear all filters"),
+                    ["clearSort"] = Bool("Clear sorting and grouping"),
+                    ["dryRun"] = Bool("Show the plan without changing the model"),
                 }));
 
             yield return GatewayWrite(g, "duplicate_schedule",
-                "Дублировать таблицу (scheduleId или scheduleName) под новым именем newName. Возвращает id новой таблицы.",
+                "Duplicate a schedule (scheduleId or scheduleName) under new name newName. Returns the new schedule id.",
                 ToolArgs.Schema(new JObject
                 {
-                    ["scheduleId"] = Int("ElementId таблицы"),
-                    ["scheduleName"] = Str("Имя таблицы или его часть"),
-                    ["newName"] = Str("Имя новой таблицы"),
-                    ["dryRun"] = Bool("Показать план без изменения модели"),
+                    ["scheduleId"] = Int("Schedule ElementId"),
+                    ["scheduleName"] = Str("Schedule name or part of it"),
+                    ["newName"] = Str("New schedule name"),
+                    ["dryRun"] = Bool("Show the plan without changing the model"),
                 }, "newName"));
 
             yield return GatewayWrite(g, "delete_schedule",
-                "Удалить таблицу (scheduleId или scheduleName). Всегда подтверждается карточкой; dryRun показывает, что будет удалено.",
+                "Delete a schedule (scheduleId or scheduleName). Always confirmed with a card; dryRun shows what will be deleted.",
                 ToolArgs.Schema(new JObject
                 {
-                    ["scheduleId"] = Int("ElementId таблицы"),
-                    ["scheduleName"] = Str("Имя таблицы или его часть"),
-                    ["dryRun"] = Bool("Показать, что будет удалено, без изменения модели"),
+                    ["scheduleId"] = Int("Schedule ElementId"),
+                    ["scheduleName"] = Str("Schedule name or part of it"),
+                    ["dryRun"] = Bool("Show what will be deleted without changing the model"),
                 }));
         }
     }

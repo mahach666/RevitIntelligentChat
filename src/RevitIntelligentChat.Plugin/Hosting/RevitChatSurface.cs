@@ -8,8 +8,8 @@ using NetIntelligentChat.Wpf.Hosting;
 namespace RevitIntelligentChat.Plugin.Hosting
 {
     /// <summary>
-    /// Место показа чата в Revit: стыкуемая панель справа (или отдельное окно, если панель не зарегистрирована).
-    /// Вызывается только с UI-потока Revit.
+    /// Where the chat is shown in Revit: a dockable pane on the right (or a separate window if the pane is not registered).
+    /// Called only from the Revit UI thread.
     /// </summary>
     internal sealed class RevitChatSurface : IChatSurface
     {
@@ -69,7 +69,7 @@ namespace RevitIntelligentChat.Plugin.Hosting
             {
                 var root = provider.Root;
                 if (view.Parent != null && !ReferenceEquals(view.Parent, root))
-                    throw new InvalidOperationException("Представление чата уже размещено в другом месте.");
+                    throw new InvalidOperationException("The chat view is already hosted elsewhere.");
                 if (root.Children.Count != 1 || !ReferenceEquals(root.Children[0], view))
                 {
                     root.Children.Clear();
@@ -96,14 +96,14 @@ namespace RevitIntelligentChat.Plugin.Hosting
                 }
                 catch (Exception)
                 {
-                    // окно без владельца тоже допустимо
+                    // a window without an owner is also acceptable
                 }
                 _window.Closed += (s, e) => _windowOpen = false;
             }
             else if (!ReferenceEquals(_window.Content, view))
             {
                 if (view.Parent != null && !ReferenceEquals(view.Parent, _window))
-                    throw new InvalidOperationException("Представление чата уже размещено в другом месте.");
+                    throw new InvalidOperationException("The chat view is already hosted elsewhere.");
                 _window.Content = view;
             }
             _windowOpen = true;

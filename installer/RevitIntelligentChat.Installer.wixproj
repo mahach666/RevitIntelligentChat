@@ -1,0 +1,35 @@
+﻿<Project Sdk="WixToolset.Sdk/5.0.2">
+
+  <PropertyGroup>
+    <RevitYear Condition="'$(RevitYear)' == ''">2025</RevitYear>
+    <ProductVersion Condition="'$(ProductVersion)' == ''">0.1.0</ProductVersion>
+    <RevitShort>R$([System.String]::Copy('$(RevitYear)').Substring(2,2))</RevitShort>
+    <PublishDir Condition="'$(PublishDir)' == ''">$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\src\RevitIntelligentChat.Plugin\bin\Release\$(RevitYear)'))</PublishDir>
+    <LicenseRtf>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)License.rtf'))</LicenseRtf>
+    <UpgradeCode Condition="'$(UpgradeCode)' == ''">06C1BA57-E18C-44AB-AD57-B296A94EB3D1</UpgradeCode>
+    <UpgradeCode Condition="'$(RevitYear)' == '2020'">C73945F4-B08A-4277-BF89-E864DDAABAEE</UpgradeCode>
+    <UpgradeCode Condition="'$(RevitYear)' == '2021'">98F41D61-A864-4740-9C24-0AEE5924C9F0</UpgradeCode>
+    <UpgradeCode Condition="'$(RevitYear)' == '2022'">06C1BA57-E18C-44AB-AD57-B296A94EB3D1</UpgradeCode>
+    <UpgradeCode Condition="'$(RevitYear)' == '2023'">A8BB3E6F-5519-4DC0-B61A-21870AF9510E</UpgradeCode>
+    <UpgradeCode Condition="'$(RevitYear)' == '2024'">9157A363-E7A9-47C5-B3C5-8C17C83DADBD</UpgradeCode>
+    <UpgradeCode Condition="'$(RevitYear)' == '2025'">4C202716-7DB8-4950-A8ED-8D4CA8E2799A</UpgradeCode>
+    <UpgradeCode Condition="'$(RevitYear)' == '2026'">5720AB0D-F78A-433F-9333-FF0496572917</UpgradeCode>
+    <UpgradeCode Condition="'$(RevitYear)' == '2027'">0B0B542A-4F99-4D6A-87F2-568172E46AFD</UpgradeCode>
+    <Modern Condition="'$(RevitYear)' == '2025' Or '$(RevitYear)' == '2026' Or '$(RevitYear)' == '2027'">true</Modern>
+    <Modern Condition="'$(Modern)' == ''">false</Modern>
+    <OutputName>RevitIntelligentChat-$(ProductVersion)-$(RevitShort)</OutputName>
+    <Platform>x64</Platform>
+    <SuppressIces>ICE38;ICE61;ICE64;ICE91</SuppressIces>
+    <DefineConstants>RevitYear=$(RevitYear);ProductVersion=$(ProductVersion);PublishDir=$(PublishDir);UpgradeCode=$(UpgradeCode);LicenseRtf=$(LicenseRtf);Modern=$(Modern)</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="WixToolset.UI.wixext" Version="5.0.2" />
+  </ItemGroup>
+
+  <Target Name="CheckPluginBuild" BeforeTargets="CoreCompile">
+    <Error Condition="!Exists('$(PublishDir)\RevitIntelligentChat.dll')" Text="RevitIntelligentChat.dll was not found in $(PublishDir). Build the R$(RevitYear.Substring(2,2)) configuration first." />
+    <Error Condition="!Exists('$(PublishDir)\RevitIntelligentChat.addin')" Text="RevitIntelligentChat.addin was not found in $(PublishDir)." />
+  </Target>
+
+</Project>

@@ -29,7 +29,7 @@ namespace RevitIntelligentChat.Plugin.Revit
         {
             var doc = RequireDoc(app);
             var view = ResolveView(doc, args);
-            if (view == null) throw new ToolFailure("Не удалось определить вид.");
+            if (view == null) throw new ToolFailure("Could not determine the view.");
             var elementIds = Ids(args, "elementIds");
             var categories = ResolveCategories(doc, Strings(args, "categories"));
             var elements = new List<Element>();
@@ -43,27 +43,27 @@ namespace RevitIntelligentChat.Plugin.Revit
                         .WherePasses(new ElementMulticategoryFilter(catIds)).ToElements().Where(e => e is Room || !(e is ElementType)).ToList();
             }
             else
-                throw new ToolFailure("Укажи elementIds или categories.");
+                throw new ToolFailure("Specify elementIds or categories.");
             if (elements.Count == 0)
-                return Plan("Поставить марки", new[] { "Подходящих элементов не найдено." }, new JObject(), "На виде нет подходящих элементов для маркировки.");
+                return Plan("Tag elements", new[] { "No suitable elements found." }, new JObject(), "There are no suitable elements to tag in the view.");
             var onlyUntagged = Bool(args, "onlyUntagged", true);
             if (onlyUntagged)
             {
                 var tagged = new HashSet<long>(TaggedIdsOnView(doc, view).Select(IdValue));
                 elements = elements.Where(e => !tagged.Contains(IdValue(e.Id))).ToList();
                 if (elements.Count == 0)
-                    return Plan("Поставить марки", new[] { "Все найденные элементы уже имеют марки на этом виде." }, new JObject(), "Все найденные элементы уже маркированы на виде «" + view.Name + "».");
+                    return Plan("Tag elements", new[] { "All found elements already have tags in this view." }, new JObject(), "All found elements are already tagged in view «" + view.Name + "».");
             }
             ElementType tagType = null;
             if (args["tagTypeId"] != null || !string.IsNullOrWhiteSpace(Str(args, "tagTypeName")))
-                tagType = ResolveType(doc, args, typeof(ElementType), allowDefault: false, what: "тип марки");
+                tagType = ResolveType(doc, args, typeof(ElementType), allowDefault: false, what: "tag type");
             var lines = new List<string>
             {
-                "Вид: «" + view.Name + "»",
-                "Будет промаркировано элементов: " + elements.Count,
+                "View: «" + view.Name + "»",
+                "Elements to tag: " + elements.Count,
             };
             lines.AddRange(elements.Take(5).Select(e => DescribeElement(doc, e)));
-            if (tagType != null) lines.Add("Тип марки: " + (tagType.Name ?? ""));
+            if (tagType != null) lines.Add("Tag type: " + (tagType.Name ?? ""));
             var payload = new JObject
             {
                 ["viewId"] = IdValue(view.Id),
@@ -71,7 +71,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             };
             if (tagType != null)
                 payload["tagTypeId"] = IdValue(tagType.Id);
-            return Plan("Поставить марки: " + elements.Count, lines, payload);
+            return Plan("Tag elements: " + elements.Count, lines, payload);
         }
 
         private static Reference ReferenceForTag(Element element, View view)
@@ -118,12 +118,12 @@ namespace RevitIntelligentChat.Plugin.Revit
         {
             var doc = RequireDoc(app);
             var view = doc.GetElement(MakeId((long)payload["viewId"])) as View;
-            if (view == null) throw new ToolFailure("Вид не найден.");
+            if (view == null) throw new ToolFailure("View not found.");
             var tagTypeId = payload["tagTypeId"] != null ? MakeId((long)payload["tagTypeId"]) : ElementId.InvalidElementId;
             var createdIds = new JArray();
             var problems = new JArray();
             List<string> warnings;
-            InTransaction(doc, "RevitIntelligentChat: марки элементов", () =>
+            InTransaction(doc, "RevitIntelligentChat: tag elements", () =>
             {
                 foreach (var id in Ids(payload, "elementIds"))
                 {
@@ -144,13 +144,13 @@ namespace RevitIntelligentChat.Plugin.Revit
                                 }
                                 createdIds.Add(IdValue(tag.Id));
                             }
-                            else problems.Add(new JObject { ["elementId"] = id, ["reason"] = "Revit не создал марку помещения" });
+                            else problems.Add(new JObject { ["elementId"] = id, ["reason"] = "Revit did not create the room tag" });
                             continue;
                         }
                         var reference = ReferenceForTag(element, view);
                         if (reference == null)
                         {
-                            problems.Add(new JObject { ["elementId"] = id, ["reason"] = "не найдена ссылка для марки" });
+                            problems.Add(new JObject { ["elementId"] = id, ["reason"] = "no reference found for tagging" });
                             continue;
                         }
                         var box2 = element.get_BoundingBox(view) ?? element.get_BoundingBox(null);
@@ -161,7 +161,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                         else
                             tagNew = IndependentTag.Create(doc, view.Id, reference, false, TagMode.TM_ADDBY_CATEGORY, TagOrientation.Horizontal, center);
                         if (tagNew != null) createdIds.Add(IdValue(tagNew.Id));
-                        else problems.Add(new JObject { ["elementId"] = id, ["reason"] = "Revit не создал марку" });
+                        else problems.Add(new JObject { ["elementId"] = id, ["reason"] = "Revit did not create the tag" });
                     }
                     catch (Exception ex)
                     {
@@ -182,17 +182,17 @@ namespace RevitIntelligentChat.Plugin.Revit
         {
             var doc = RequireDoc(app);
             var notes = Objects(args, "notes").ToList();
-            if (notes.Count == 0) throw new ToolFailure("Не заданы примечания (notes).");
+            if (notes.Count == 0) throw new ToolFailure("No notes (notes) specified.");
             var payloadItems = new JArray();
             var lines = new List<string>();
             foreach (var item in notes)
             {
                 var view = ResolveView(doc, item);
-                if (view == null) throw new ToolFailure("Не удалось определить вид для примечания.");
+                if (view == null) throw new ToolFailure("Could not determine the view for the note.");
                 var text = RequiredStr(item, "text");
-                if (item["point"] == null) throw new ToolFailure("У примечания не задана точка point (мм).");
+                if (item["point"] == null) throw new ToolFailure("No point (mm) specified for the note.");
                 var point = PointForView(view, item["point"]);
-                var textType = ResolveType(doc, item, typeof(TextNoteType), allowDefault: true, typeNameField: "textTypeName", typeIdField: "textTypeId", what: "тип текста");
+                var textType = ResolveType(doc, item, typeof(TextNoteType), allowDefault: true, typeNameField: "textTypeName", typeIdField: "textTypeId", what: "text type");
                 payloadItems.Add(new JObject
                 {
                     ["viewId"] = IdValue(view.Id),
@@ -200,9 +200,9 @@ namespace RevitIntelligentChat.Plugin.Revit
                     ["point"] = item["point"].DeepClone(),
                     ["textTypeId"] = IdValue(textType.Id),
                 });
-                lines.Add("«" + (text.Length > 60 ? text.Substring(0, 60) + "…" : text) + "» на виде «" + view.Name + "» в " + PointJson(point).ToString(Newtonsoft.Json.Formatting.None));
+                lines.Add("«" + (text.Length > 60 ? text.Substring(0, 60) + "…" : text) + "» in view «" + view.Name + "» at " + PointJson(point).ToString(Newtonsoft.Json.Formatting.None));
             }
-            return Plan("Создать текстовые примечания: " + payloadItems.Count, lines.Take(20), new JObject { ["notes"] = payloadItems });
+            return Plan("Create text notes: " + payloadItems.Count, lines.Take(20), new JObject { ["notes"] = payloadItems });
         }
 
         private JObject ApplyCreateTextNotes(UIApplication app, JObject payload)
@@ -212,18 +212,18 @@ namespace RevitIntelligentChat.Plugin.Revit
             var ids = new List<long>();
             var problems = new JArray();
             List<string> warnings;
-            InTransaction(doc, "RevitIntelligentChat: текстовые примечания", () =>
+            InTransaction(doc, "RevitIntelligentChat: text notes", () =>
             {
                 foreach (JObject item in items)
                 {
                     try
                     {
                         var view = doc.GetElement(MakeId((long)item["viewId"])) as View;
-                        if (view == null) { problems.Add(new JObject { ["reason"] = "вид не найден" }); continue; }
+                        if (view == null) { problems.Add(new JObject { ["reason"] = "view not found" }); continue; }
                         var point = PointForView(view, item["point"]);
                         var note = TextNote.Create(doc, view.Id, point, (string)item["text"], MakeId((long)item["textTypeId"]));
                         if (note != null) ids.Add(IdValue(note.Id));
-                        else problems.Add(new JObject { ["reason"] = "Revit не создал примечание" });
+                        else problems.Add(new JObject { ["reason"] = "Revit did not create the note" });
                     }
                     catch (Exception ex)
                     {
@@ -244,15 +244,15 @@ namespace RevitIntelligentChat.Plugin.Revit
         {
             var doc = RequireDoc(app);
             var lines = Objects(args, "lines").ToList();
-            if (lines.Count == 0) throw new ToolFailure("Не заданы линии (lines).");
+            if (lines.Count == 0) throw new ToolFailure("No lines (lines) specified.");
             var payloadItems = new JArray();
             var preview = new List<string>();
             foreach (var item in lines)
             {
                 var view = ResolveView(doc, item);
-                if (view == null) throw new ToolFailure("Не удалось определить вид для линии.");
+                if (view == null) throw new ToolFailure("Could not determine the view for the line.");
                 var points = item["points"] as JArray;
-                if (points == null || points.Count < 2) throw new ToolFailure("У линии должно быть не менее двух точек (points, мм).");
+                if (points == null || points.Count < 2) throw new ToolFailure("A line must have at least two points (points, mm).");
                 foreach (var p in points) PointForView(view, p);
                 var closed = Bool(item, "closed", false);
                 payloadItems.Add(new JObject
@@ -261,9 +261,9 @@ namespace RevitIntelligentChat.Plugin.Revit
                     ["points"] = points.DeepClone(),
                     ["closed"] = closed,
                 });
-                preview.Add("Линия из " + points.Count + " точек" + (closed ? " (замкнута)" : "") + " на виде «" + view.Name + "»");
+                preview.Add("Line with " + points.Count + " points" + (closed ? " (closed)" : "") + " in view «" + view.Name + "»");
             }
-            return Plan("Создать линии детализации: " + payloadItems.Count, preview.Take(20), new JObject { ["lines"] = payloadItems });
+            return Plan("Create detail lines: " + payloadItems.Count, preview.Take(20), new JObject { ["lines"] = payloadItems });
         }
 
         private JObject ApplyCreateDetailLines(UIApplication app, JObject payload)
@@ -273,14 +273,14 @@ namespace RevitIntelligentChat.Plugin.Revit
             var ids = new List<long>();
             var problems = new JArray();
             List<string> warnings;
-            InTransaction(doc, "RevitIntelligentChat: линии детализации", () =>
+            InTransaction(doc, "RevitIntelligentChat: detail lines", () =>
             {
                 foreach (JObject item in items)
                 {
                     try
                     {
                         var view = doc.GetElement(MakeId((long)item["viewId"])) as View;
-                        if (view == null) { problems.Add(new JObject { ["reason"] = "вид не найден" }); continue; }
+                        if (view == null) { problems.Add(new JObject { ["reason"] = "view not found" }); continue; }
                         var points = ((JArray)item["points"]).Select(t => PointForView(view, t)).ToList();
                         if (item["closed"] != null && (bool)item["closed"] && points.Count > 2)
                             points.Add(points[0]);
@@ -311,15 +311,15 @@ namespace RevitIntelligentChat.Plugin.Revit
         {
             var doc = RequireDoc(app);
             var regions = Objects(args, "regions").ToList();
-            if (regions.Count == 0) throw new ToolFailure("Не заданы области (regions).");
+            if (regions.Count == 0) throw new ToolFailure("No regions (regions) specified.");
             var payloadItems = new JArray();
             var preview = new List<string>();
             foreach (var item in regions)
             {
                 var view = ResolveView(doc, item);
-                if (view == null) throw new ToolFailure("Не удалось определить вид для области.");
+                if (view == null) throw new ToolFailure("Could not determine the view for the region.");
                 var points = item["points"] as JArray;
-                if (points == null || points.Count < 3) throw new ToolFailure("Для залитой области нужно не менее трёх точек (points, мм).");
+                if (points == null || points.Count < 3) throw new ToolFailure("A filled region requires at least three points (points, mm).");
                 foreach (var p in points) PointForView(view, p);
                 var typeName = Str(item, "filledRegionTypeName");
                 FilledRegionType type = null;
@@ -331,7 +331,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 if (type == null && masking)
                     type = allTypes.FirstOrDefault(t => (t.Name ?? "").IndexOf("mask", StringComparison.OrdinalIgnoreCase) >= 0 || (t.Name ?? "").IndexOf("маск", StringComparison.OrdinalIgnoreCase) >= 0);
                 if (type == null) type = allTypes.FirstOrDefault();
-                if (type == null) throw new ToolFailure("В проекте нет типов залитых областей (FilledRegionType).");
+                if (type == null) throw new ToolFailure("The project has no filled region types (FilledRegionType).");
                 payloadItems.Add(new JObject
                 {
                     ["viewId"] = IdValue(view.Id),
@@ -339,9 +339,9 @@ namespace RevitIntelligentChat.Plugin.Revit
                     ["typeId"] = IdValue(type.Id),
                     ["masking"] = masking,
                 });
-                preview.Add((masking ? "Маскирующая область" : "Залитая область") + " из " + points.Count + " точек, тип «" + type.Name + "» на виде «" + view.Name + "»");
+                preview.Add((masking ? "Masking region" : "Filled region") + " with " + points.Count + " points, type «" + type.Name + "» in view «" + view.Name + "»");
             }
-            return Plan("Создать залитые области: " + payloadItems.Count, preview.Take(20), new JObject { ["regions"] = payloadItems });
+            return Plan("Create filled regions: " + payloadItems.Count, preview.Take(20), new JObject { ["regions"] = payloadItems });
         }
 
         private JObject ApplyCreateFilledRegions(UIApplication app, JObject payload)
@@ -351,14 +351,14 @@ namespace RevitIntelligentChat.Plugin.Revit
             var ids = new List<long>();
             var problems = new JArray();
             List<string> warnings;
-            InTransaction(doc, "RevitIntelligentChat: залитые области", () =>
+            InTransaction(doc, "RevitIntelligentChat: filled regions", () =>
             {
                 foreach (JObject item in items)
                 {
                     try
                     {
                         var view = doc.GetElement(MakeId((long)item["viewId"])) as View;
-                        if (view == null) { problems.Add(new JObject { ["reason"] = "вид не найден" }); continue; }
+                        if (view == null) { problems.Add(new JObject { ["reason"] = "view not found" }); continue; }
                         var points = ((JArray)item["points"]).Select(t => PointForView(view, t)).ToList();
                         var curves = new List<Curve>();
                         for (var i = 0; i < points.Count; i++)
@@ -368,11 +368,11 @@ namespace RevitIntelligentChat.Plugin.Revit
                             if (!a.IsAlmostEqualTo(b))
                                 curves.Add(Line.CreateBound(a, b));
                         }
-                        if (curves.Count < 3) { problems.Add(new JObject { ["reason"] = "контур вырожден" }); continue; }
+                        if (curves.Count < 3) { problems.Add(new JObject { ["reason"] = "degenerate outline" }); continue; }
                         var loop = CurveLoop.Create(curves);
                         var region = FilledRegion.Create(doc, MakeId((long)item["typeId"]), view.Id, new List<CurveLoop> { loop });
                         if (region != null) ids.Add(IdValue(region.Id));
-                        else problems.Add(new JObject { ["reason"] = "Revit не создал область (контур пересекается или выходит за пределы вида)" });
+                        else problems.Add(new JObject { ["reason"] = "Revit did not create the region (the outline intersects itself or extends beyond the view)" });
                     }
                     catch (Exception ex)
                     {
@@ -393,8 +393,8 @@ namespace RevitIntelligentChat.Plugin.Revit
         {
             if (geometry == null)
                 return null;
-            // Вертикальные грани (нормаль горизонтальна) — боковые стороны стен; в плане это именно те грани,
-            // к которым строится размер. Верх/низ (нормаль вдоль Z) дают недействительные ссылки при регенерации.
+            // Vertical faces (horizontal normal) are the sides of walls; in a plan view these are the faces
+            // the dimension is built to. Top/bottom faces (normal along Z) produce invalid references on regeneration.
             var up = XYZ.BasisZ;
             Reference best = null, fallback = null;
             double bestScore = double.NegativeInfinity;
@@ -421,7 +421,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                         catch (Exception)
                         {
                         }
-                        // Для плана нужны вертикальные грани (нормаль перпендикулярна UpDirection): длинные стороны стен.
+                        // A plan view needs vertical faces (normal perpendicular to UpDirection): the long sides of walls.
                         var vertical = normal != null && Math.Abs(normal.DotProduct(up)) < 0.5;
                         var score = (vertical ? 1e6 : 0) + area;
                         if (score > bestScore)
@@ -452,8 +452,8 @@ namespace RevitIntelligentChat.Plugin.Revit
 
         private static Reference GetDimensionReference(Element element, View view)
         {
-            // Ссылки граней, полученные с Options.View, привязаны к виду и остаются валидными при изменении вида;
-            // вариант без вида — запасной (например, если вид не даёт геометрию элемента).
+            // Face references obtained with Options.View are view-bound and remain valid when the view changes;
+            // the variant without a view is a fallback (e.g., if the view does not provide element geometry).
             var attempts = new List<Options>
             {
                 new Options { View = view, ComputeReferences = true },
@@ -506,15 +506,15 @@ namespace RevitIntelligentChat.Plugin.Revit
         {
             var doc = RequireDoc(app);
             var dimensions = Objects(args, "dimensions").ToList();
-            if (dimensions.Count == 0) throw new ToolFailure("Не заданы размеры (dimensions).");
+            if (dimensions.Count == 0) throw new ToolFailure("No dimensions (dimensions) specified.");
             var payloadItems = new JArray();
             var lines = new List<string>();
             foreach (var item in dimensions)
             {
                 var view = ResolveView(doc, item);
-                if (view == null) throw new ToolFailure("Не удалось определить вид для размера.");
+                if (view == null) throw new ToolFailure("Could not determine the view for the dimension.");
                 var elementIds = Ids(item, "elementIds");
-                if (elementIds.Count < 2) throw new ToolFailure("Для размера нужно не менее двух элементов в elementIds.");
+                if (elementIds.Count < 2) throw new ToolFailure("A dimension requires at least two elements in elementIds.");
                 var elements = ResolveElements(doc, elementIds, true);
                 var entry = new JObject
                 {
@@ -531,13 +531,13 @@ namespace RevitIntelligentChat.Plugin.Revit
                 {
                     var dimType = new FilteredElementCollector(doc).OfClass(typeof(DimensionType)).Cast<DimensionType>()
                         .FirstOrDefault(t => string.Equals(t.Name, dimTypeName, StringComparison.OrdinalIgnoreCase));
-                    if (dimType == null) throw new ToolFailure("Тип размера «" + dimTypeName + "» не найден.");
+                    if (dimType == null) throw new ToolFailure("Dimension type «" + dimTypeName + "» not found.");
                     entry["dimensionTypeId"] = IdValue(dimType.Id);
                 }
                 payloadItems.Add(entry);
-                lines.Add("Размер на виде «" + view.Name + "» между: " + string.Join(", ", elements.Take(5).Select(e => "#" + IdValue(e.Id))));
+                lines.Add("Dimension in view «" + view.Name + "» between: " + string.Join(", ", elements.Take(5).Select(e => "#" + IdValue(e.Id))));
             }
-            return Plan("Создать размеры: " + payloadItems.Count, lines.Take(20), new JObject { ["dimensions"] = payloadItems });
+            return Plan("Create dimensions: " + payloadItems.Count, lines.Take(20), new JObject { ["dimensions"] = payloadItems });
         }
 
         private JObject ApplyCreateDimensions(UIApplication app, JObject payload)
@@ -547,14 +547,14 @@ namespace RevitIntelligentChat.Plugin.Revit
             var ids = new List<long>();
             var problems = new JArray();
             List<string> warnings;
-            InTransaction(doc, "RevitIntelligentChat: размеры", () =>
+            InTransaction(doc, "RevitIntelligentChat: dimensions", () =>
             {
                 foreach (JObject item in items)
                 {
                     try
                     {
                         var view = doc.GetElement(MakeId((long)item["viewId"])) as View;
-                        if (view == null) { problems.Add(new JObject { ["reason"] = "вид не найден" }); continue; }
+                        if (view == null) { problems.Add(new JObject { ["reason"] = "view not found" }); continue; }
                         var refs = new ReferenceArray();
                         XYZ firstCenter = null, lastCenter = null;
                         foreach (var id in Ids(item, "elementIds"))
@@ -564,7 +564,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                             var reference = GetDimensionReference(element, view);
                             if (reference == null)
                             {
-                                problems.Add(new JObject { ["elementId"] = id, ["reason"] = "нет ссылки геометрии для размера" });
+                                problems.Add(new JObject { ["elementId"] = id, ["reason"] = "no geometry reference for the dimension" });
                                 continue;
                             }
                             refs.Append(reference);
@@ -574,13 +574,13 @@ namespace RevitIntelligentChat.Plugin.Revit
                         }
                         if (refs.Size < 2 || firstCenter == null || lastCenter == null)
                         {
-                            problems.Add(new JObject { ["reason"] = "меньше двух пригодных ссылок для размера" });
+                            problems.Add(new JObject { ["reason"] = "fewer than two usable references for the dimension" });
                             continue;
                         }
                         var direction = lastCenter - firstCenter;
                         if (direction.GetLength() < 1e-6)
                         {
-                            problems.Add(new JObject { ["reason"] = "элементы находятся в одной точке" });
+                            problems.Add(new JObject { ["reason"] = "elements are at the same point" });
                             continue;
                         }
                         direction = direction.Normalize();
@@ -589,7 +589,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                             linePoint = ToXyz(item["linePoint"]);
                         else
                         {
-                            // Смещаем размерную линию в плоскости вида перпендикулярно направлению между элементами.
+                            // Offset the dimension line in the view plane perpendicular to the direction between the elements.
                             var offsetDir = view.UpDirection - direction * view.UpDirection.DotProduct(direction);
                             if (offsetDir.GetLength() < 0.1)
                                 offsetDir = view.RightDirection - direction * view.RightDirection.DotProduct(direction);
@@ -602,9 +602,9 @@ namespace RevitIntelligentChat.Plugin.Revit
                         var projected = linePoint - direction * (linePoint.DotProduct(direction));
                         var startOnLine = projected + direction * (firstCenter.DotProduct(direction));
                         var endOnLine = projected + direction * (lastCenter.DotProduct(direction));
-                        if (startOnLine.IsAlmostEqualTo(endOnLine)) { problems.Add(new JObject { ["reason"] = "нулевая длина размерной линии" }); continue; }
+                        if (startOnLine.IsAlmostEqualTo(endOnLine)) { problems.Add(new JObject { ["reason"] = "zero-length dimension line" }); continue; }
                         var dim = doc.Create.NewDimension(view, Line.CreateBound(startOnLine, endOnLine), refs);
-                        if (dim == null) { problems.Add(new JObject { ["reason"] = "Revit не создал размер" }); continue; }
+                        if (dim == null) { problems.Add(new JObject { ["reason"] = "Revit did not create the dimension" }); continue; }
                         if (item["dimensionTypeId"] != null)
                         {
                             try
@@ -638,7 +638,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             var doc = RequireDoc(app);
             var action = (RequiredStr(args, "action") ?? "").ToLowerInvariant();
             if (action != "create" && action != "add_to_sheets" && action != "remove_from_sheets")
-                throw new ToolFailure("action должен быть create, add_to_sheets или remove_from_sheets.");
+                throw new ToolFailure("action must be create, add_to_sheets, or remove_from_sheets.");
             var payload = new JObject { ["action"] = action };
             var lines = new List<string>();
             if (action == "create")
@@ -647,29 +647,29 @@ namespace RevitIntelligentChat.Plugin.Revit
                 payload["issuedBy"] = Str(args, "issuedBy", "") ?? "";
                 payload["issuedTo"] = Str(args, "issuedTo", "") ?? "";
                 payload["date"] = Str(args, "date", "") ?? "";
-                lines.Add("Создать ревизию: " + ((string)payload["description"]).Trim() + (string.IsNullOrEmpty((string)payload["date"]) ? "" : ", дата " + payload["date"]));
+                lines.Add("Create revision: " + ((string)payload["description"]).Trim() + (string.IsNullOrEmpty((string)payload["date"]) ? "" : ", date " + payload["date"]));
                 var sheetIds = Ids(args, "sheetIds");
                 if (sheetIds.Count > 0)
                 {
                     payload["sheetIds"] = ToJArray(sheetIds);
-                    lines.Add("Добавить на листы: " + string.Join(", ", sheetIds));
+                    lines.Add("Add to sheets: " + string.Join(", ", sheetIds));
                 }
             }
             else
             {
                 var revisionId = OptLong(args, "revisionId");
-                if (!revisionId.HasValue) throw new ToolFailure("Не задан revisionId.");
+                if (!revisionId.HasValue) throw new ToolFailure("revisionId not specified.");
                 var revision = doc.GetElement(MakeId(revisionId.Value)) as Revision;
-                if (revision == null) throw new ToolFailure("Ревизия с id " + revisionId.Value + " не найдена.");
+                if (revision == null) throw new ToolFailure("Revision with id " + revisionId.Value + " not found.");
                 var sheetIds = RequiredIds(args, "sheetIds");
                 var sheets = sheetIds.Select(id => doc.GetElement(MakeId(id)) as ViewSheet).Where(s => s != null).ToList();
-                if (sheets.Count == 0) throw new ToolFailure("Листы не найдены.");
+                if (sheets.Count == 0) throw new ToolFailure("Sheets not found.");
                 payload["revisionId"] = revisionId.Value;
                 payload["sheetIds"] = ToJArray(sheets.Select(s => IdValue(s.Id)));
-                lines.Add((action == "add_to_sheets" ? "Добавить" : "Убрать") + " ревизию «" + (revision.RevisionNumber ?? "") + " " + (revision.Description ?? "") + "» " +
-                    (action == "add_to_sheets" ? "на листы: " : "с листов: ") + string.Join(", ", sheets.Select(s => s.SheetNumber + " " + s.Name)));
+                lines.Add((action == "add_to_sheets" ? "Add" : "Remove") + " revision «" + (revision.RevisionNumber ?? "") + " " + (revision.Description ?? "") + "» " +
+                    (action == "add_to_sheets" ? "to sheets: " : "from sheets: ") + string.Join(", ", sheets.Select(s => s.SheetNumber + " " + s.Name)));
             }
-            return Plan("Ревизии", lines, payload);
+            return Plan("Revisions", lines, payload);
         }
 
         private JObject ApplyManageRevisions(UIApplication app, JObject payload)
@@ -678,13 +678,13 @@ namespace RevitIntelligentChat.Plugin.Revit
             var action = (string)payload["action"];
             List<string> warnings;
             var result = new JObject { ["applied"] = true, ["action"] = action };
-            InTransaction(doc, "RevitIntelligentChat: ревизии", () =>
+            InTransaction(doc, "RevitIntelligentChat: revisions", () =>
             {
                 Revision revision;
                 if (action == "create")
                 {
                     revision = Revision.Create(doc);
-                    if (revision == null) throw new ToolFailure("Revit не создал ревизию.");
+                    if (revision == null) throw new ToolFailure("Revit did not create the revision.");
                     if (!string.IsNullOrEmpty((string)payload["description"])) revision.Description = (string)payload["description"];
                     if (!string.IsNullOrEmpty((string)payload["issuedBy"])) revision.IssuedBy = (string)payload["issuedBy"];
                     if (!string.IsNullOrEmpty((string)payload["issuedTo"])) revision.IssuedTo = (string)payload["issuedTo"];
@@ -694,7 +694,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 else
                 {
                     revision = doc.GetElement(MakeId((long)payload["revisionId"])) as Revision;
-                    if (revision == null) throw new ToolFailure("Ревизия не найдена.");
+                    if (revision == null) throw new ToolFailure("Revision not found.");
                 }
                 if (payload["sheetIds"] != null)
                 {

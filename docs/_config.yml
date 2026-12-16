@@ -1,0 +1,20 @@
+title: RevitIntelligentChat
+description: AI agent chat inside Autodesk Revit with 112 tools, confirmation cards and EzRag knowledge base support.
+theme: jekyll-theme-minimal
+plugins:
+  - jekyll-optional-front-matter
+  - jekyll-relative-links
+  - jekyll-titles-from-headings
+relative_links:
+  enabled: true
+  collections: false
+titles_from_headings:
+  enabled: true
+  strip_title: false
+  collections: false
+defaults:
+  - scope:
+      path: ""
+      type: pages
+    values:
+      layout: default

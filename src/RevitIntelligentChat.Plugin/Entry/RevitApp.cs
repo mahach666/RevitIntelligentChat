@@ -6,8 +6,8 @@ using RevitIntelligentChat.Plugin.Hosting;
 namespace RevitIntelligentChat.Plugin.Entry
 {
     /// <summary>
-    /// Точка входа надстройки Revit: создаёт вкладку <RevitIntelligentChat> и кнопку «Чат с ИИ» / «Chat with AI», затем поднимает чат по требованию.
-    /// Устанавливает EmbeddedLibraries, чтобы Newtonsoft.Json 13 брался из нужной папки, а не подменялся версией Revit.
+    /// Revit add-in entry point: creates the &lt;RevitIntelligentChat&gt; tab and the "Chat with AI" button, then starts the chat on demand.
+    /// Installs EmbeddedLibraries so that Newtonsoft.Json 13 is loaded from the right folder instead of being replaced by Revit's version.
     /// </summary>
     public sealed class RevitApp : IExternalApplication
     {
@@ -58,7 +58,7 @@ namespace RevitIntelligentChat.Plugin.Entry
             }
             catch (Exception)
             {
-                // Записать некуда — причина остаётся в журнале Revit
+                // Nowhere to write — the cause remains in the Revit journal
             }
         }
     }

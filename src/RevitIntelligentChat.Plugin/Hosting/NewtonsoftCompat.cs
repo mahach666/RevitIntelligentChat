@@ -3,11 +3,11 @@ using Newtonsoft.Json;
 namespace Newtonsoft.Json.Linq
 {
     /// <summary>
-    /// Совместимость с Newtonsoft.Json 13.0.1–13.0.3, которые уже загружены в Revit 2023–2027
-    /// (и другими надстройками) под той же идентичностью сборки 13.0.0.0.
-    /// В этих версиях удалён перегруженный ToString(Formatting), возвращённый только в 13.0.4;
-    /// расширение вызывается компилятором вместо него и переводит вызов в ToString(Formatting, JsonConverter[]),
-    /// присутствующий во всех версиях 13.x. Сборка компилируется против Newtonsoft.Json 13.0.1.
+    /// Compatibility with Newtonsoft.Json 13.0.1–13.0.3, which are already loaded in Revit 2023–2027
+    /// (and by other add-ins) under the same assembly identity 13.0.0.0.
+    /// These versions removed the overloaded ToString(Formatting), which was restored only in 13.0.4;
+    /// the extension method is called by the compiler instead and forwards the call to ToString(Formatting, JsonConverter[]),
+    /// which is present in all 13.x versions. The assembly is compiled against Newtonsoft.Json 13.0.1.
     /// </summary>
     internal static class JTokenCompatExtensions
     {

@@ -32,7 +32,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             {
                 var ids = categories.Select(c => CategoryId(doc, c)).Where(id => id != ElementId.InvalidElementId).ToList();
                 if (ids.Count == 0)
-                    return RevitReadResult.FromTable(new RevitTable("Статистика модели", new[] { "group", "instances", "types" }, new List<object[]>()));
+                    return RevitReadResult.FromTable(new RevitTable("Model statistics", new[] { "group", "instances", "types" }, new List<object[]>()));
                 collector.WherePasses(new ElementMulticategoryFilter(ids));
             }
             var typeSets = new Dictionary<string, HashSet<long>>(StringComparer.OrdinalIgnoreCase);
@@ -48,7 +48,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                     default: key = CategoryName(e); break;
                 }
                 if (string.IsNullOrEmpty(key))
-                    key = "(без имени)";
+                    key = "(unnamed)";
                 int n;
                 counts.TryGetValue(key, out n);
                 counts[key] = n + 1;
@@ -70,7 +70,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             }
             var rows = counts.OrderByDescending(kv => kv.Value).Take(limit)
                 .Select(kv => new object[] { kv.Key, kv.Value, typeSets.TryGetValue(kv.Key, out var s) ? s.Count : 0 }).ToList();
-            return RevitReadResult.FromTable(new RevitTable("Статистика модели", new[] { "group", "instances", "types" }, rows));
+            return RevitReadResult.FromTable(new RevitTable("Model statistics", new[] { "group", "instances", "types" }, rows));
         }
 
         // ---- model_health ----
@@ -208,7 +208,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             var doc = RequireDoc(app);
             var categoryNames = Strings(args, "categories");
             if (categoryNames.Count == 0)
-                throw new ToolFailure("Укажи categories для проверки заполненности.");
+                throw new ToolFailure("Specify categories for the parameter fill check.");
             var categories = ResolveCategories(doc, categoryNames);
             var parameterNames = Strings(args, "parameters");
             var levelFilter = Str(args, "level");
@@ -256,8 +256,8 @@ namespace RevitIntelligentChat.Plugin.Revit
                     rows.Add(new object[] { CategoryName(catElements[0]), name, catElements.Count, filled, percent });
                 }
             }
-            return RevitReadResult.FromTable(new RevitTable("Заполненность параметров", new[] { "category", "parameter", "total", "filled", "percent" }, rows,
-                truncated ? "Проверены первые 5000 элементов категорий: значения рассчитаны по этой выборке." : null));
+            return RevitReadResult.FromTable(new RevitTable("Parameter fill rate", new[] { "category", "parameter", "total", "filled", "percent" }, rows,
+                truncated ? "Only the first 5000 elements of the categories were checked: values are calculated from this sample." : null));
         }
 
         // ---- find_duplicates ----
@@ -294,7 +294,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 .Take(limit)
                 .Select(g => new object[] { g.Key, g.Value.Count, string.Join(",", g.Value.Take(50)) + (g.Value.Count > 50 ? "…" : "") })
                 .ToList();
-            return RevitReadResult.FromTable(new RevitTable("Дубликаты параметра «" + parameter + "»", new[] { "value", "count", "elementIds" }, rows));
+            return RevitReadResult.FromTable(new RevitTable("Duplicates of parameter '" + parameter + "'", new[] { "value", "count", "elementIds" }, rows));
         }
 
         // ---- audit_naming ----
@@ -309,7 +309,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             if (!string.IsNullOrEmpty(pattern))
             {
                 try { regex = new Regex(pattern, RegexOptions.CultureInvariant); }
-                catch (Exception ex) { throw new ToolFailure("pattern не является корректным регулярным выражением: " + ex.Message); }
+                catch (Exception ex) { throw new ToolFailure("pattern is not a valid regular expression: " + ex.Message); }
             }
             var items = new List<Tuple<long, string>>();
             if (kind == "sheet")
@@ -343,7 +343,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                     items.Add(Tuple.Create(IdValue(t.Id), t.Name ?? ""));
             }
             else
-                throw new ToolFailure("kind должен быть sheet, view, level, grid, family или type.");
+                throw new ToolFailure("kind must be sheet, view, level, grid, family, or type.");
 
             var issues = new List<Tuple<long, string, string>>();
             var duplicates = items.GroupBy(i => i.Item2, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1).SelectMany(g => g);
@@ -363,7 +363,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                     issues.Add(Tuple.Create(item.Item1, name, "patternMismatch"));
             }
             var rows = issues.Distinct().Take(limit).Select(i => new object[] { kind, i.Item1, i.Item2, i.Item3 }).ToList();
-            return RevitReadResult.FromTable(new RevitTable("Проверка именования (" + kind + ")", new[] { "kind", "id", "name", "issue" }, rows));
+            return RevitReadResult.FromTable(new RevitTable("Naming audit (" + kind + ")", new[] { "kind", "id", "name", "issue" }, rows));
         }
 
         // ---- find_untagged ----
@@ -391,7 +391,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             }
             try
             {
-                // RoomTag/AreaTag/SpaceTag не входят в нативную модель по отдельности — берём общий базовый SpatialElementTag.
+                // RoomTag/AreaTag/SpaceTag are not each part of the native object model — use their common base SpatialElementTag.
                 foreach (SpatialElementTag tag in new FilteredElementCollector(doc, view.Id).OfClass(typeof(SpatialElementTag)).Cast<SpatialElementTag>())
                 {
                     if (tag is RoomTag roomTag && roomTag.Room != null)
@@ -413,7 +413,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             var doc = RequireDoc(app);
             var view = ResolveView(doc, args);
             if (view == null)
-                throw new ToolFailure("Не удалось определить вид.");
+                throw new ToolFailure("Could not determine the view.");
             var categories = ResolveCategories(doc, Strings(args, "categories"));
             var catIds = new HashSet<long>(categories.Select(c => (long)(int)c));
             var limit = Math.Max(1, Math.Min(5000, Int(args, "limit", 500)));
@@ -446,7 +446,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 if (rows.Count >= limit)
                     break;
             }
-            return RevitReadResult.FromTable(new RevitTable("Элементы без марок на виде «" + view.Name + "»", new[] { "elementId", "category", "name" }, rows));
+            return RevitReadResult.FromTable(new RevitTable("Untagged elements in view '" + view.Name + "'", new[] { "elementId", "category", "name" }, rows));
         }
 
         // ---- get_quantities ----
@@ -488,7 +488,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             void add(string key, long id, double volumeFt3, double areaFt2, double lengthFt)
             {
                 if (string.IsNullOrEmpty(key))
-                    key = "(без имени)";
+                    key = "(unnamed)";
                 double[] s;
                 if (!stats.TryGetValue(key, out s))
                 {
@@ -528,7 +528,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                     catch (Exception)
                     {
                     }
-                    add("(без материала)", IdValue(element.Id), v, a, l);
+                    add("(no material)", IdValue(element.Id), v, a, l);
                     continue;
                 }
                 string key;
@@ -548,8 +548,8 @@ namespace RevitIntelligentChat.Plugin.Revit
                     Round(kv.Value[1] * 0.09290304, 4),
                     Round(ToMm(kv.Value[2]), 1),
                 }).ToList();
-            return RevitReadResult.FromTable(new RevitTable("Объёмы и площади", new[] { "group", "elements", "volume_m3", "area_m2", "length_m" }, rows,
-                truncated ? "Обработаны первые 20000 элементов: сузь условия." : null));
+            return RevitReadResult.FromTable(new RevitTable("Volumes and areas", new[] { "group", "elements", "volume_m3", "area_m2", "length_m" }, rows,
+                truncated ? "Only the first 20000 elements were processed: narrow the filter criteria." : null));
         }
 
         // ---- analyze_sheet_layout ----
@@ -590,7 +590,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 }
                 if (viewports.Count == 0)
                 {
-                    rows.Add(new object[] { IdValue(sheet.Id), sheet.SheetNumber ?? "", sheet.Name ?? "", "noViewports", 0L, 0L, "На листе нет видовых экранов" });
+                    rows.Add(new object[] { IdValue(sheet.Id), sheet.SheetNumber ?? "", sheet.Name ?? "", "noViewports", 0L, 0L, "The sheet has no viewports" });
                     continue;
                 }
                 for (var i = 0; i < viewports.Count && rows.Count < limit; i++)
@@ -609,8 +609,8 @@ namespace RevitIntelligentChat.Plugin.Revit
                             {
                                 IdValue(sheet.Id), sheet.SheetNumber ?? "", sheet.Name ?? "", "overlapViewports",
                                 viewports[i].Item1, viewports[i].Item2,
-                                "Перекрытие с видом «" + (vb?.Name ?? "") + "» (viewport " + viewports[j].Item1 + ") на " +
-                                Round(ToMm(Math.Min(overlapX, overlapY)), 1) + " мм",
+                                "Overlaps with view '" + (vb?.Name ?? "") + "' (viewport " + viewports[j].Item1 + ") by " +
+                                Round(ToMm(Math.Min(overlapX, overlapY)), 1) + " mm",
                             });
                         }
                     }
@@ -629,7 +629,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                     {
                         if (view.CanBePrinted && !view.ViewType.ToString().Contains("Schedule") && !onSheets.Contains(IdValue(view.Id)) && view.ViewType != ViewType.ProjectBrowser && view.ViewType != ViewType.SystemBrowser && view.ViewType != ViewType.Undefined)
                         {
-                            rows.Add(new object[] { 0L, "", "", "unplacedView", 0L, IdValue(view.Id), "Вид «" + (view.Name ?? "") + "» (" + ViewTypeName(view) + ") не размещён ни на одном листе" });
+                            rows.Add(new object[] { 0L, "", "", "unplacedView", 0L, IdValue(view.Id), "View '" + (view.Name ?? "") + "' (" + ViewTypeName(view) + ") is not placed on any sheet" });
                         }
                     }
                     catch (Exception)
@@ -637,7 +637,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                     }
                 }
             }
-            return RevitReadResult.FromTable(new RevitTable("Проверка компоновки листов", new[] { "sheetId", "sheetNumber", "sheetName", "issue", "viewportId", "viewId", "detail" }, rows));
+            return RevitReadResult.FromTable(new RevitTable("Sheet layout check", new[] { "sheetId", "sheetNumber", "sheetName", "issue", "viewportId", "viewId", "detail" }, rows));
         }
 
         // ---- families ----
@@ -698,7 +698,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                     try { inPlace = symbol.Family != null && symbol.Family.IsInPlace; } catch (Exception) { }
                     rows.Add(new object[] { family, CategoryName(symbol), symbol.Name ?? "", IdValue(symbol.Id), count, inPlace });
                 }
-                return RevitReadResult.FromTable(new RevitTable("Семейства и типы", new[] { "family", "category", "type", "typeId", "instances", "inPlace" }, rows));
+                return RevitReadResult.FromTable(new RevitTable("Families and types", new[] { "family", "category", "type", "typeId", "instances", "inPlace" }, rows));
             }
             foreach (var group in symbols.GroupBy(s => (s.Family?.Name ?? "") + "|" + CategoryName(s), StringComparer.OrdinalIgnoreCase))
             {
@@ -719,7 +719,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 try { inPlace = first.Family != null && first.Family.IsInPlace; } catch (Exception) { }
                 rows.Add(new object[] { family, CategoryName(first), group.Count(), total, inPlace });
             }
-            return RevitReadResult.FromTable(new RevitTable("Семейства", new[] { "family", "category", "types", "instances", "inPlace" }, rows));
+            return RevitReadResult.FromTable(new RevitTable("Families", new[] { "family", "category", "types", "instances", "inPlace" }, rows));
         }
 
         private RevitReadResult GetFamilyDetails(UIApplication app, JObject args)
@@ -737,7 +737,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                     ?? families.FirstOrDefault(f => (f.Name ?? "").IndexOf(familyName, StringComparison.OrdinalIgnoreCase) >= 0);
             }
             if (family == null)
-                throw new ToolFailure("Семейство не найдено. Укажи family (имя) или familyId; список семейств: list_families.");
+                throw new ToolFailure("Family not found. Specify family (name) or familyId; use list_families to list families.");
             var counts = FamilyInstanceCounts(doc);
             var types = new JArray();
             foreach (var symbolId in family.GetFamilySymbolIds())
@@ -795,16 +795,16 @@ namespace RevitIntelligentChat.Plugin.Revit
                 int count;
                 counts.TryGetValue(IdValue(symbol.Id), out count);
                 if (includeUnused && count == 0)
-                    rows.Add(new object[] { "unusedType", familyName, symbol.Name ?? "", IdValue(symbol.Id), 0, "Тип не используется ни одним экземпляром" });
+                    rows.Add(new object[] { "unusedType", familyName, symbol.Name ?? "", IdValue(symbol.Id), 0, "Type is not used by any instance" });
                 if (includeInPlace)
                 {
                     var inPlace = false;
                     try { inPlace = symbol.Family != null && symbol.Family.IsInPlace; } catch (Exception) { }
                     if (inPlace && seenInPlace.Add(familyName))
-                        rows.Add(new object[] { "inPlace", familyName, symbol.Name ?? "", IdValue(symbol.Id), count, "Встроенное семейство (in-place)" });
+                        rows.Add(new object[] { "inPlace", familyName, symbol.Name ?? "", IdValue(symbol.Id), count, "In-place family" });
                 }
             }
-            return RevitReadResult.FromTable(new RevitTable("Аудит семейств", new[] { "issue", "family", "type", "typeId", "instances", "detail" }, rows));
+            return RevitReadResult.FromTable(new RevitTable("Family audit", new[] { "issue", "family", "type", "typeId", "instances", "detail" }, rows));
         }
 
         // ---- list_schedulable_fields ----
@@ -815,9 +815,9 @@ namespace RevitIntelligentChat.Plugin.Revit
             var bic = ResolveCategory(doc, RequiredStr(args, "category"));
             var categoryId = CategoryId(doc, bic);
             if (categoryId == ElementId.InvalidElementId)
-                throw new ToolFailure("Категория «" + bic + "» не найдена в документе.");
+                throw new ToolFailure("Category '" + bic + "' was not found in the document.");
             var rows = new List<object[]>();
-            using (var tx = new Transaction(doc, "RevitIntelligentChat: список полей таблицы"))
+            using (var tx = new Transaction(doc, "RevitIntelligentChat: list schedule fields"))
             {
                 tx.Start();
                 try
@@ -839,7 +839,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                     tx.RollBack();
                 }
             }
-            return RevitReadResult.FromTable(new RevitTable("Доступные поля таблицы", new[] { "name", "fieldType", "parameterId" }, rows));
+            return RevitReadResult.FromTable(new RevitTable("Available schedule fields", new[] { "name", "fieldType", "parameterId" }, rows));
         }
 
         // ---- MEP read ----
@@ -938,7 +938,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 }
                 rows.Add(new object[] { IdValue(system.Id), system.Name ?? "", sysDomain, systemType, elements.Count, string.Join(",", elements.Take(20)) });
             }
-            return RevitReadResult.FromTable(new RevitTable("Инженерные системы", new[] { "id", "name", "domain", "systemType", "elementsCount", "elements" }, rows));
+            return RevitReadResult.FromTable(new RevitTable("MEP systems", new[] { "id", "name", "domain", "systemType", "elementsCount", "elements" }, rows));
         }
 
         private RevitReadResult GetMepConnectors(UIApplication app, JObject args)
@@ -946,9 +946,9 @@ namespace RevitIntelligentChat.Plugin.Revit
             var doc = RequireDoc(app);
             var ids = Ids(args, "elementIds");
             if (ids.Count == 0)
-                throw new ToolFailure("Не задан elementIds.");
+                throw new ToolFailure("elementIds was not specified.");
             if (ids.Count > 50)
-                throw new ToolFailure("Не больше 50 элементов за вызов.");
+                throw new ToolFailure("No more than 50 elements per call.");
             var list = new JArray();
             foreach (var id in ids)
             {
@@ -956,7 +956,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 var item = new JObject { ["elementId"] = id };
                 if (element == null)
                 {
-                    item["error"] = "элемент не найден";
+                    item["error"] = "element not found";
                     list.Add(item);
                     continue;
                 }
@@ -986,7 +986,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             var doc = RequireDoc(app);
             var startId = OptLong(args, "elementId");
             if (!startId.HasValue)
-                throw new ToolFailure("Не задан elementId.");
+                throw new ToolFailure("elementId was not specified.");
             var start = GetElement(doc, startId.Value);
             var maxDepth = Math.Max(1, Math.Min(30, Int(args, "maxDepth", 6)));
             var visited = new HashSet<long>();
@@ -1087,7 +1087,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             var catIds = MepCategories.Select(bic => CategoryId(doc, bic)).Where(id => id != ElementId.InvalidElementId).ToList();
             var rows = new List<object[]>();
             if (catIds.Count == 0)
-                return RevitReadResult.FromTable(new RevitTable("Проблемы инженерных сетей", new[] { "elementId", "category", "system", "issue", "connectorId", "detail" }, rows));
+                return RevitReadResult.FromTable(new RevitTable("MEP network issues", new[] { "elementId", "category", "system", "issue", "connectorId", "detail" }, rows));
             var collector = new FilteredElementCollector(doc).WhereElementIsNotElementType().WherePasses(new ElementMulticategoryFilter(catIds));
             foreach (Element element in collector)
             {
@@ -1124,7 +1124,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 {
                 }
             }
-            return RevitReadResult.FromTable(new RevitTable("Проблемы инженерных сетей", new[] { "elementId", "category", "system", "issue", "connectorId", "detail" }, rows));
+            return RevitReadResult.FromTable(new RevitTable("MEP network issues", new[] { "elementId", "category", "system", "issue", "connectorId", "detail" }, rows));
         }
     }
 }

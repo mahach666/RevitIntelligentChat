@@ -3,14 +3,14 @@
 namespace RevitIntelligentChat.Core.Revit
 {
     /// <summary>
-    /// Русские переводы текстов, которые Revit-профиль написал по-английски: подписи окна (ключи), названия и подсказки групп инструментов.
-    /// Ключ — английская строка, значение — перевод. Остальные языки интерфейса берут английские значения.
+    /// Russian translations of texts the Revit profile wrote in English: UI captions (keys), names and tooltips of tool groups.
+    /// The key is an English string, the value is the translation. Other UI languages use the English values.
     /// </summary>
     public static class RevitRussian
     {
         public static readonly IReadOnlyDictionary<string, string> Entries = new Dictionary<string, string>
         {
-            // Окно
+            // Window
             ["Ask the agent about your Revit model…"] = "Спросите агента о модели Revit…",
             ["How can I help in Revit?"] = "Чем помочь в Revit?",
             ["The agent works with the active Revit document: it finds elements, reads and changes parameters, creates views, sheets and schedules. Changes happen only after your confirmation."] =
@@ -38,7 +38,7 @@ namespace RevitIntelligentChat.Core.Revit
             ["Search by category and parameters"] = "Поиск по категории и параметрам",
             ["Find all "] = "Найди все ",
 
-            // Группы инструментов
+            // Tool groups
             ["Read the Revit model: elements, parameters, views, sheets, schedules"] = "Чтение модели Revit: элементы, параметры, виды, листы, таблицы",
             ["Search and inspect elements and their parameters, categories, families and types, levels and grids, views, sheets, schedules, rooms, links and warnings. Read only."] =
                 "Поиск и просмотр элементов и их параметров, категорий, семейств и типов, уровней и осей, видов, листов, таблиц, помещений, связей и предупреждений. Только чтение.",

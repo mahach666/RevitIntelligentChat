@@ -1,96 +1,108 @@
-# Использование
+# Usage
 
-## Сборка и установка
+## Build and Installation
 
-Конфигурации проекта соответствуют году Revit: `R20` … `R27`. Обычные `Debug`/`Release` собирают Revit 2025.
+Project configurations correspond to the Revit year: `R20` … `R27`. Plain `Debug`/`Release` build for Revit 2025.
 
 ```powershell
-# Release для Revit 2022
+# Release build for Revit 2022
 dotnet build src\RevitIntelligentChat.Plugin\RevitIntelligentChat.Plugin.csproj -c "Release R22"
 
-# Debug сразу установится в %APPDATA%\Autodesk\Revit\Addins\2022\
+# Debug build is installed immediately to %APPDATA%\Autodesk\Revit\Addins\2022\
 dotnet build src\RevitIntelligentChat.Plugin\RevitIntelligentChat.Plugin.csproj -c "Debug R22"
 ```
 
-Ручная установка Release-сборки для нужной версии `NN`:
+### MSI Installation
 
-1. Скопируйте `src\RevitIntelligentChat.Plugin\bin\Release\<год>\RevitIntelligentChat.addin` в `%APPDATA%\Autodesk\Revit\Addins\<NN>\`.
-2. Скопируйте `RevitIntelligentChat.dll`, `RevitIntelligentChat.pdb`, папку `bridge\` (и `deps.json`/`runtimeconfig.json` для `net8.0`/`net10.0`) в `%APPDATA%\Autodesk\Revit\Addins\<NN>\RevitIntelligentChat\`.
-3. Запустите Revit. В ленте появится вкладка **RevitIntelligentChat** с кнопкой **Чат с ИИ** (в англоязычном Revit — **Chat with AI**).
+Download the MSI for the required Revit version from [GitHub Releases](https://github.com/mahach666/RevitIntelligentChat/releases), or build it from source:
 
-Манифест `.addin` ссылается на `RevitIntelligentChat\RevitIntelligentChat.dll`; `revit.exe` должен иметь право читать эту папку. Если Revit показывает предупреждение о неподписанной надстройке, разрешите её загрузку (для локальной отладки надстройка не подписана).
+```powershell
+dotnet build src\RevitIntelligentChat.Plugin\RevitIntelligentChat.Plugin.csproj -c "Release R22"
+dotnet build installer\RevitIntelligentChat.Installer.wixproj -c Release -p:RevitYear=2022 -p:ProductVersion=0.1.0
+msiexec /i installer\bin\x64\Release\RevitIntelligentChat-0.1.0-R22.msi
+```
 
-## Первый запуск
+The package is per-user (`Scope="perUser"`), installs without administrator rights into `%APPDATA%\Autodesk\Revit\Addins\<year>` and can be removed with **Apps & features** or `msiexec /x RevitIntelligentChat-0.1.0-R22.msi`. Packages for different Revit years have separate UpgradeCodes and can be installed side by side.
 
-1. Откройте модель и нажмите **Чат с ИИ** (в англоязычном Revit — **Chat with AI**).
-2. Откроется стыкуемая панель справа (если регистрация панели не удалась — отдельное окно). Тема и язык по умолчанию — «Как в Revit»: тёмная тема, если она включена в Revit 2024+, и язык интерфейса Revit; язык можно сменить в **Settings → General**, подписи кнопки и подсказок на ленте обновятся.
-3. В настройках чата (шестерёнка) выберите провайдера и модель:
-   - OpenAI-совместимый API (OpenAI, OpenRouter, OpenCode Go/Zen, собственный шлюз, локальная модель) — ключ и при необходимости базовый адрес;
-   - либо вход через браузер OpenRouter;
-   - либо внешний CLI-агент в модуле внешних движков (если он настроен).
-4. Ключи и история хранятся в `%LOCALAPPDATA%\RevitIntelligentChat\` и шифруются DPAPI текущего пользователя.
+Manual installation of a Release build for the required version `NN`:
 
-При первом запуске чат открывается в режиме **«С подтверждением»**: инструменты записи видны модели, но каждое изменение показывает карточку.
+1. Copy `src\RevitIntelligentChat.Plugin\bin\Release\<year>\RevitIntelligentChat.addin` to `%APPDATA%\Autodesk\Revit\Addins\<NN>\`.
+2. Copy `RevitIntelligentChat.dll`, `RevitIntelligentChat.pdb`, the `bridge\` folder (and `deps.json`/`runtimeconfig.json` for `net8.0`/`net10.0`) to `%APPDATA%\Autodesk\Revit\Addins\<NN>\RevitIntelligentChat\`.
+3. Launch Revit. A **RevitIntelligentChat** tab with a **Chat with AI** button appears on the ribbon.
 
-## Режимы доступа
+The `.addin` manifest references `RevitIntelligentChat\RevitIntelligentChat.dll`; `revit.exe` must have permission to read that folder. If Revit shows a warning about an unsigned add-in, allow it to load (for local debugging the add-in is unsigned).
 
-Переключатель под полем ввода (циклически, `Shift+Tab`):
+## First Launch
 
-| Режим | Что доступно модели |
+1. Open a model and click **Chat with AI**.
+2. The dockable panel opens on the right (if panel registration fails, a separate window opens). Theme and language default to "Same as Revit": dark theme if enabled in Revit 2024+, and the Revit UI language; the language can be changed in **Settings → General**, and the ribbon button and tooltip labels update accordingly.
+3. In chat settings (gear icon), select a provider and model:
+   - OpenAI-compatible API (OpenAI, OpenRouter, OpenCode Go/Zen, custom gateway, local model) — key and, if needed, base URL;
+   - or browser sign-in via OpenRouter;
+   - or an external CLI agent in the external engines module (if configured).
+4. Keys and history are stored in `%LOCALAPPDATA%\RevitIntelligentChat\` and encrypted with the current user's DPAPI.
+
+On first launch, chat opens in **With confirmation** mode: write tools are visible to the model, but each change shows a card.
+
+## Access Modes
+
+Toggle below the input field (cycles, `Shift+Tab`):
+
+| Mode | What the model can do |
 |---|---|
-| Только чтение | Только read-инструменты; write-инструменты скрыты и отклоняются, даже если модель их вызовет |
-| С подтверждением | Все группы; каждое изменение — после подтверждения карточкой |
-| Без подтверждений | Без карточек для обычных изменений; включается только пользователем в **Settings → General** и не запоминается между сеансами. Удаление, очистка, открытие/сохранение/закрытие, синхронизация и экспорт подтверждаются всегда |
+| Read-only | Read tools only; write tools are hidden and rejected even if the model calls them |
+| With confirmation | All groups; every change requires card confirmation |
+| No confirmations | No cards for regular changes; can only be enabled by the user in **Settings → General** and is not remembered between sessions. Deletion, cleanup, open/save/close, synchronization, and export are always confirmed |
 
-Карточка подтверждения показывает, что и в каком объёме изменится (например, список элементов, значения до/после, листы и пути экспорта). Отказ возвращает модели сообщение, что операция отклонена.
+The confirmation card shows what will change and to what extent (for example, the list of elements, before/after values, sheets, and export paths). Declining returns a message to the model that the operation was rejected.
 
-После применения транзакции Revit её можно отменить обычным `Ctrl+Z` (одна транзакция на вызов инструмента).
+After the Revit transaction is applied, it can be undone with the usual `Ctrl+Z` (one transaction per tool call).
 
-## Группы инструментов
+## Tool Groups
 
-В настройках, вкладка **Доступ**, можно включать и выключать 8 групп: `read`, `edit`, `documentation`, `families`, `analysis`, `mep`, `links`, `documents`. Отключённая группа не показывается модели и её вызовы отклоняются. Каталог всех инструментов — [tools.md](tools.md).
+In settings, the **Access** tab, you can enable or disable 8 groups: `read`, `edit`, `documentation`, `families`, `analysis`, `mep`, `links`, `documents`. A disabled group is not shown to the model and its calls are rejected. Catalog of all tools — [tools.md](tools.md).
 
-## Наборы данных `sN`
+## `sN` Datasets
 
-Инструменты чтения, возвращающие много строк (списки элементов, категорий, видов, листов, таблиц, проверки, коллизии, количества), публикуют результат в набор `s1`, `s2`, … В ответ модели попадают колонки, число строк и первые 25 строк. Дальше модель работает с набором инструментами модуля `datasets`:
+Read tools that return many rows (lists of elements, categories, views, sheets, schedules, checks, clashes, quantities) publish the result to a dataset `s1`, `s2`, … The response to the model includes columns, the row count, and the first 25 rows. The model then works with the dataset using the `datasets` module tools:
 
-- `set_view` — постраничный просмотр, выбор колонок, сортировка;
-- `set_transform` — фильтр, группировка, соединение/разность наборов, производные колонки;
-- `set_export` — выгрузка в CSV/XLSX/JSON в разрешённую папку (с подтверждением).
+- `set_view` — paged viewing, column selection, sorting;
+- `set_transform` — filtering, grouping, join/difference of datasets, derived columns;
+- `set_export` — export to CSV/XLSX/JSON into an allowed folder (with confirmation).
 
-Инструменты записи принимают `set: "s1"` вместо `elementIds`:
-- для массовых инструментов (`delete_elements`, `set_parameters` и др.) используется колонка `id`;
-- для `set_parameters` — колонки `elementId`/`id`, `parameter`, `value` (и `clear`).
+Write tools accept `set: "s1"` instead of `elementIds`:
+- for bulk tools (`delete_elements`, `set_parameters`, etc.), the `id` column is used;
+- for `set_parameters` — the `elementId`/`id`, `parameter`, `value` columns (and `clear`).
 
-## Файлы и папки
+## Files and Folders
 
-Инструменты, читающие и пишущие файлы (`load_family`, `export_document`, `save_document_as`, `open_document`), проверяют путь через политику файлов NetIntelligentChat. Если папка не разрешена, чат показывает карточку с вариантами «Разрешить для этого чата», «Разрешить всегда» или «Отклонить». Настройка папок и разрешений — в **Settings → Access → Files**: можно включить чтение любой папки без вопросов (запись всё равно требует разрешённой папки и подтверждения).
+Tools that read and write files (`load_family`, `export_document`, `save_document_as`, `open_document`) validate the path through the NetIntelligentChat file policy. If the folder is not allowed, the chat shows a card with options "Allow for this chat", "Always allow", or "Decline". Folder and permission settings are in **Settings → Access → Files**: you can allow reading any folder without questions (writing still requires an allowed folder and confirmation).
 
-## База знаний EzRag
+## EzRag Knowledge Base
 
-EzRag — локальный RAG-сервер с MCP по HTTP. Чат поддерживает его как штатное MCP-расширение и умеет подключать в пару шагов.
+EzRag is a local RAG server with MCP over HTTP. The chat supports it as a standard MCP extension and can connect it in a couple of steps.
 
-1. Запустите EzRag (Docker Compose или `dotnet tool`). По умолчанию веб-интерфейс и MCP доступны на `http://localhost:8765`, MCP-путь — `/mcp`. Ключ доступа показывается на вкладке **Connect** (при первом открытии).
-2. Загрузите документы в веб-интерфейсе и нажмите **Index**.
-3. В чате Revit откройте **Settings → Extensions → Add a knowledge base…**.
-4. Укажите адрес `localhost:8765` (можно `http://host:8765` или полный `…/mcp`) и ключ доступа. Кнопка **Check** проверяет подключение и список инструментов.
-5. Нажмите **Add** — создаётся MCP-сервер с именем `ezrag` (`ezrag2` при занятом имени), ключ сохраняется в зашифрованном заголовке `Authorization: Bearer …`, включается отметка «база знаний» и режим подтверждений «без вопросов только для read-only инструментов».
+1. Start EzRag (Docker Compose or `dotnet tool`). By default, the web UI and MCP are available at `http://localhost:8765`, the MCP path is `/mcp`. The access key is shown on the **Connect** tab (on first open).
+2. Upload documents in the web UI and click **Index**.
+3. In the Revit chat, open **Settings → Extensions → Add a knowledge base…**.
+4. Specify the address `localhost:8765` (can be `http://host:8765` or the full `…/mcp`) and the access key. The **Check** button tests the connection and lists the tools.
+5. Click **Add** — an MCP server named `ezrag` is created (`ezrag2` if the name is taken), the key is stored in an encrypted `Authorization: Bearer …` header, the "knowledge base" flag is enabled, and the confirmation mode is set to "no questions only for read-only tools".
 
-После подключения база знаний становится приоритетным источником: системный промпт требует сначала искать в документах и ссылаться на файл и страницу; если сервер отдаёт `get_rules`, правила организации загружаются в промпт один раз при подключении.
+Once connected, the knowledge base becomes the preferred source: the system prompt requires searching documents first and citing the file and page; if the server exposes `get_rules`, organization rules are loaded into the prompt once at connection time.
 
-Доступные инструменты EzRag (с префиксом сервера, например `ezrag_`): поиск, чтение файла, список файлов, получение изображения страницы/чертежа и `get_rules`. Картинки возвращаются модели как изображения. Подробнее — в документации EzRag и NetIntelligentChat (`docs/extensibility.md`).
+Available EzRag tools (with the server prefix, e.g. `ezrag_`): search, read file, list files, get a page/drawing image, and `get_rules`. Images are returned to the model as images. For details, see the EzRag and NetIntelligentChat documentation (`docs/extensibility.md`).
 
-## Ограничения по версиям Revit
+## Revit Version Limitations
 
-- **Revit 2020–2021**: `create_ceilings` возвращает понятную ошибку (в API этих версий нет `Ceiling.Create` с контуром); `create_floors` работает через `NewFloor`. Экспорт PDF (`export_document` с `format: "pdf"`) недоступен — есть изображения, DWG, DXF, IFC, gbXML.
-- **Revit 2020–2024**: удаление рабочих наборов через `manage_worksets` поддерживается только с Revit 2025.
-- **Revit 2023–2025**: в процессе Revit уже загружен Newtonsoft.Json 13.0.1 — сборка компилируется и работает с ним (см. [architecture.md](architecture.md#совместимость-с-newtonsoftjson)).
-- **Revit 2027**: используется `net10.0-windows` и API-пакет `2027.2.0`; живой запуск проверен на Revit 2027.2 (27.2.0.39) — чат открывается, агент вызывает инструменты, журнал без конфликта версий сборок.
+- **Revit 2020–2021**: `create_ceilings` returns a clear error (the API of these versions has no `Ceiling.Create` with a profile); `create_floors` works via `NewFloor`. PDF export (`export_document` with `format: "pdf"`) is unavailable — images, DWG, DXF, IFC, gbXML are available.
+- **Revit 2020–2024**: deleting worksets via `manage_worksets` is supported only from Revit 2025.
+- **Revit 2023–2025**: Newtonsoft.Json 13.0.1 is already loaded in the Revit process — the assembly is compiled against and works with it (see [architecture.md](architecture.md#newtonsoftjson-compatibility)).
+- **Revit 2027**: uses `net10.0-windows` and API package `2027.2.0`; live startup was verified on Revit 2027.2 (27.2.0.39) — chat opens, the agent calls tools, and the log has no assembly version conflicts.
 
-## Устранение неполадок
+## Troubleshooting
 
-- **Нет вкладки/кнопки**: проверьте, что `.addin` лежит в корне `%APPDATA%\Autodesk\Revit\Addins\<год>\`, а DLL — в подпапке `RevitIntelligentChat\`. Журнал Revit: `%LOCALAPPDATA%\Autodesk\Revit\Autodesk Revit <год>\Journals\journal.*.txt` (ищите `RevitIntelligentChat`, `API_ERROR`).
-- **Чат не стартует**: смотрите `%LOCALAPPDATA%\RevitIntelligentChat\startup-failure.txt` и `logs\chat-YYYYMMDD.log`.
-- **Ошибка `MissingMethodException` Newtonsoft.Json**: означает, что загружена несовместимая сборка 13.x; текущая версия плагина компилируется против 13.0.1 и использует только совместимые методы. Если ошибка осталась — проверьте, не подменена ли DLL плагина старой сборкой.
-- **`Assembly version conflict` для System.Net.Http в журнале**: предупреждение относится к другим надстройкам (Revit и сторонние плагины); наша надстройка собирается против 4.0.0.0 и этого конфликта не создаёт.
-- **Настройки/история не сбрасываются**: удалите `%LOCALAPPDATA%\RevitIntelligentChat\` при закрытом Revit (секреты после этого нужно ввести заново).
+- **No tab/button**: check that the `.addin` is in the root of `%APPDATA%\Autodesk\Revit\Addins\<year>\` and the DLL is in the `RevitIntelligentChat\` subfolder. Revit journal: `%LOCALAPPDATA%\Autodesk\Revit\Autodesk Revit <year>\Journals\journal.*.txt` (search for `RevitIntelligentChat`, `API_ERROR`).
+- **Chat does not start**: see `%LOCALAPPDATA%\RevitIntelligentChat\startup-failure.txt` and `logs\chat-YYYYMMDD.log`.
+- **`MissingMethodException` Newtonsoft.Json error**: means an incompatible 13.x assembly is loaded; the current plugin version compiles against 13.0.1 and uses only compatible methods. If the error persists, check whether the plugin DLL was replaced by an old build.
+- **`Assembly version conflict` for System.Net.Http in the journal**: the warning relates to other add-ins (Revit and third-party plugins); our add-in builds against 4.0.0.0 and does not create this conflict.
+- **Settings/history are not reset**: delete `%LOCALAPPDATA%\RevitIntelligentChat\` with Revit closed (secrets will need to be re-entered afterwards).

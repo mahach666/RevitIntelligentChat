@@ -8,7 +8,7 @@ using RevitIntelligentChat.Plugin.Hosting;
 
 namespace RevitIntelligentChat.Plugin.Entry
 {
-    /// <summary>Команда кнопки ленты: поднимает (или пересобирает для нового документа) чат и показывает панель.</summary>
+    /// <summary>Ribbon button command: starts (or recreates for a new document) the chat and shows the pane.</summary>
     [Transaction(TransactionMode.Manual)]
     [Regeneration(RegenerationOption.Manual)]
     public sealed class OpenChatCommand : IExternalCommand
@@ -20,14 +20,14 @@ namespace RevitIntelligentChat.Plugin.Entry
                 var uiApp = commandData?.Application;
                 if (uiApp == null)
                 {
-                    message = "Revit не передал приложение.";
+                    message = "Revit did not provide the application.";
                     return Result.Failed;
                 }
                 RevitChatHost.EnsureStarted(uiApp);
                 var host = RevitChatHost.Current;
                 if (host == null)
                 {
-                    message = "Чат не запустился. Подробности в %LocalAppData%\\" + RevitProfile.ProductId + "\\startup-failure.txt";
+                    message = "Chat failed to start. See %LocalAppData%\\" + RevitProfile.ProductId + "\\startup-failure.txt for details.";
                     return Result.Failed;
                 }
                 host.OpenChat();

@@ -13,8 +13,8 @@ using NetIntelligentChat.Core.Tools;
 namespace RevitIntelligentChat.Core.Revit
 {
     /// <summary>
-    /// Инструменты Revit для агента. Модель данных и операции — у <see cref="IRevitGateway"/>; здесь разбор аргументов,
-    /// группы, подтверждения записи, режим «только чтение», dryRun и наборы результатов.
+    /// Revit tools for the agent. The data model and operations live in <see cref="IRevitGateway"/>; this class handles argument parsing,
+    /// groups, write confirmations, “read only” mode, dryRun and result sets.
     /// </summary>
     public sealed partial class RevitTools : IMcpToolProvider, IToolCatalog
     {
@@ -56,16 +56,16 @@ namespace RevitIntelligentChat.Core.Revit
             _entries = entries;
             _all = entries.Select(e => e.Definition).ToList();
             foreach (var duplicate in _all.GroupBy(d => d.Name).Where(g => g.Count() > 1))
-                throw new InvalidOperationException("Инструмент объявлен дважды: " + duplicate.Key);
+                throw new InvalidOperationException("Tool declared twice: " + duplicate.Key);
             _mode.Changed += (s, e) => ToolsChanged?.Invoke(this, EventArgs.Empty);
         }
 
         public event EventHandler ToolsChanged;
 
-        /// <summary>Все инструменты, в том числе скрытые в режиме «только чтение» и выключенными группами. Нужен документации и тестам.</summary>
+        /// <summary>All tools, including those hidden in “read only” mode or by disabled groups. Used by documentation and tests.</summary>
         public IReadOnlyList<McpToolDefinition> AllTools => _all;
 
-        /// <summary>Группа каждого инструмента: по ней настройки и тесты находят, что включено.</summary>
+        /// <summary>Group of each tool: settings and tests use it to determine what is enabled.</summary>
         public string GroupOf(string toolName) => _entries.FirstOrDefault(e => e.Definition.Name == toolName)?.Group;
 
         public IReadOnlyList<McpToolDefinition> ListTools() =>
@@ -76,9 +76,9 @@ namespace RevitIntelligentChat.Core.Revit
         {
             var entry = _entries.FirstOrDefault(e => e.Definition.Name == name);
             if (entry == null)
-                return McpToolResult.Error("Неизвестный инструмент: " + name);
+                return McpToolResult.Error("Unknown tool: " + name);
             if (!_groupEnabled(entry.Group))
-                return McpToolResult.Error("Группа инструментов «" + RevitToolGroups.TitleOf(entry.Group) + "» выключена в настройках чата (вкладка «Доступ»). Скажи об этом пользователю.");
+                return McpToolResult.Error("The tool group “" + RevitToolGroups.TitleOf(entry.Group) + "” is disabled in the chat settings (the “Access” tab). Tell the user about this.");
             if (!entry.Definition.ReadOnly && _mode.Mode == WriteMode.ReadOnly)
             {
                 _log?.Invoke("write-refused", new { tool = name, reason = "read-only" });
@@ -127,11 +127,11 @@ namespace RevitIntelligentChat.Core.Revit
         private static ToolEntry WriteTool(string group, string name, string description, JObject schema, Func<JObject, CancellationToken, Task<McpToolResult>> handler) =>
             new ToolEntry { Group = group, Definition = new McpToolDefinition(name, description, schema, false), Handler = handler };
 
-        /// <summary>Инструмент только читает шлюз и отдаёт ответ как есть (таблица → набор, JSON или картинка).</summary>
+        /// <summary>A tool that only reads from the gateway and returns the result as is (table → set, JSON or image).</summary>
         private ToolEntry GatewayRead(string group, string name, string description, JObject schema) =>
             ReadTool(group, name, description, schema, (args, ct) => ReadFromGateway(name, args, ct));
 
-        /// <summary>Инструмент записи без собственной подготовки аргументов: dryRun из аргументов, план и применение.</summary>
+        /// <summary>A write tool with no argument preparation of its own: dryRun from arguments, plan and apply.</summary>
         private ToolEntry GatewayWrite(string group, string name, string description, JObject schema) =>
             WriteTool(group, name, description, schema, (args, ct) => WriteAsync(name, args, ct, ToolArgs.Bool(args, "dryRun")));
 
@@ -175,7 +175,7 @@ namespace RevitIntelligentChat.Core.Revit
         private static IEnumerable<ToolImage> ToToolImages(IList<RevitImage> images) =>
             images.Select(i => new ToolImage(i.MimeType, i.Data, i.Caption)).ToList();
 
-        /// <summary>Инструменты, чья карточка не отключается режимом «Без подтверждений»: удаление, очистка, сохранение, открытие/закрытие и экспорт файлов.</summary>
+        /// <summary>Tools whose confirmation card cannot be bypassed by “No confirmations” mode: deletion, purging, saving, opening/closing and exporting files.</summary>
         private static readonly HashSet<string> AlwaysConfirmed = new HashSet<string>(StringComparer.Ordinal)
         {
             "delete_elements", "delete_cad_imports", "purge_unused", "delete_schedule",
@@ -192,7 +192,7 @@ namespace RevitIntelligentChat.Core.Revit
             args = ExpandWriteArguments(tool, args ?? new JObject());
             var plan = await _gateway.PrepareWriteAsync(tool, args, ct).ConfigureAwait(false);
             if (plan == null)
-                throw new RevitToolException("Инструмент не вернул план изменения.", "no-plan");
+                throw new RevitToolException("The tool did not return a change plan.", "no-plan");
             if (dryRun)
             {
                 return McpToolResult.Ok(new JObject
@@ -201,7 +201,7 @@ namespace RevitIntelligentChat.Core.Revit
                     ["title"] = plan.Title,
                     ["willChange"] = new JArray(plan.Lines ?? new string[0]),
                     ["nothingToDo"] = plan.NothingToDo != null,
-                    ["hint"] = "Ничего не изменено. Повтори вызов без dryRun, чтобы показать карточку подтверждения и применить изменение.",
+                    ["hint"] = "Nothing has been changed. Repeat the call without dryRun to show the confirmation card and apply the change.",
                 });
             }
             if (plan.NothingToDo != null)
@@ -225,23 +225,23 @@ namespace RevitIntelligentChat.Core.Revit
             switch (decision)
             {
                 case ConfirmationDecision.Rejected:
-                    return McpToolResult.Refused("Пользователь отклонил изменение в Revit. Не повторяй запрос без новой просьбы пользователя.");
+                    return McpToolResult.Refused("The user rejected the change in Revit. Do not repeat the request without a new user request.");
                 case ConfirmationDecision.TimedOut:
-                    return McpToolResult.Refused("Пользователь не ответил на запрос подтверждения за " + _confirmTimeout.TotalMinutes.ToString("0.#") + " мин. Изменение не выполнено.");
+                    return McpToolResult.Refused("The user did not answer the confirmation request within " + _confirmTimeout.TotalMinutes.ToString("0.#") + " min. The change was not applied.");
                 case ConfirmationDecision.Cancelled:
-                    return McpToolResult.Refused("Подтверждение отменено (чат остановлен или Revit закрывается). Изменение не выполнено.");
+                    return McpToolResult.Refused("The confirmation was cancelled (the chat was stopped or Revit is closing). The change was not applied.");
             }
 
             if (_mode.Mode == WriteMode.ReadOnly)
-                return McpToolResult.Error(ReadOnlyRefusal + " Изменение не выполнено.");
+                return McpToolResult.Error(ReadOnlyRefusal + " The change was not applied.");
 
             var outcome = await _gateway.ApplyWriteAsync(tool, plan, ct).ConfigureAwait(false);
             return McpToolResult.Ok(outcome ?? new JObject());
         }
 
         /// <summary>
-        /// Разворачивает ссылки на набор результатов: set="s1" в elementIds (для пакетных инструментов) или в items (для set_parameters).
-        /// Наборы живут в текущем разговоре (DataSetScope), поэтому разворачивание делается здесь, а не в шлюзе Revit.
+        /// Expands result set references: set="s1" into elementIds (for batch tools) or into items (for set_parameters).
+        /// Sets live in the current conversation (DataSetScope), so expansion happens here rather than in the Revit gateway.
         /// </summary>
         private static JObject ExpandWriteArguments(string tool, JObject args)
         {
@@ -253,7 +253,7 @@ namespace RevitIntelligentChat.Core.Revit
                 return args;
             var store = DataSetScope.Current;
             if (store == null)
-                throw new ToolFailure("Наборы результатов доступны только в разговоре со встроенным агентом. Передай элементы списком elementIds или items.");
+                throw new ToolFailure("Result sets are available only in a conversation with the built-in agent. Pass the elements as an elementIds or items list.");
             var set = store.Get(setId);
             var copy = (JObject)args.DeepClone();
             copy.Remove("set");
@@ -262,15 +262,15 @@ namespace RevitIntelligentChat.Core.Revit
             {
                 var idCol = FindColumn(set, "elementId", "id");
                 if (idCol < 0)
-                    throw new ToolFailure("В наборе " + set.Id + " нет колонки elementId (или id). Колонки: " + string.Join(", ", set.Columns) + ".");
+                    throw new ToolFailure("Set " + set.Id + " has no elementId (or id) column. Columns: " + string.Join(", ", set.Columns) + ".");
                 var parameterCol = FindColumn(set, "parameter", "parameterName");
                 var valueCol = FindColumn(set, "value");
                 var clearCol = FindColumn(set, "clear");
                 var fixedParameter = copy["parameter"] == null || copy["parameter"].Type == JTokenType.Null ? null : (string)copy["parameter"];
                 if (fixedParameter == null && parameterCol < 0)
-                    throw new ToolFailure("В наборе " + set.Id + " нет колонки parameter, и параметр не задан аргументом parameter. Колонки: " + string.Join(", ", set.Columns) + ".");
+                    throw new ToolFailure("Set " + set.Id + " has no parameter column, and no parameter was specified in the parameter argument. Columns: " + string.Join(", ", set.Columns) + ".");
                 if (valueCol < 0 && FindColumn(set, "clear") < 0 && fixedParameter == null)
-                    throw new ToolFailure("В наборе " + set.Id + " нет колонки value. Колонки: " + string.Join(", ", set.Columns) + ".");
+                    throw new ToolFailure("Set " + set.Id + " has no value column. Columns: " + string.Join(", ", set.Columns) + ".");
                 var items = copy["items"] as JArray;
                 if (items == null || items.Type != JTokenType.Array)
                 {
@@ -286,7 +286,7 @@ namespace RevitIntelligentChat.Core.Revit
                         continue;
                     long id;
                     if (!long.TryParse(idText, NumberStyles.Integer, CultureInfo.InvariantCulture, out id))
-                        throw new ToolFailure("В наборе " + set.Id + " значение elementId «" + idText + "» не является числом.");
+                        throw new ToolFailure("In set " + set.Id + " the elementId value “" + idText + "” is not a number.");
                     var parameter = fixedParameter ?? (parameterCol >= 0 ? Cells.Text(row[parameterCol]).Trim() : "");
                     var item = new JObject { ["elementId"] = id };
                     if (!string.IsNullOrEmpty(parameter))
@@ -306,7 +306,7 @@ namespace RevitIntelligentChat.Core.Revit
 
             var elementCol = FindColumn(set, "elementId", "id");
             if (elementCol < 0)
-                throw new ToolFailure("В наборе " + set.Id + " нет колонки elementId (или id). Колонки: " + string.Join(", ", set.Columns) + ".");
+                throw new ToolFailure("Set " + set.Id + " has no elementId (or id) column. Columns: " + string.Join(", ", set.Columns) + ".");
             var ids = copy["elementIds"] as JArray;
             if (ids == null || ids.Type != JTokenType.Array)
             {
@@ -323,7 +323,7 @@ namespace RevitIntelligentChat.Core.Revit
                     continue;
                 long id;
                 if (!long.TryParse(idText, NumberStyles.Integer, CultureInfo.InvariantCulture, out id))
-                    throw new ToolFailure("В наборе " + set.Id + " значение elementId «" + idText + "» не является числом.");
+                    throw new ToolFailure("In set " + set.Id + " the elementId value “" + idText + "” is not a number.");
                 if (seen.Add(id))
                     ids.Add(id);
             }
@@ -355,15 +355,15 @@ namespace RevitIntelligentChat.Core.Revit
             }
         }
 
-        // ---- работа с файлами (общая для инструментов, читающих и пишущих файлы) ----
+        // ---- file access (shared by tools that read and write files) ----
 
         private FolderPolicy RequireFiles() =>
-            _filePolicy() ?? throw new ToolFailure("Работа с файлами компьютера выключена в настройках чата. Включите «Разрешить агенту работать с файлами на этом компьютере» (вкладка «Доступ», раздел «Файлы») и укажите папку.");
+            _filePolicy() ?? throw new ToolFailure("Working with computer files is disabled in the chat settings. Enable “Allow the agent to work with files on this computer” (the “Access” tab, “Files” section) and specify a folder.");
 
         private async Task<string> AuthorizeReadFileAsync(string path, CancellationToken ct)
         {
             if (string.IsNullOrWhiteSpace(path))
-                throw new ToolFailure("Не задан путь к файлу (path).");
+                throw new ToolFailure("File path (path) is not specified.");
             var policy = RequireFiles();
             return await policy.AuthorizeAsync(path, false, ct).ConfigureAwait(false);
         }
@@ -371,7 +371,7 @@ namespace RevitIntelligentChat.Core.Revit
         private async Task<string> AuthorizeWriteFileAsync(string path, CancellationToken ct)
         {
             if (string.IsNullOrWhiteSpace(path))
-                throw new ToolFailure("Не задан путь к файлу (path).");
+                throw new ToolFailure("File path (path) is not specified.");
             var policy = RequireFiles();
             return await policy.AuthorizeAsync(path, true, ct).ConfigureAwait(false);
         }
@@ -379,7 +379,7 @@ namespace RevitIntelligentChat.Core.Revit
         private async Task<string> AuthorizeWriteFolderAsync(string folder, CancellationToken ct)
         {
             if (string.IsNullOrWhiteSpace(folder))
-                throw new ToolFailure("Не задана папка (folder).");
+                throw new ToolFailure("Folder (folder) is not specified.");
             var policy = RequireFiles();
             return await policy.AuthorizeAsync(folder, true, ct, pathIsFolder: true).ConfigureAwait(false);
         }

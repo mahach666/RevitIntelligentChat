@@ -46,10 +46,10 @@ namespace RevitIntelligentChat.Plugin.Revit
                 {
                     var o = item as JObject;
                     if (o == null)
-                        throw new ToolFailure("filters: каждый элемент должен быть объектом {parameter, op, value}.");
+                        throw new ToolFailure("filters: each item must be an object {parameter, op, value}.");
                     var parameter = (string)o["parameter"] ?? (string)o["name"];
                     if (string.IsNullOrWhiteSpace(parameter))
-                        throw new ToolFailure("filters: у условия не задан parameter.");
+                        throw new ToolFailure("filters: condition has no parameter specified.");
                     var op = ((string)o["op"] ?? "equals").Trim().ToLowerInvariant();
                     var valueToken = o["value"];
                     var value = valueToken == null || valueToken.Type == JTokenType.Null ? "" :
@@ -58,7 +58,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 }
                 return result;
             }
-            throw new ToolFailure("filters должен быть объектом {параметр: значение} или массивом условий {parameter, op, value}.");
+            throw new ToolFailure("filters must be an object {parameter: value} or an array of conditions {parameter, op, value}.");
         }
 
         private static string NormalizeOp(string op)
@@ -209,8 +209,8 @@ namespace RevitIntelligentChat.Plugin.Revit
             if (partial.Count == 1)
                 return partial[0];
             if (partial.Count == 0)
-                throw new ToolFailure("Вид «" + text + "» не найден. Список видов: list_views.");
-            throw new ToolFailure("Вид «" + text + "» неоднозначен: " + string.Join(", ", partial.Take(10).Select(v => v.Name)) + ". Укажи id вида.");
+                throw new ToolFailure("View \"" + text + "\" not found. View list: list_views.");
+            throw new ToolFailure("View \"" + text + "\" is ambiguous: " + string.Join(", ", partial.Take(10).Select(v => v.Name)) + ". Specify the view id.");
         }
 
         private static bool MatchesLevel(Document doc, Element element, string levelText)
@@ -252,7 +252,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             }
         }
 
-        /// <summary>Отбор элементов по аргументам query_elements / modify_parameters.</summary>
+        /// <summary>Selects elements based on query_elements / modify_parameters arguments.</summary>
         private static List<Element> CollectMatchingElements(Document doc, JObject args, int limit, out bool truncated)
         {
             truncated = false;
@@ -390,7 +390,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             foreach (var field in fields)
             {
                 if (!AllowedQueryFields.Any(f => string.Equals(f, field, StringComparison.OrdinalIgnoreCase)))
-                    throw new ToolFailure("Неизвестная колонка «" + field + "». Доступны: " + string.Join(", ", AllowedQueryFields) + ".");
+                    throw new ToolFailure("Unknown column \"" + field + "\". Available: " + string.Join(", ", AllowedQueryFields) + ".");
             }
             var rows = new List<object[]>();
             foreach (var element in elements)
@@ -405,7 +405,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             {
                 var sortIndex = fields.FindIndex(f => string.Equals(f, sort, StringComparison.OrdinalIgnoreCase));
                 if (sortIndex < 0)
-                    throw new ToolFailure("Колонка сортировки «" + sort + "» не входит в fields. Доступны: " + string.Join(", ", fields) + ".");
+                    throw new ToolFailure("Sort column \"" + sort + "\" is not in fields. Available: " + string.Join(", ", fields) + ".");
                 var descending = Bool(args, "descending", false);
                 rows.Sort((a, b) =>
                 {
@@ -413,8 +413,8 @@ namespace RevitIntelligentChat.Plugin.Revit
                     return descending ? -cmp : cmp;
                 });
             }
-            var note = truncated ? "Найдено больше элементов, чем поместилось в набор (limit=" + limit + "): сузь условия поиска или увеличь limit." : null;
-            return RevitReadResult.FromTable(new RevitTable("Элементы модели", fields.ToArray(), rows, note));
+            var note = truncated ? "More elements were found than fit in the result set (limit=" + limit + "): narrow the search criteria or increase limit." : null;
+            return RevitReadResult.FromTable(new RevitTable("Model elements", fields.ToArray(), rows, note));
         }
 
         // ---- get_element ----
@@ -431,9 +431,9 @@ namespace RevitIntelligentChat.Plugin.Revit
             if (!string.IsNullOrWhiteSpace(singleUnique) && !uniqueIds.Contains(singleUnique))
                 uniqueIds.Add(singleUnique);
             if (ids.Count == 0 && uniqueIds.Count == 0)
-                throw new ToolFailure("Укажи id, uniqueId или список ids/uniqueIds.");
+                throw new ToolFailure("Specify id, uniqueId, or a list of ids/uniqueIds.");
             if (ids.Count + uniqueIds.Count > 50)
-                throw new ToolFailure("За один вызов можно прочитать не больше 50 элементов.");
+                throw new ToolFailure("At most 50 elements can be read per call.");
             var include = Strings(args, "include");
             var hasInclude = include.Count > 0;
             Func<string, bool> includePart = part => !hasInclude || include.Any(i => string.Equals(i, part, StringComparison.OrdinalIgnoreCase));
@@ -535,7 +535,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             }
             var result = new JObject { ["count"] = elements.Count, ["elements"] = list };
             if (elements.Count == 0)
-                result["message"] = "Элементы не найдены.";
+                result["message"] = "No elements found.";
             return RevitReadResult.FromJson(result);
         }
 
@@ -686,7 +686,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 }
             }
             if (target == null)
-                throw new ToolFailure("Укажи elementId или category (в категории должен быть хотя бы один элемент).");
+                throw new ToolFailure("Specify elementId or category (the category must contain at least one element).");
             var list = new JArray();
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var isTypeElement = target is ElementType;
@@ -728,7 +728,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             var doc = RequireDoc(app);
             var id = OptLong(args, "elementId");
             if (!id.HasValue)
-                throw new ToolFailure("Не задан elementId.");
+                throw new ToolFailure("elementId is not specified.");
             var element = GetElement(doc, id.Value);
             return RevitReadResult.FromJson(new JObject
             {
@@ -860,9 +860,9 @@ namespace RevitIntelligentChat.Plugin.Revit
             var doc = RequireDoc(app);
             var ids = Ids(args, "elementIds");
             if (ids.Count == 0)
-                throw new ToolFailure("Не задан elementIds.");
+                throw new ToolFailure("elementIds is not specified.");
             if (ids.Count > 50)
-                throw new ToolFailure("За один вызов можно измерить не больше 50 элементов.");
+                throw new ToolFailure("At most 50 elements can be measured per call.");
             var includeSolids = Bool(args, "includeSolids", false);
             var list = new JArray();
             foreach (var id in ids)
@@ -870,7 +870,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 var element = doc.GetElement(MakeId(id));
                 if (element == null)
                 {
-                    list.Add(new JObject { ["id"] = id, ["error"] = "элемент не найден" });
+                    list.Add(new JObject { ["id"] = id, ["error"] = "element not found" });
                     continue;
                 }
                 list.Add(GeometryOf(doc, element, includeSolids));
@@ -910,13 +910,13 @@ namespace RevitIntelligentChat.Plugin.Revit
                 var fromId = OptLong(args, "fromElementId");
                 var toId = OptLong(args, "toElementId");
                 if (!fromId.HasValue || !toId.HasValue)
-                    throw new ToolFailure("Укажи fromElementId и toElementId или from и to (точки в мм).");
+                    throw new ToolFailure("Specify fromElementId and toElementId, or from and to (points in mm).");
                 var a = GetElement(doc, fromId.Value);
                 var b = GetElement(doc, toId.Value);
                 var ba = a.get_BoundingBox(null);
                 var bb = b.get_BoundingBox(null);
                 if (ba == null || bb == null)
-                    throw new ToolFailure("У одного из элементов нет габарита для измерения.");
+                    throw new ToolFailure("One of the elements has no bounding box to measure.");
                 ClosestBoxPoints(ba, bb, out from, out to);
             }
             var delta = to - from;
@@ -942,7 +942,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             if (categories.Count == 0)
             {
                 if (required)
-                    throw new ToolFailure("Укажи категории (" + categoriesName + ") или список id (" + idsName + ") для набора коллизии.");
+                    throw new ToolFailure("Specify categories (" + categoriesName + ") or a list of ids (" + idsName + ") for the clash set.");
                 return null;
             }
             var catIds = categories.Select(bic => CategoryId(doc, bic)).Where(id => id != ElementId.InvalidElementId).ToList();
@@ -963,9 +963,9 @@ namespace RevitIntelligentChat.Plugin.Revit
             var categoriesA = ResolveCategories(doc, Strings(args, "categoriesA"));
             var categoriesB = ResolveCategories(doc, Strings(args, "categoriesB"));
             if (idsA.Count == 0 && categoriesA.Count == 0)
-                throw new ToolFailure("Укажи categoriesA или elementIdsA.");
+                throw new ToolFailure("Specify categoriesA or elementIdsA.");
             if (idsB.Count == 0 && categoriesB.Count == 0)
-                throw new ToolFailure("Укажи categoriesB или elementIdsB.");
+                throw new ToolFailure("Specify categoriesB or elementIdsB.");
             HashSet<long> setA = idsA.Count > 0 ? new HashSet<long>(idsA) : null;
             HashSet<long> setB = idsB.Count > 0 ? new HashSet<long>(idsB) : null;
             List<Element> listA;
@@ -1012,11 +1012,11 @@ namespace RevitIntelligentChat.Plugin.Revit
                 }
                 catch (Exception)
                 {
-                    // элемент без объёмной геометрии не участвует в проверке пересечений
+                    // an element without solid geometry does not participate in the intersection check
                 }
             }
-            return RevitReadResult.FromTable(new RevitTable("Пересечения элементов", new[] { "elementIdA", "categoryA", "nameA", "elementIdB", "categoryB", "nameB" }, rows,
-                rows.Count >= maxResults ? "Достигнут предел maxResults=" + maxResults + ": показаны не все пересечения." : null));
+            return RevitReadResult.FromTable(new RevitTable("Element intersections", new[] { "elementIdA", "categoryA", "nameA", "elementIdB", "categoryB", "nameB" }, rows,
+                rows.Count >= maxResults ? "Reached maxResults=" + maxResults + " limit: not all intersections are shown." : null));
         }
 
         // ---- capture_view ----
@@ -1026,7 +1026,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             var doc = RequireDoc(app);
             var view = ResolveView(doc, args);
             if (view == null)
-                throw new ToolFailure("Не удалось определить вид для снимка.");
+                throw new ToolFailure("Could not resolve the view to capture.");
             var pixelSize = Math.Max(400, Math.Min(4000, Int(args, "pixelSize", 1600)));
             var format = (Str(args, "format", "png") ?? "png").ToLowerInvariant();
             var jpeg = format == "jpg" || format == "jpeg";
@@ -1048,7 +1048,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 doc.ExportImage(options);
                 var files = Directory.GetFiles(tempDir).Where(f => f.EndsWith(".png", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".jpeg", StringComparison.OrdinalIgnoreCase)).ToList();
                 if (files.Count == 0)
-                    throw new ToolFailure("Revit не создал файл изображения для вида «" + view.Name + "». Возможно, вид нельзя экспортировать (шаблон запрещает или вид пуст).");
+                    throw new ToolFailure("Revit did not create an image file for view \"" + view.Name + "\". The view may not be exportable (blocked by a template or empty).");
                 var bytes = File.ReadAllBytes(files[0]);
                 var mime = jpeg ? "image/jpeg" : "image/png";
                 var result = RevitReadResult.FromJson(new JObject
@@ -1057,9 +1057,9 @@ namespace RevitIntelligentChat.Plugin.Revit
                     ["viewName"] = view.Name ?? "",
                     ["width"] = pixelSize,
                     ["format"] = jpeg ? "jpg" : "png",
-                    ["note"] = "Картинка вида приложена к ответу как изображение; если модель не поддерживает изображения, текстовое описание вида — в этом JSON.",
+                    ["note"] = "The view image is attached to the response as an image; if the model does not support images, the text description of the view is in this JSON.",
                 });
-                result.Images = new List<RevitImage> { new RevitImage(mime, bytes, "Вид «" + (view.Name ?? "") + "»") };
+                result.Images = new List<RevitImage> { new RevitImage(mime, bytes, "View \"" + (view.Name ?? "") + "\"") };
                 return result;
             }
             finally

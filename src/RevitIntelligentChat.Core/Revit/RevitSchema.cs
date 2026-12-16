@@ -3,7 +3,7 @@ using Newtonsoft.Json.Linq;
 
 namespace RevitIntelligentChat.Core.Revit
 {
-    /// <summary>Короткие конструкторы JSON-схем аргументов инструментов Revit.</summary>
+    /// <summary>Short builders for JSON schemas of Revit tool arguments.</summary>
     internal static class RevitSchema
     {
         public static JObject Str(string description) => new JObject { ["type"] = "string", ["description"] = description };
@@ -26,25 +26,25 @@ namespace RevitIntelligentChat.Core.Revit
         };
 
         public static JObject Ids(string description) => Array(Int("ElementId"), description);
-        public static JObject Strs(string description) => Array(Str("Значение"), description);
+        public static JObject Strs(string description) => Array(Str("Value"), description);
 
         public static JObject Point(string description) => new JObject
         {
             ["type"] = "object",
-            ["description"] = description + " в миллиметрах: {x, y, z}; z можно не указывать (0)",
-            ["properties"] = new JObject { ["x"] = Num("X, мм"), ["y"] = Num("Y, мм"), ["z"] = Num("Z, мм") },
+            ["description"] = description + " in millimeters: {x, y, z}; z may be omitted (0)",
+            ["properties"] = new JObject { ["x"] = Num("X, mm"), ["y"] = Num("Y, mm"), ["z"] = Num("Z, mm") },
             ["required"] = new JArray("x", "y"),
         };
 
         public static JObject Vector(string description) => new JObject
         {
             ["type"] = "object",
-            ["description"] = description + " в миллиметрах: {x, y, z}",
-            ["properties"] = new JObject { ["x"] = Num("X, мм"), ["y"] = Num("Y, мм"), ["z"] = Num("Z, мм") },
+            ["description"] = description + " in millimeters: {x, y, z}",
+            ["properties"] = new JObject { ["x"] = Num("X, mm"), ["y"] = Num("Y, mm"), ["z"] = Num("Z, mm") },
             ["required"] = new JArray("x", "y"),
         };
 
-        public static JObject Points(string description) => Array(Point("Точка"), description);
+        public static JObject Points(string description) => Array(Point("Point"), description);
 
         public static JObject Object(IEnumerable<KeyValuePair<string, JObject>> properties, params string[] required)
         {

@@ -12,109 +12,109 @@ namespace RevitIntelligentChat.Core.Revit
             const string g = RevitToolGroups.Analysis;
 
             yield return ReadTool(g, "model_statistics",
-                "Состав модели: число элементов и типов, сгруппированное по категориям (по умолчанию), семействам, типам или уровням. Возвращает набор sN с колонками group, instances, types. Для больших моделей укажи категории или уменьши охват.",
+                "Model composition: element and type counts grouped by categories (default), families, types or levels. Returns a set sN with columns group, instances, types. For large models specify categories or narrow the scope.",
                 ToolArgs.Schema(new JObject
                 {
-                    ["by"] = Enum("Группировка", "category", "family", "type", "level"),
-                    ["categories"] = Strs("Ограничить категориями"),
-                    ["limit"] = Int("Сколько групп показать (по умолчанию 200)"),
+                    ["by"] = Enum("Grouping", "category", "family", "type", "level"),
+                    ["categories"] = Strs("Limit to categories"),
+                    ["limit"] = Int("Number of groups to show (default 200)"),
                 }),
                 (args, ct) => ReadFromGateway("model_statistics", args, ct));
 
             yield return ReadTool(g, "model_health",
-                "Сводка здоровья модели: число и топ предупреждений, встроенные семейства, импортированные CAD-элементы, выгруженные связи, число видов, листов, таблиц, рабочих наборов, неразмещённые виды и помещения. Возвращает компактный JSON — начни проверку модели с него, затем углубляйся list_warnings, audit_families, find_duplicates, parameter_fill_check.",
+                "Model health summary: warning count and top warnings, in-place families, imported CAD elements, unloaded links, counts of views, sheets, schedules and worksets, unplaced views and rooms. Returns compact JSON — start the model check with it, then dig deeper with list_warnings, audit_families, find_duplicates, parameter_fill_check.",
                 ToolArgs.Schema(new JObject()),
                 (args, ct) => ReadFromGateway("model_health", args, ct));
 
             yield return ReadTool(g, "parameter_fill_check",
-                "Заполненность параметров: по категориям categories (и, если задано, параметрам parameters и уровню level) считает всего элементов, заполнено и процент. Возвращает набор sN: category, parameter, total, filled, percent. Если parameters не заданы, берутся параметры, доступные элементам категории (не более 40 на категорию).",
+                "Parameter completeness: for categories categories (and, if specified, parameters parameters and level level) counts total elements, filled and percent. Returns a set sN: category, parameter, total, filled, percent. If parameters is not specified, parameters available to category elements are used (at most 40 per category).",
                 ToolArgs.Schema(new JObject
                 {
-                    ["categories"] = Strs("Категории: OST_Doors, Doors, «Двери» и т. п."),
-                    ["parameters"] = Strs("Имена параметров, BuiltInParameter или GUID; по умолчанию все доступные"),
-                    ["level"] = Str("Уровень для фильтра элементов"),
+                    ["categories"] = Strs("Categories: OST_Doors, Doors, “Doors”, etc."),
+                    ["parameters"] = Strs("Parameter names, BuiltInParameter or GUID; default all available"),
+                    ["level"] = Str("Level to filter elements by"),
                 }, "categories"),
                 (args, ct) => ReadFromGateway("parameter_fill_check", args, ct));
 
             yield return ReadTool(g, "find_duplicates",
-                "Найти дубликаты значений параметра parameter (например, Mark, Номер, Name) у элементов категорий categories (или всех подходящих). ignoreEmpty=true (по умолчанию) пропускает пустые значения. Возвращает набор sN: value, count, elementIds.",
+                "Find duplicate values of parameter parameter (e.g. Mark, Number, Name) on elements of categories categories (or all matching). ignoreEmpty=true (default) skips empty values. Returns a set sN: value, count, elementIds.",
                 ToolArgs.Schema(new JObject
                 {
-                    ["categories"] = Strs("Категории: OST_Doors, Doors, «Двери» и т. п."),
-                    ["parameter"] = Str("Имя параметра, BuiltInParameter или GUID"),
-                    ["ignoreEmpty"] = Bool("Пропускать пустые значения (по умолчанию true)"),
-                    ["limit"] = Int("Сколько групп дубликатов показать (по умолчанию 100)"),
+                    ["categories"] = Strs("Categories: OST_Doors, Doors, “Doors”, etc."),
+                    ["parameter"] = Str("Parameter name, BuiltInParameter or GUID"),
+                    ["ignoreEmpty"] = Bool("Skip empty values (default true)"),
+                    ["limit"] = Int("Number of duplicate groups to show (default 100)"),
                 }, "parameter"),
                 (args, ct) => ReadFromGateway("find_duplicates", args, ct));
 
             yield return ReadTool(g, "audit_naming",
-                "Проверка именования: kind=sheet|view|level|grid|family|type. Ищет пустые имена, лишние пробелы, дубликаты имён и (если задан pattern — регулярное выражение .NET) имена, не подходящие под шаблон. Возвращает набор sN: kind, id, name, issue.",
+                "Naming check: kind=sheet|view|level|grid|family|type. Finds empty names, extra spaces, duplicate names and (if pattern is set — a .NET regular expression) names not matching the pattern. Returns a set sN: kind, id, name, issue.",
                 ToolArgs.Schema(new JObject
                 {
-                    ["kind"] = Enum("Что проверять", "sheet", "view", "level", "grid", "family", "type"),
-                    ["pattern"] = Str("Регулярное выражение, которому должно соответствовать имя"),
-                    ["limit"] = Int("Сколько проблем показать (по умолчанию 200)"),
+                    ["kind"] = Enum("What to check", "sheet", "view", "level", "grid", "family", "type"),
+                    ["pattern"] = Str("Regular expression the name must match"),
+                    ["limit"] = Int("Number of issues to show (default 200)"),
                 }, "kind"),
                 (args, ct) => ReadFromGateway("audit_naming", args, ct));
 
             yield return ReadTool(g, "find_untagged",
-                "Найти элементы на виде viewId (по умолчанию активный), у которых нет марки: в categories (если не заданы — модели категории, для которых есть марки на виде) или всех подходящих. Возвращает набор sN: elementId, category, name. onlyVisible=true учитывает только видимые на виде элементы.",
+                "Find elements in view viewId (default active) that have no tag: in categories (if not specified — model categories that have tags in the view) or all matching. Returns a set sN: elementId, category, name. onlyVisible=true considers only elements visible in the view.",
                 ToolArgs.Schema(new JObject
                 {
-                    ["viewId"] = Int("ElementId вида; по умолчанию активный"),
-                    ["categories"] = Strs("Категории для проверки"),
-                    ["limit"] = Int("Сколько элементов показать (по умолчанию 500)"),
+                    ["viewId"] = Int("View ElementId; default active"),
+                    ["categories"] = Strs("Categories to check"),
+                    ["limit"] = Int("Number of elements to show (default 500)"),
                 }),
                 (args, ct) => ReadFromGateway("find_untagged", args, ct));
 
             yield return ReadTool(g, "get_quantities",
-                "Объёмы, площади и длины материалов модели: группировка groupBy=category|type|level|material (по умолчанию category), фильтр по categories и level. Возвращает набор sN: group, elements, volume_m3, area_m2, length_m. Считается по геометрии элементов Revit (GetMaterialVolume/GetMaterialArea), поэтому для многослойных конструкций объёмы распределены по материалам; при groupBy=material в group — имя материала.",
+                "Volumes, areas and lengths of model materials: grouping groupBy=category|type|level|material (default category), filter by categories and level. Returns a set sN: group, elements, volume_m3, area_m2, length_m. Computed from Revit element geometry (GetMaterialVolume/GetMaterialArea), so for multilayer constructions volumes are distributed by material; with groupBy=material, group is the material name.",
                 ToolArgs.Schema(new JObject
                 {
-                    ["categories"] = Strs("Категории: OST_Walls, Floors, «Стены» и т. п."),
-                    ["level"] = Str("Имя или id уровня"),
-                    ["groupBy"] = Enum("Группировка", "category", "type", "level", "material"),
+                    ["categories"] = Strs("Categories: OST_Walls, Floors, “Walls”, etc."),
+                    ["level"] = Str("Level name or id"),
+                    ["groupBy"] = Enum("Grouping", "category", "type", "level", "material"),
                 }),
                 (args, ct) => ReadFromGateway("get_quantities", args, ct));
 
             yield return ReadTool(g, "clash_detection",
-                "Найти жёсткие пересечения (коллизии) между двумя наборами элементов: категории categoriesA/categoriesB или списки elementIdsA/elementIdsB. Возвращает набор sN: elementIdA, categoryA, nameA, elementIdB, categoryB, nameB. maxResults ограничивает число пар (по умолчанию 100, до 500).",
+                "Find hard clashes (interferences) between two element sets: categories categoriesA/categoriesB or lists elementIdsA/elementIdsB. Returns a set sN: elementIdA, categoryA, nameA, elementIdB, categoryB, nameB. maxResults limits the number of pairs (default 100, up to 500).",
                 ToolArgs.Schema(new JObject
                 {
-                    ["categoriesA"] = Strs("Категории первого набора"),
-                    ["categoriesB"] = Strs("Категории второго набора"),
-                    ["elementIdsA"] = Ids("ElementId первого набора"),
-                    ["elementIdsB"] = Ids("ElementId второго набора"),
-                    ["maxResults"] = Int("Сколько пар вернуть (по умолчанию 100, до 500)"),
+                    ["categoriesA"] = Strs("Categories of the first set"),
+                    ["categoriesB"] = Strs("Categories of the second set"),
+                    ["elementIdsA"] = Ids("ElementId of the first set"),
+                    ["elementIdsB"] = Ids("ElementId of the second set"),
+                    ["maxResults"] = Int("Number of pairs to return (default 100, up to 500)"),
                 }),
                 (args, ct) => ReadFromGateway("clash_detection", args, ct));
 
             yield return ReadTool(g, "get_geometry",
-                "Геометрия элементов (до 50 id, или elementIds): габарит в мм (min, max, size), расположение (точка или концы кривой), длина кривых мм, число тел и граней, объём м³, площадь м², центроид, материалы. Возвращает JSON-массив по элементам.",
+                "Element geometry (up to 50 ids, or elementIds): bounding box in mm (min, max, size), location (point or curve ends), curve length in mm, number of solids and faces, volume m³, area m², centroid, materials. Returns a JSON array per element.",
                 ToolArgs.Schema(new JObject
                 {
-                    ["elementIds"] = Ids("ElementId элементов (до 50)"),
-                    ["includeSolids"] = Bool("Добавить сведения о телах и гранях (по умолчанию false)"),
+                    ["elementIds"] = Ids("ElementId of elements (up to 50)"),
+                    ["includeSolids"] = Bool("Add solid and face details (default false)"),
                 }, "elementIds"),
                 (args, ct) => ReadFromGateway("get_geometry", args, ct));
 
             yield return ReadTool(g, "measure_distance",
-                "Расстояние между двумя элементами (fromElementId, toElementId — по ближайшим точкам габаритов и геометрии) или двумя точками (from, to в мм). Возвращает distanceMm и разницу по X/Y/Z в мм, ближайшие точки.",
+                "Distance between two elements (fromElementId, toElementId — by nearest points of their bounding boxes and geometry) or between two points (from, to in mm). Returns distanceMm and the X/Y/Z difference in mm, and the nearest points.",
                 ToolArgs.Schema(new JObject
                 {
-                    ["fromElementId"] = Int("ElementId первого элемента"),
-                    ["toElementId"] = Int("ElementId второго элемента"),
-                    ["from"] = Point("Первая точка, мм"),
-                    ["to"] = Point("Вторая точка, мм"),
+                    ["fromElementId"] = Int("ElementId of the first element"),
+                    ["toElementId"] = Int("ElementId of the second element"),
+                    ["from"] = Point("First point, mm"),
+                    ["to"] = Point("Second point, mm"),
                 }),
                 (args, ct) => ReadFromGateway("measure_distance", args, ct));
 
             yield return ReadTool(g, "analyze_sheet_layout",
-                "Проверка компоновки листов: перекрывающиеся видовые экраны, видовые экраны за пределами листа, пустые листы, неразмещённые виды. sheetId ограничивает одним листом; иначе проверяются все листы. Возвращает набор sN: sheetId, sheetNumber, sheetName, issue, viewportId, viewId, detail.",
+                "Sheet layout check: overlapping viewports, viewports outside the sheet, empty sheets, unplaced views. sheetId limits the check to one sheet; otherwise all sheets are checked. Returns a set sN: sheetId, sheetNumber, sheetName, issue, viewportId, viewId, detail.",
                 ToolArgs.Schema(new JObject
                 {
-                    ["sheetId"] = Int("ElementId листа (необязательно)"),
-                    ["limit"] = Int("Сколько проблем показать (по умолчанию 300)"),
+                    ["sheetId"] = Int("Sheet ElementId (optional)"),
+                    ["limit"] = Int("Number of issues to show (default 300)"),
                 }),
                 (args, ct) => ReadFromGateway("analyze_sheet_layout", args, ct));
         }

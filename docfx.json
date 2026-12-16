@@ -1,0 +1,14 @@
+{
+  "build": {
+    "content": [
+      { "src": "docs", "files": ["*.md", "toc.yml"] }
+    ],
+    "output": "_site",
+    "globalMetadata": {
+      "_appTitle": "RevitIntelligentChat",
+      "_appFooter": "RevitIntelligentChat is licensed under the Apache License 2.0. Not affiliated with Autodesk.",
+      "_enableSearch": true
+    },
+    "template": ["default", "modern"]
+  }
+}

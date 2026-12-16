@@ -4,6 +4,12 @@ An AI agent for Autodesk Revit as a dockable panel: it sees the active model, se
 
 The design follows [PilotIntelligentChat](https://github.com/PilotOpenTools/PilotIntelligentChat): the shared chat comes from `NetIntelligentChat.Sources` `0.1.10`, while the Revit layer (tools, Revit API gateway, profile, and localization) is implemented in this repository. Knowledge base integration is supported through NetIntelligentChat MCP extensions (EzRag).
 
+[![CI](https://github.com/mahach666/RevitIntelligentChat/actions/workflows/ci.yml/badge.svg)](https://github.com/mahach666/RevitIntelligentChat/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/mahach666/RevitIntelligentChat)](https://github.com/mahach666/RevitIntelligentChat/releases)
+[![Docs](https://github.com/mahach666/RevitIntelligentChat/actions/workflows/docs.yml/badge.svg)](https://mahach666.github.io/RevitIntelligentChat/)
+
+Documentation: https://mahach666.github.io/RevitIntelligentChat/
+
 ## Features
 
 - Dockable panel on the right in Revit (falls back to a separate window if registration fails), a **Chat with AI** button on the **RevitIntelligentChat** tab. Chat theme and language follow Revit by default.
@@ -62,7 +68,7 @@ Ready-to-install MSI files are attached to [GitHub Releases](https://github.com/
 
 - `.github/workflows/ci.yml` — runs the Core tests and builds the plugin and MSI for every Revit version (2020–2027) on pushes and pull requests.
 - `.github/workflows/release.yml` — triggered by `v*` tags or manually; builds all eight MSI packages and publishes a GitHub Release with them.
-- `.github/workflows/pages.yml` — builds `docs/` with Jekyll and deploys it to GitHub Pages: **https://mahach666.github.io/RevitIntelligentChat/**.
+- `.github/workflows/docs.yml` — builds `docs/` with DocFX (`docfx.json`, `.config/dotnet-tools.json`) and deploys it to GitHub Pages: **https://mahach666.github.io/RevitIntelligentChat/**.
 
 ## Quick Start
 
@@ -76,13 +82,12 @@ Details: [docs/usage.md](docs/usage.md).
 
 ## Documentation
 
-- [docs/architecture.md](docs/architecture.md) — architecture, flows, transactions, compatibility with Newtonsoft.Json and Revit versions.
-- [docs/usage.md](docs/usage.md) — installation, setup, operating modes, EzRag knowledge base, troubleshooting.
-- [docs/tools.md](docs/tools.md) — reference for all 112 tools with parameters and descriptions.
-- [docs/mcp-research.md](docs/mcp-research.md) — overview of popular Revit MCP servers, decompilation results of NonicaTab PRO, what was borrowed from them, and which gaps were closed.
-- [docs/security.md](docs/security.md) — threat model and safeguards.
-- [docs/testing.md](docs/testing.md) — what and how it was tested, including live runs in Revit 2020–2024 and 2027.
-- [Online documentation](https://mahach666.github.io/RevitIntelligentChat/) — the same docs published with GitHub Pages.
+- [Architecture](https://mahach666.github.io/RevitIntelligentChat/architecture.html) — architecture, flows, transactions, compatibility with Newtonsoft.Json and Revit versions.
+- [Usage](https://mahach666.github.io/RevitIntelligentChat/usage.html) — installation, setup, operating modes, EzRag knowledge base, troubleshooting.
+- [Tool catalog](https://mahach666.github.io/RevitIntelligentChat/tools.html) — reference for all 112 tools with parameters and descriptions.
+- [MCP research](https://mahach666.github.io/RevitIntelligentChat/mcp-research.html) — overview of popular Revit MCP servers, decompilation results of NonicaTab PRO, what was borrowed from them, and which gaps were closed.
+- [Security](https://mahach666.github.io/RevitIntelligentChat/security.html) — threat model and safeguards.
+- [Testing](https://mahach666.github.io/RevitIntelligentChat/testing.html) — what and how it was tested, including live runs in Revit 2020–2024 and 2027.
 - [CHANGELOG.md](CHANGELOG.md) — change history.
 
 ## License

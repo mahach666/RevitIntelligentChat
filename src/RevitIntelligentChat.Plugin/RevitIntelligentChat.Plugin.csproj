@@ -1,0 +1,174 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Модуль Autodesk Revit: многоцелевая сборка под версии 2020–2027 (net48 / net8.0-windows / net10.0-windows).
+    Общий чат (NetIntelligentChat.Sources: ядро, окна, модули) и инструменты Revit (RevitIntelligentChat.Core)
+    компилируются в эту же сборку исходниками: в папке модуля остаётся одна сборка RevitIntelligentChat.dll.
+    Newtonsoft.Json вшивается ресурсом и поднимается EmbeddedLibraries, если Revit не дал подходящую версию.
+  -->
+  <PropertyGroup>
+    <Configurations>Debug;Release;Debug R20;Debug R21;Debug R22;Debug R23;Debug R24;Debug R25;Debug R26;Debug R27;Release R20;Release R21;Release R22;Release R23;Release R24;Release R25;Release R26;Release R27</Configurations>
+    <PlatformTarget>x64</PlatformTarget>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <AssemblyName>RevitIntelligentChat</AssemblyName>
+    <RootNamespace>RevitIntelligentChat.Plugin</RootNamespace>
+    <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
+    <Product>RevitIntelligentChat</Product>
+    <Description>Чат с ИИ-агентом внутри Autodesk Revit</Description>
+    <Deterministic>true</Deterministic>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="$(Configuration.Contains('R20'))">
+    <RevitVersion>2020</RevitVersion>
+    <RevitApiVersion>2020.2.90</RevitApiVersion>
+    <TargetFramework>net48</TargetFramework>
+    <DefineConstants>$(DefineConstants);REVIT2020</DefineConstants>
+  </PropertyGroup>
+  <PropertyGroup Condition="$(Configuration.Contains('R21'))">
+    <RevitVersion>2021</RevitVersion>
+    <RevitApiVersion>2021.1.100</RevitApiVersion>
+    <TargetFramework>net48</TargetFramework>
+    <DefineConstants>$(DefineConstants);REVIT2021;REVIT2021_OR_LATER</DefineConstants>
+  </PropertyGroup>
+  <PropertyGroup Condition="$(Configuration.Contains('R22'))">
+    <RevitVersion>2022</RevitVersion>
+    <RevitApiVersion>2022.1.80</RevitApiVersion>
+    <TargetFramework>net48</TargetFramework>
+    <DefineConstants>$(DefineConstants);REVIT2022;REVIT2021_OR_LATER;REVIT2022_OR_LATER</DefineConstants>
+  </PropertyGroup>
+  <PropertyGroup Condition="$(Configuration.Contains('R23'))">
+    <RevitVersion>2023</RevitVersion>
+    <RevitApiVersion>2023.1.90</RevitApiVersion>
+    <TargetFramework>net48</TargetFramework>
+    <DefineConstants>$(DefineConstants);REVIT2023;REVIT2021_OR_LATER;REVIT2022_OR_LATER;REVIT2023_OR_LATER</DefineConstants>
+  </PropertyGroup>
+  <PropertyGroup Condition="$(Configuration.Contains('R24'))">
+    <RevitVersion>2024</RevitVersion>
+    <RevitApiVersion>2024.3.60</RevitApiVersion>
+    <TargetFramework>net48</TargetFramework>
+    <DefineConstants>$(DefineConstants);REVIT2024;REVIT2021_OR_LATER;REVIT2022_OR_LATER;REVIT2023_OR_LATER;REVIT2024_OR_LATER</DefineConstants>
+  </PropertyGroup>
+  <PropertyGroup Condition="$(Configuration.Contains('R25'))">
+    <RevitVersion>2025</RevitVersion>
+    <RevitApiVersion>2025.4.60</RevitApiVersion>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <DefineConstants>$(DefineConstants);REVIT2025;REVIT2021_OR_LATER;REVIT2022_OR_LATER;REVIT2023_OR_LATER;REVIT2024_OR_LATER;REVIT2025_OR_LATER</DefineConstants>
+  </PropertyGroup>
+  <PropertyGroup Condition="$(Configuration.Contains('R26'))">
+    <RevitVersion>2026</RevitVersion>
+    <RevitApiVersion>2026.4.10</RevitApiVersion>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <DefineConstants>$(DefineConstants);REVIT2026;REVIT2021_OR_LATER;REVIT2022_OR_LATER;REVIT2023_OR_LATER;REVIT2024_OR_LATER;REVIT2025_OR_LATER;REVIT2026_OR_LATER</DefineConstants>
+  </PropertyGroup>
+  <PropertyGroup Condition="$(Configuration.Contains('R27'))">
+    <RevitVersion>2027</RevitVersion>
+    <RevitApiVersion>2027.2.0</RevitApiVersion>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <DefineConstants>$(DefineConstants);REVIT2027;REVIT2021_OR_LATER;REVIT2022_OR_LATER;REVIT2023_OR_LATER;REVIT2024_OR_LATER;REVIT2025_OR_LATER;REVIT2026_OR_LATER;REVIT2027_OR_LATER</DefineConstants>
+  </PropertyGroup>
+  <!-- Обычные Debug/Release без года собирают Revit 2025 (удобно для IDE и dotnet build по умолчанию). -->
+  <PropertyGroup Condition="'$(RevitVersion)' == ''">
+    <RevitVersion>2025</RevitVersion>
+    <RevitApiVersion>2025.4.60</RevitApiVersion>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <DefineConstants>$(DefineConstants);REVIT2025;REVIT2021_OR_LATER;REVIT2022_OR_LATER;REVIT2023_OR_LATER;REVIT2024_OR_LATER;REVIT2025_OR_LATER</DefineConstants>
+  </PropertyGroup>
+  <PropertyGroup>
+    <OutputPath>bin\$(Configuration.Split(' ')[0])\$(RevitVersion)\</OutputPath>
+    <IntellisenseXmlDocument Condition="false">true</IntellisenseXmlDocument>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!--
+      Компилируемся против 13.0.1 — минимальной версии 13.x, уже загружаемой в Revit 2023–2027 под идентичностью
+      13.0.0.0 (в 13.0.1–13.0.3 нет перегруза ToString(Formatting), см. Hosting/NewtonsoftCompat.cs).
+      В Revit 2020–2022 эта же сборка поднимается из встроенного ресурса через EmbeddedLibraries.
+    -->
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.1" PrivateAssets="all" ExcludeAssets="runtime" GeneratePathProperty="true" />
+    <PackageReference Include="NetIntelligentChat.Sources" Version="$(NicVersion)" PrivateAssets="all" />
+    <PackageReference Include="Nice3point.Revit.Api.RevitAPI" Version="$(RevitApiVersion)" PrivateAssets="all" ExcludeAssets="runtime" />
+    <PackageReference Include="Nice3point.Revit.Api.RevitAPIUI" Version="$(RevitApiVersion)" PrivateAssets="all" ExcludeAssets="runtime" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Исходники ядра Revit-инструментов компилируются в сборку модуля (как в PilotIntelligentChat). -->
+    <Compile Include="..\RevitIntelligentChat.Core\**\*.cs" Exclude="..\RevitIntelligentChat.Core\obj\**;..\RevitIntelligentChat.Core\bin\**" LinkBase="RevitCore" />
+  </ItemGroup>
+
+  <!--
+    В net48 эталонная сборка System.Net.Http имеет версию 4.2.0.0, а Revit 2020–2024 держит в процессе 4.0.0.0:
+    без перенаправления Revit пишет «Assembly version conflict» и сетевые инструменты могут не загрузиться.
+    Собираемся против System.Net.Http 4.0.0.0 из .NET Framework на этой машине (на других ОС просто пропускаем).
+  -->
+  <Target Name="UseFrameworkSystemNetHttp" BeforeTargets="ResolveAssemblyReferences" Condition="'$(TargetFramework)' == 'net48' And Exists('$(WINDIR)\Microsoft.NET\Framework64\v4.0.30319\System.Net.Http.dll')">
+    <ItemGroup>
+      <Reference Remove="System.Net.Http" />
+      <Reference Include="System.Net.Http">
+        <HintPath>$(WINDIR)\Microsoft.NET\Framework64\v4.0.30319\System.Net.Http.dll</HintPath>
+        <Private>false</Private>
+      </Reference>
+    </ItemGroup>
+  </Target>
+
+  <!-- Newtonsoft.Json вшивается в сборку: в Revit 2020/2022 лежит 9/11 версия, а чату нужна 13.x -->
+  <ItemGroup Condition="'$(TargetFramework)' == 'net48'">
+    <EmbeddedResource Include="$(PkgNewtonsoft_Json)\lib\net45\Newtonsoft.Json.dll" LogicalName="RevitIntelligentChat.Libs.Newtonsoft.Json.dll" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' != 'net48'">
+    <EmbeddedResource Include="$(PkgNewtonsoft_Json)\lib\netstandard2.0\Newtonsoft.Json.dll" LogicalName="RevitIntelligentChat.Libs.Newtonsoft.Json.dll" />
+  </ItemGroup>
+
+  <!-- Прочие библиотеки, которые NuGet копирует рядом (ProtectedData на .NET 8+), тоже вшиваем: путь к ним не нужен. -->
+  <Target Name="EmbedLibraries" BeforeTargets="AssignTargetPaths;GenerateAdditionalSources" DependsOnTargets="ResolveReferences">
+    <ItemGroup>
+      <LibraryToEmbed Include="@(ReferenceCopyLocalPaths)" Condition="'%(Extension)' == '.dll'" />
+      <EmbeddedResource Include="@(LibraryToEmbed)" LogicalName="RevitIntelligentChat.Libs.%(Filename)%(Extension)" />
+    </ItemGroup>
+  </Target>
+
+  <ItemGroup>
+    <None Include="RevitIntelligentChat.addin.template" CopyToOutputDirectory="Never" />
+  </ItemGroup>
+
+  <!-- Манифест в выходной папке переносимый: путь к DLL относительно Addins\<год> (как при установке). -->
+  <Target Name="WriteAddinManifest" AfterTargets="Build">
+    <PropertyGroup>
+      <_AddinTemplate>$([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)\RevitIntelligentChat.addin.template'))</_AddinTemplate>
+      <_AddinContent>$(_AddinTemplate.Replace('$AssemblyPath$', 'RevitIntelligentChat\RevitIntelligentChat.dll'))</_AddinContent>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(OutDir)RevitIntelligentChat.addin" Lines="$(_AddinContent)" Overwrite="true" />
+  </Target>
+
+  <!-- Debug-сборка сразу ставится в папку надстроек Revit нужной версии (для разработки и проверки).
+       Revit читает .addin из корня Addins\<год>, а сборки ищем в подпапке RevitIntelligentChat\ рядом. -->
+  <Target Name="DeployAddin" AfterTargets="Build" DependsOnTargets="WriteAddinManifest;NicCopyBridge">
+    <PropertyGroup>
+      <_IsDebugConfig>$(Configuration.Contains('Debug'))</_IsDebugConfig>
+      <AddinRoot>$(AppData)\Autodesk\Revit\Addins\$(RevitVersion)</AddinRoot>
+      <AddinDir>$(AddinRoot)\RevitIntelligentChat</AddinDir>
+      <_DeployedTemplate>$([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)\RevitIntelligentChat.addin.template'))</_DeployedTemplate>
+      <_DeployedManifest>$(_DeployedTemplate.Replace('$AssemblyPath$', 'RevitIntelligentChat\RevitIntelligentChat.dll'))</_DeployedManifest>
+    </PropertyGroup>
+    <ItemGroup Condition="'$(_IsDebugConfig)' != 'true' And '$(DeployAddin)' != 'true'">
+      <_SkipDeploy Include="true" />
+    </ItemGroup>
+    <ItemGroup>
+      <AddinDeployFile Include="$(OutDir)RevitIntelligentChat.dll;$(OutDir)RevitIntelligentChat.pdb" />
+      <BridgeDeployFile Include="$(OutDir)bridge\*" />
+    </ItemGroup>
+    <MakeDir Directories="$(AddinRoot);$(AddinDir);$(AddinDir)\bridge" Condition="'@(_SkipDeploy)' == ''" />
+    <WriteLinesToFile File="$(AddinRoot)\RevitIntelligentChat.addin" Lines="$(_DeployedManifest)" Overwrite="true" Condition="'@(_SkipDeploy)' == ''" />
+    <Delete Files="$(AddinDir)\RevitIntelligentChat.addin" Condition="'@(_SkipDeploy)' == ''" />
+    <Copy SourceFiles="@(AddinDeployFile)" DestinationFolder="$(AddinDir)" SkipUnchangedFiles="false" Condition="'@(_SkipDeploy)' == ''" />
+    <Copy SourceFiles="@(BridgeDeployFile)" DestinationFolder="$(AddinDir)\bridge" SkipUnchangedFiles="true" Condition="'@(_SkipDeploy)' == '' And '@(BridgeDeployFile)' != ''" />
+  </Target>
+
+</Project>

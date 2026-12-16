@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Часть модуля без зависимостей от Revit API и WPF: инструменты Revit (RevitTools) и модель данных (IRevitGateway).
+       Ядро общего чата подключено пакетом NetIntelligentChat.Core (netstandard2.0), поэтому тесты идут на любой ОС.
+       В модуль клиента Revit попадают только файлы этой папки; окна и общий чат он берёт исходниками из NetIntelligentChat.Sources:
+       в папке модуля остаётся одна сборка. -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <RootNamespace>RevitIntelligentChat.Core</RootNamespace>
+    <AssemblyName>RevitIntelligentChat.Core</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Newtonsoft.Json приходит зависимостью пакета -->
+    <PackageReference Include="NetIntelligentChat.Core" Version="$(NicVersion)" />
+  </ItemGroup>
+
+</Project>

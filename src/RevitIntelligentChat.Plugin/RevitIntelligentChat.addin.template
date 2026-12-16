@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RevitAddIns>
+  <AddIn Type="Application">
+    <Name>RevitIntelligentChat</Name>
+    <Assembly>$AssemblyPath$</Assembly>
+    <AddInId>8E7B4D3C-6D1F-4C2B-9A55-2F5C0E6D7A11</AddInId>
+    <FullClassName>RevitIntelligentChat.Plugin.Entry.RevitApp</FullClassName>
+    <VendorId>mahach666</VendorId>
+    <VendorDescription>RevitIntelligentChat - AI chat inside Autodesk Revit</VendorDescription>
+  </AddIn>
+</RevitAddIns>

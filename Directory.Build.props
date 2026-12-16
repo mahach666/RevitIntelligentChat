@@ -1,0 +1,24 @@
+<Project>
+
+  <PropertyGroup>
+    <Version>0.1.0</Version>
+    <!-- Версия общего чата (пакеты NetIntelligentChat.Core и NetIntelligentChat.Sources на nuget.org): одна на все проекты -->
+    <NicVersion>0.1.10</NicVersion>
+    <Authors>mahach666</Authors>
+    <Copyright>Copyright (c) 2026 mahach666</Copyright>
+    <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/mahach666/RevitIntelligentChat</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/mahach666/RevitIntelligentChat</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <LangVersion>10.0</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <!-- Сборка net48 на Linux (проверка в облаке) требует этого флага, на Windows он ничего не меняет -->
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+    <ContinuousIntegrationBuild Condition="'$(GITHUB_ACTIONS)' == 'true'">true</ContinuousIntegrationBuild>
+  </PropertyGroup>
+
+</Project>

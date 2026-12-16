@@ -44,10 +44,10 @@ jobs:
     name: Core tests
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Set up .NET
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6
         with:
           dotnet-version: |
             8.0.x
@@ -81,10 +81,10 @@ jobs:
           - year: 2027
             config: Release R27
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Set up .NET
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6
         with:
           dotnet-version: |
             8.0.x
@@ -97,7 +97,7 @@ jobs:
         run: dotnet build installer\RevitIntelligentChat.Installer.wixproj -c Release -p:RevitYear=${{ matrix.year }} -p:ProductVersion=${{ needs.meta.outputs.version }} --nologo
 
       - name: Upload MSI artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: msi-R${{ matrix.year }}
           path: installer/bin/x64/Release/*.msi
@@ -109,7 +109,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Download MSI artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           path: dist
           pattern: msi-*

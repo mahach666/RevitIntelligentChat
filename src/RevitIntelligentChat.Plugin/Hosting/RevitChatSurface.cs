@@ -98,7 +98,13 @@ namespace RevitIntelligentChat.Plugin.Hosting
                 {
                     // a window without an owner is also acceptable
                 }
-                _window.Closed += (s, e) => _windowOpen = false;
+                _window.Closed += (s, e) =>
+                {
+                    var closed = (Window)s;
+                    closed.Content = null;
+                    _windowOpen = false;
+                    if (ReferenceEquals(_window, closed)) _window = null;
+                };
             }
             else if (!ReferenceEquals(_window.Content, view))
             {

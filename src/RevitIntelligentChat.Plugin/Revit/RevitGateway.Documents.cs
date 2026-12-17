@@ -196,24 +196,50 @@ namespace RevitIntelligentChat.Plugin.Revit
             return new JObject { ["synchronized"] = true, ["title"] = doc.Title ?? "" };
         }
 
+        private RevitReadResult ListExportSetups(UIApplication app)
+        {
+            var doc = RequireDoc(app);
+            return RevitReadResult.FromJson(new JObject
+            {
+                ["dwg"] = new JArray(DWGExportOptions.GetPredefinedSetupNames(doc)),
+                ["dxf"] = new JArray(DXFExportOptions.GetPredefinedSetupNames(doc)),
+                ["dgn"] = new JArray(DGNExportOptions.GetPredefinedSetupNames(doc)),
+            });
+        }
+
         // ---- export_document ----
 
         private RevitWritePlan PrepareExportDocument(UIApplication app, JObject args)
         {
             var doc = RequireDoc(app);
             var format = RequiredStr(args, "format").ToLowerInvariant();
-            if (format != "pdf" && format != "dwg" && format != "dxf" && format != "ifc" && format != "gbxml" && format != "image")
-                throw new ToolFailure("format must be pdf, dwg, dxf, ifc, gbxml, or image.");
+            if (!new[] { "pdf", "dwg", "dxf", "dgn", "dwf", "dwfx", "sat", "fbx", "nwc", "stl", "obj", "step", "ifc", "gbxml", "image" }.Contains(format))
+                throw new ToolFailure("Unsupported export format: " + format);
             var folder = RequiredStr(args, "folder");
             var fileName = SafeFileName(Str(args, "fileName") ?? Path.GetFileNameWithoutExtension(doc.PathName ?? "") ?? doc.Title ?? "export");
+            var setup = Str(args, "exportSetup");
+            if (!string.IsNullOrWhiteSpace(setup) && format != "dwg" && format != "dxf" && format != "dgn")
+                throw new ToolFailure("exportSetup is supported for DWG, DXF and DGN only.");
             var targets = new List<long>();
             targets.AddRange(Ids(args, "viewIds"));
             targets.AddRange(Ids(args, "sheetIds"));
-            if ((format == "pdf" || format == "dwg" || format == "dxf" || format == "image") && targets.Count == 0)
+            var viewBased = new[] { "pdf", "dwg", "dxf", "dgn", "dwf", "dwfx", "sat", "fbx", "stl", "obj", "step", "image" }.Contains(format);
+            if (viewBased && targets.Count == 0)
             {
                 if (doc.ActiveView == null) throw new ToolFailure("There is no active view to export.");
                 targets.Add(IdValue(doc.ActiveView.Id));
             }
+            targets = targets.Distinct().ToList();
+            if ((format == "ifc" || format == "gbxml") && targets.Count > 0)
+                throw new ToolFailure("This format does not accept viewIds or sheetIds.");
+            if ((format == "stl" || format == "obj" || format == "step") && targets.Count != 1)
+                throw new ToolFailure(format.ToUpperInvariant() + " export requires exactly one 3D view.");
+            if (format == "nwc" && targets.Count > 1)
+                throw new ToolFailure("NWC accepts at most one 3D view.");
+            if ((format == "sat" || format == "fbx" || format == "nwc" || format == "stl" || format == "obj" || format == "step") && targets.Any(id => !(doc.GetElement(MakeId(id)) is View3D)))
+                throw new ToolFailure(format.ToUpperInvariant() + " requires 3D views.");
+            if (format == "nwc" && !OptionalFunctionalityUtils.IsNavisworksExporterAvailable())
+                throw new ToolFailure("The Navisworks exporter is not installed for this Revit version.");
             foreach (var id in targets)
             {
                 if (!(doc.GetElement(MakeId(id)) is View))
@@ -221,6 +247,15 @@ namespace RevitIntelligentChat.Plugin.Revit
             }
             if (format == "image" && targets.Count != 1)
                 throw new ToolFailure("To export an image, specify exactly one view or sheet (viewIds/sheetIds).");
+#if !REVIT2021_OR_LATER
+            if (format == "stl") throw new ToolFailure("STL export requires Revit 2021.1 or later.");
+#endif
+#if !REVIT2023_OR_LATER
+            if (format == "obj") throw new ToolFailure("OBJ export requires Revit 2023 or later.");
+#endif
+#if !REVIT2025_OR_LATER
+            if (format == "step") throw new ToolFailure("STEP export requires Revit 2025 or later.");
+#endif
 #if !REVIT2022_OR_LATER
             if (format == "pdf")
                 throw new ToolFailure("PDF export via the Revit API is available starting with Revit 2022. In this version, use DWG/DXF export or printing.");
@@ -231,6 +266,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 "Export " + format.ToUpperInvariant() + " to folder: " + folder,
                 "Base file name: " + fileName,
             };
+            if (!string.IsNullOrWhiteSpace(setup)) lines.Add("Export setup: " + setup);
             if (targets.Count > 0)
             {
                 lines.Add("Views/sheets: " + targets.Count);
@@ -245,6 +281,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 ["fileName"] = fileName,
                 ["targets"] = ToJArray(targets),
                 ["pixelSize"] = pixelSize,
+                ["exportSetup"] = setup,
             });
         }
 
@@ -273,36 +310,86 @@ namespace RevitIntelligentChat.Plugin.Revit
             var targets = Ids(payload, "targets");
             Directory.CreateDirectory(folder);
             var before = SnapshotFolder(folder);
-            var preExisting = new HashSet<string>(before, StringComparer.OrdinalIgnoreCase);
+            var timestamps = before.ToDictionary(f => f, f => File.GetLastWriteTimeUtc(f), StringComparer.OrdinalIgnoreCase);
+            var succeeded = true;
             var targetIds = targets.Select(MakeId).ToList();
+            var setup = (string)payload["exportSetup"];
             if (format == "pdf")
             {
 #if REVIT2022_OR_LATER
                 var options = new PDFExportOptions { FileName = fileName, Combine = true, StopOnError = false };
-                doc.Export(folder, targetIds, options);
+                succeeded = doc.Export(folder, targetIds, options);
 #endif
             }
             else if (format == "dwg")
             {
-                var options = new DWGExportOptions();
+                var options = string.IsNullOrWhiteSpace(setup) ? new DWGExportOptions() : DWGExportOptions.GetPredefinedOptions(doc, setup);
                 if (targetIds.Count > 0)
-                    doc.Export(folder, fileName, targetIds, options);
+                    succeeded = doc.Export(folder, fileName, targetIds, options);
             }
             else if (format == "dxf")
             {
-                var options = new DXFExportOptions();
+                var options = string.IsNullOrWhiteSpace(setup) ? new DXFExportOptions() : DXFExportOptions.GetPredefinedOptions(doc, setup);
                 if (targetIds.Count > 0)
-                    doc.Export(folder, fileName, targetIds, options);
+                    succeeded = doc.Export(folder, fileName, targetIds, options);
+            }
+            else if (format == "dgn")
+                succeeded = doc.Export(folder, fileName, targetIds, string.IsNullOrWhiteSpace(setup) ? new DGNExportOptions() : DGNExportOptions.GetPredefinedOptions(doc, setup));
+            else if (format == "sat")
+                succeeded = doc.Export(folder, fileName, targetIds, new SATExportOptions());
+            else if (format == "dwf" || format == "dwfx" || format == "fbx")
+            {
+                var views = new ViewSet();
+                foreach (var id in targetIds) views.Insert((View)doc.GetElement(id));
+                if (format == "dwf" || format == "dwfx")
+                {
+                    List<string> warnings;
+                    succeeded = InTransaction(doc, "RevitIntelligentChat: DWF export", () => format == "dwf"
+                        ? doc.Export(folder, fileName, views, new DWFExportOptions())
+                        : doc.Export(folder, fileName, views, new DWFXExportOptions()), out warnings);
+                }
+                else succeeded = doc.Export(folder, fileName, views, new FBXExportOptions());
+            }
+            else if (format == "nwc")
+            {
+                var options = new NavisworksExportOptions();
+                if (targetIds.Count == 1) { options.ExportScope = NavisworksExportScope.View; options.ViewId = targetIds[0]; }
+                doc.Export(folder, fileName, options);
+            }
+            else if (format == "stl")
+            {
+#if REVIT2021_OR_LATER
+                succeeded = doc.Export(folder, fileName, new STLExportOptions { ViewId = targetIds[0] });
+#else
+                throw new ToolFailure("STL export requires Revit 2021.1 or later.");
+#endif
+            }
+            else if (format == "obj")
+            {
+#if REVIT2023_OR_LATER
+                succeeded = doc.Export(folder, fileName, new OBJExportOptions { ViewId = targetIds[0] });
+#else
+                throw new ToolFailure("OBJ export requires Revit 2023 or later.");
+#endif
+            }
+            else if (format == "step")
+            {
+#if REVIT2025_OR_LATER
+                succeeded = doc.Export(folder, fileName, new STEPExportOptions { ViewId = targetIds[0] });
+#else
+                throw new ToolFailure("STEP export requires Revit 2025 or later.");
+#endif
             }
             else if (format == "ifc")
             {
                 var options = new IFCExportOptions { ExportBaseQuantities = true };
-                doc.Export(folder, fileName, options);
+                List<string> warnings;
+                succeeded = InTransaction(doc, "RevitIntelligentChat: IFC export", () => doc.Export(folder, fileName, options), out warnings);
             }
             else if (format == "gbxml")
             {
                 var options = new GBXMLExportOptions();
-                doc.Export(folder, fileName, options);
+                succeeded = doc.Export(folder, fileName, options);
             }
             else if (format == "image")
             {
@@ -319,10 +406,14 @@ namespace RevitIntelligentChat.Plugin.Revit
                 options.SetViewsAndSheets(targetIds);
                 doc.ExportImage(options);
             }
-            var files = Directory.GetFiles(folder).Where(f => !preExisting.Contains(f) || File.GetLastWriteTimeUtc(f) > DateTime.UtcNow.AddMinutes(-1)).OrderBy(f => f).ToList();
-            // If files already existed and were overwritten, distinguish them by modification time: take new or recently modified files matching the base name.
-            if (files.Count == 0)
-                files = Directory.GetFiles(folder).Where(f => Path.GetFileName(f).StartsWith(fileName, StringComparison.OrdinalIgnoreCase)).OrderBy(f => f).ToList();
+            if (!succeeded) throw new ToolFailure("Revit reported that the " + format.ToUpperInvariant() + " export failed. Some files may have been written." + (format == "dgn" ? " Specify a saved exportSetup with a valid DGN seed file." : ""));
+            var files = Directory.GetFiles(folder).Where(f =>
+                Path.GetFileName(f).StartsWith(fileName, StringComparison.OrdinalIgnoreCase) &&
+                (!timestamps.ContainsKey(f) || File.GetLastWriteTimeUtc(f) != timestamps[f])).OrderBy(f => f).ToList();
+            var extension = format == "image" ? ".png" : format == "gbxml" ? ".xml" : "." + format;
+            if (!files.Any(f => string.Equals(Path.GetExtension(f), extension, StringComparison.OrdinalIgnoreCase) ||
+                (format == "step" && string.Equals(Path.GetExtension(f), ".stp", StringComparison.OrdinalIgnoreCase))))
+                throw new ToolFailure("Revit returned from export, but no new or changed " + extension + " file was detected in " + folder + ". Check exporter logs and settings; files may have been written.");
             return new JObject
             {
                 ["exported"] = true,

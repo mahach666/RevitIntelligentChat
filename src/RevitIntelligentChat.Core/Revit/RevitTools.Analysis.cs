@@ -110,7 +110,7 @@ namespace RevitIntelligentChat.Core.Revit
                 (args, ct) => ReadFromGateway("measure_distance", args, ct));
 
             yield return ReadTool(g, "analyze_sheet_layout",
-                "Sheet layout check: overlapping viewports, viewports outside the sheet, empty sheets, unplaced views. sheetId limits the check to one sheet; otherwise all sheets are checked. Returns a set sN: sheetId, sheetNumber, sheetName, issue, viewportId, viewId, detail.",
+                "Sheet layout check: overlapping viewports and schedules, items outside the sheet, sheets without viewports, and unplaced views. Bounds are approximate and viewport titles may need manual review. sheetId limits the check to one sheet; otherwise all sheets are checked. Returns a set sN: sheetId, sheetNumber, sheetName, issue, viewportId, viewId, detail.",
                 ToolArgs.Schema(new JObject
                 {
                     ["sheetId"] = Int("Sheet ElementId (optional)"),

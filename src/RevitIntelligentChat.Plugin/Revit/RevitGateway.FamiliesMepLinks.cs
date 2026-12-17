@@ -147,6 +147,34 @@ namespace RevitIntelligentChat.Plugin.Revit
             return result;
         }
 
+        private RevitReadResult ListMepTypes(UIApplication app, JObject args)
+        {
+            var doc = RequireDoc(app);
+            var kind = (Str(args, "kind", "all") ?? "all").ToLowerInvariant();
+            var filter = Str(args, "name");
+            var groups = new Dictionary<string, Type>
+            {
+                ["duct"] = typeof(DuctType), ["pipe"] = typeof(PipeType),
+                ["conduit"] = typeof(ConduitType), ["cabletray"] = typeof(CableTrayType),
+                ["mechanicalsystem"] = typeof(MechanicalSystemType), ["pipingsystem"] = typeof(PipingSystemType),
+            };
+            if (kind != "all" && !groups.ContainsKey(kind)) throw new ToolFailure("Unknown MEP type group: " + kind);
+            var rows = new List<object[]>();
+            foreach (var group in groups.Where(g => kind == "all" || g.Key == kind))
+            {
+                foreach (var type in new FilteredElementCollector(doc).OfClass(group.Value).Cast<ElementType>())
+                {
+                    if (!string.IsNullOrWhiteSpace(filter) && (type.Name ?? "").IndexOf(filter, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                    var mechanical = type as MechanicalSystemType;
+                    var piping = type as PipingSystemType;
+                    var classification = mechanical != null ? mechanical.SystemClassification.ToString() : piping != null ? piping.SystemClassification.ToString() : "";
+                    var duct = type as DuctType;
+                    rows.Add(new object[] { group.Key, IdValue(type.Id), type.FamilyName ?? "", type.Name ?? "", classification, duct != null ? duct.Shape.ToString() : "" });
+                }
+            }
+            return RevitReadResult.FromTable(new RevitTable("MEP types", new[] { "kind", "typeId", "family", "name", "systemClassification", "shape" }, rows));
+        }
+
         // ---- create_mep_runs ----
 
         private RevitWritePlan PrepareCreateMepRuns(UIApplication app, JObject args)
@@ -166,6 +194,11 @@ namespace RevitIntelligentChat.Plugin.Revit
                 var end = ToXyz(item["end"]);
                 if (start.IsAlmostEqualTo(end)) throw new ToolFailure("The start and end of the run are the same.");
                 var level = string.IsNullOrWhiteSpace(Str(item, "level")) ? DefaultLevel(doc) : ResolveLevel(doc, Str(item, "level"));
+                foreach (var dimension in new[] { "diameter", "width", "height" })
+                    if (OptNum(item, dimension).HasValue && OptNum(item, dimension).Value <= 0)
+                        throw new ToolFailure(dimension + " must be greater than zero.");
+                if (kind == "duct" && OptNum(item, "diameter").HasValue && (OptNum(item, "width").HasValue || OptNum(item, "height").HasValue))
+                    throw new ToolFailure("Specify duct diameter or width/height, not both.");
                 var entry = new JObject
                 {
                     ["kind"] = kind,
@@ -183,6 +216,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                         : new FilteredElementCollector(doc).OfClass(typeof(MechanicalSystemType)).Cast<ElementType>().FirstOrDefault();
                     if (systemType == null) throw new ToolFailure("The project has no mechanical system type.");
                     entry["systemTypeId"] = IdValue(systemType.Id);
+                    if (OptNum(item, "diameter").HasValue) entry["diameter"] = OptNum(item, "diameter").Value;
                     if (OptNum(item, "width").HasValue) entry["width"] = OptNum(item, "width").Value;
                     if (OptNum(item, "height").HasValue) entry["height"] = OptNum(item, "height").Value;
                 }
@@ -211,7 +245,8 @@ namespace RevitIntelligentChat.Plugin.Revit
                     if (OptNum(item, "height").HasValue) entry["height"] = OptNum(item, "height").Value;
                 }
                 payloadItems.Add(entry);
-                lines.Add(kind + ": " + (type.Name ?? "") + " on level " + level.Name + ", " + PointJson(start).ToString(Newtonsoft.Json.Formatting.None) + " → " + PointJson(end).ToString(Newtonsoft.Json.Formatting.None) + " mm");
+                var systemName = entry["systemTypeId"] != null ? (doc.GetElement(MakeId((long)entry["systemTypeId"])) as ElementType)?.Name : null;
+                lines.Add(kind + ": " + (type.Name ?? "") + " on level " + level.Name + (systemName == null ? "" : ", system " + systemName) + ", " + PointJson(start).ToString(Newtonsoft.Json.Formatting.None) + " → " + PointJson(end).ToString(Newtonsoft.Json.Formatting.None) + " mm");
             }
             return Plan("Create MEP runs: " + payloadItems.Count, lines.Take(20), new JObject { ["runs"] = payloadItems });
         }
@@ -227,6 +262,9 @@ namespace RevitIntelligentChat.Plugin.Revit
             {
                 foreach (JObject item in items)
                 {
+                    using (var sub = new SubTransaction(doc))
+                    {
+                    sub.Start();
                     try
                     {
                         var kind = (string)item["kind"];
@@ -243,19 +281,13 @@ namespace RevitIntelligentChat.Plugin.Revit
                             element = Conduit.Create(doc, typeId, start, end, levelId);
                         else
                             element = CableTray.Create(doc, typeId, start, end, levelId);
-                        if (element == null)
-                        {
-                            problems.Add(new JObject { ["kind"] = kind, ["reason"] = "Revit did not create the run" });
-                            continue;
-                        }
+                        if (element == null) throw new ToolFailure("Revit did not create the run.");
                         if (item["diameter"] != null)
                         {
-                            var bip = kind == "pipe" ? BuiltInParameter.RBS_PIPE_DIAMETER_PARAM : BuiltInParameter.RBS_CONDUIT_DIAMETER_PARAM;
+                            var bip = kind == "pipe" ? BuiltInParameter.RBS_PIPE_DIAMETER_PARAM : kind == "duct" ? BuiltInParameter.RBS_CURVE_DIAMETER_PARAM : BuiltInParameter.RBS_CONDUIT_DIAMETER_PARAM;
                             var p = element.get_Parameter(bip);
-                            if (p != null && !p.IsReadOnly)
-                                p.Set(FromMm((double)item["diameter"]));
-                            else
-                                problems.Add(new JObject { ["elementId"] = IdValue(element.Id), ["reason"] = "could not set diameter: parameter is unavailable" });
+                            if (p == null || p.IsReadOnly || !p.Set(FromMm((double)item["diameter"])))
+                                throw new ToolFailure("Could not set diameter for this run type.");
                         }
                         if (item["width"] != null || item["height"] != null)
                         {
@@ -263,20 +295,24 @@ namespace RevitIntelligentChat.Plugin.Revit
                             {
                                 var bip = kind == "duct" ? BuiltInParameter.RBS_CURVE_WIDTH_PARAM : BuiltInParameter.RBS_CABLETRAY_WIDTH_PARAM;
                                 var p = element.get_Parameter(bip);
-                                if (p != null && !p.IsReadOnly) p.Set(FromMm((double)item["width"]));
+                                if (p == null || p.IsReadOnly || !p.Set(FromMm((double)item["width"]))) throw new ToolFailure("Could not set width for this run type.");
                             }
                             if (item["height"] != null)
                             {
                                 var bip = kind == "duct" ? BuiltInParameter.RBS_CURVE_HEIGHT_PARAM : BuiltInParameter.RBS_CABLETRAY_HEIGHT_PARAM;
                                 var p = element.get_Parameter(bip);
-                                if (p != null && !p.IsReadOnly) p.Set(FromMm((double)item["height"]));
+                                if (p == null || p.IsReadOnly || !p.Set(FromMm((double)item["height"]))) throw new ToolFailure("Could not set height for this run type.");
                             }
                         }
-                        created.Add(new JObject { ["id"] = IdValue(element.Id), ["kind"] = kind });
+                        var createdId = IdValue(element.Id);
+                        if (sub.Commit() != TransactionStatus.Committed) throw new ToolFailure("Revit rolled back this run.");
+                        created.Add(new JObject { ["id"] = createdId, ["kind"] = kind });
                     }
                     catch (Exception ex)
                     {
-                        problems.Add(new JObject { ["kind"] = item["kind"], ["reason"] = ex.Message });
+                        if (sub.GetStatus() == TransactionStatus.Started) sub.RollBack();
+                        problems.Add(new JObject { ["kind"] = item["kind"].DeepClone(), ["reason"] = ex.Message });
+                    }
                     }
                 }
                 return 0;
@@ -332,26 +368,18 @@ namespace RevitIntelligentChat.Plugin.Revit
                 var connectorsB = ConnectorsOf(b);
                 if (connectorsA.Count == 0 || connectorsB.Count == 0)
                     throw new ToolFailure("Element " + (connectorsA.Count == 0 ? idA.Value : idB.Value) + " has no MEP connectors.");
-                Connector ca = null, cb = null;
                 var caId = OptInt(item, "connectorId");
                 var cbId = OptInt(item, "otherConnectorId");
-                if (caId.HasValue) ca = connectorsA.FirstOrDefault(c => c.Id == caId.Value);
-                if (cbId.HasValue) cb = connectorsB.FirstOrDefault(c => c.Id == cbId.Value);
-                if (!caId.HasValue || !cbId.HasValue)
-                {
-                    var best = double.MaxValue;
-                    foreach (var x in connectorsA.Where(c => ca == null || c.Id == ca.Id))
-                    {
-                        foreach (var y in connectorsB.Where(c => cb == null || c.Id == cb.Id))
-                        {
-                            if (x.Domain != y.Domain) continue;
-                            var d = x.Origin.DistanceTo(y.Origin);
-                            if (d < best) { best = d; ca = x; cb = y; }
-                        }
-                    }
-                }
-                if (ca == null || cb == null)
-                    throw new ToolFailure("No suitable connector pair found for elements " + idA.Value + " and " + idB.Value + ".");
+                var candidatesA = connectorsA.Where(c => c.ConnectorType == ConnectorType.End && (!caId.HasValue || c.Id == caId.Value) && !c.IsConnected).ToList();
+                var candidatesB = connectorsB.Where(c => c.ConnectorType == ConnectorType.End && (!cbId.HasValue || c.Id == cbId.Value) && !c.IsConnected).ToList();
+                var pair = (from x in candidatesA from y in candidatesB
+                            where x.Domain == y.Domain && x.ConnectorType == ConnectorType.End && y.ConnectorType == ConnectorType.End
+                            orderby x.Origin.DistanceTo(y.Origin)
+                            select new { A = x, B = y }).FirstOrDefault();
+                if (pair == null)
+                    throw new ToolFailure("No compatible free end connector pair found for elements " + idA.Value + " and " + idB.Value + ".");
+                var ca = pair.A;
+                var cb = pair.B;
                 payloadItems.Add(new JObject
                 {
                     ["elementIdA"] = idA.Value,
@@ -375,19 +403,27 @@ namespace RevitIntelligentChat.Plugin.Revit
             {
                 foreach (JObject item in items)
                 {
+                    using (var sub = new SubTransaction(doc))
+                    {
+                    sub.Start();
                     try
                     {
                         var a = doc.GetElement(MakeId((long)item["elementIdA"]));
                         var b = doc.GetElement(MakeId((long)item["elementIdB"]));
                         var ca = FindConnector(a, (int)item["connectorIdA"]);
                         var cb = FindConnector(b, (int)item["connectorIdB"]);
-                        if (ca == null || cb == null) { problems.Add(new JObject { ["reason"] = "connector not found" }); continue; }
+                        if (ca == null || cb == null) throw new ToolFailure("Connector not found.");
+                        if (ca.IsConnected || cb.IsConnected) throw new ToolFailure("A selected connector is no longer free.");
                         ca.ConnectTo(cb);
+                        if (!ca.IsConnectedTo(cb)) throw new ToolFailure("Revit did not connect the selected connectors.");
+                        if (sub.Commit() != TransactionStatus.Committed) throw new ToolFailure("Revit rolled back this connection.");
                         applied++;
                     }
                     catch (Exception ex)
                     {
+                        if (sub.GetStatus() == TransactionStatus.Started) sub.RollBack();
                         problems.Add(new JObject { ["reason"] = ex.Message });
+                    }
                     }
                 }
                 return 0;

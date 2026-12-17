@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Create, inspect, and edit RFA files from the family editor. Batch types, parameters, formulas, extrusions, and round duct connectors in one transaction.
+- Set view crops and plan ranges, arrange annotations and leaders, and place or move schedules and viewports. Sheet checks now include schedule overlaps.
+- List MEP run types, place fittings and takeoffs, audit network sizes and connections, and create spaces from linked rooms. Round ducts support an explicit diameter.
+- Inspect and paint individual faces. Graphic overrides preserve values that are omitted.
+- Select saved CAD export setups and export to additional CAD and 3D formats where supported by Revit.
+
 ## 0.1.0 — 2026-12-16
 
 Initial release of RevitIntelligentChat.

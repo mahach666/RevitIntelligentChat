@@ -16,7 +16,7 @@
 
 - **Read-only** (the default when selected by the user): write tools are not included in the model's tool list; an attempted call returns a refusal and is logged (`write-refused`).
 - **With confirmation** (the first-run mode of RevitIntelligentChat): every write call goes through `PrepareWriteAsync` → `ConfirmationRequest` card → `ApplyWriteAsync`. The card contains a title and specific rows (what, where, which values), and for colors — swatches; declining returns `ToolFailure(Declined=true)` without modifying the model.
-- **No confirmations**: available only if the user enabled it in **Settings → General** (profile `OfferUnattendedWrites = true`); not remembered between sessions. Even in this mode, the tools listed below always show a card (`AlwaysConfirmed`): `delete_elements`, `delete_cad_imports`, `purge_unused`, `delete_schedule`, `save_document`, `save_document_as`, `open_document`, `close_document`, `sync_with_central`, `export_document`.
+- **No confirmations**: available only if the user enabled it in **Settings → General** (profile `OfferUnattendedWrites = true`). The mode is not remembered between sessions. `AlwaysConfirmed` requires a card even in this mode for `delete_elements`, `delete_cad_imports`, `purge_unused`, `delete_schedule`, `save_document`, `save_document_as`, `open_document`, `close_document`, `sync_with_central`, `export_document`, and `create_family_document`.
 - `dryRun=true` runs preparation and shows the plan/card without applying.
 
 ## Data and Privacy
@@ -30,7 +30,7 @@
 
 - The add-in runs in the Revit process without a .NET Framework sandbox and has the same permissions as Revit. Protection against model errors is confirmations and modes, not malicious code isolation: install only trusted assemblies and verify DLL paths.
 - Local MCP servers and EzRag must listen on loopback (`127.0.0.1`/`localhost`); do not expose them to the network. The EzRag key is passed in the `Authorization: Bearer …` header and stored encrypted.
-- Generation of new tools/scripts is not performed: the model can only call the 112 described tools and connected extensions.
+- The model can call registered tools and connected extensions. The family editor takes structured operations and applies them through the Revit API.
 - Revit error reports contain Revit texts and element IDs; they are returned to the model and may end up in the log (up to 200 characters per error in `tool-error`).
 
 ## Administrator Recommendations

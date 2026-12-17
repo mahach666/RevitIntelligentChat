@@ -17,7 +17,7 @@ namespace RevitIntelligentChat.Core.Revit
         /// <summary>Documentation: views, templates, filters, overrides, tags, dimensions, notes, sheets, title block, schedules.</summary>
         public const string Documentation = "documentation";
 
-        /// <summary>Families and types: loading families, types, family audit.</summary>
+        /// <summary>Family document authoring, loading, project types and family audit.</summary>
         public const string Families = "families";
 
         /// <summary>Model checks: statistics, health, parameter completeness, duplicates, naming, clashes, quantities.</summary>
@@ -40,8 +40,8 @@ namespace RevitIntelligentChat.Core.Revit
                 Loc.K("Write tools are visible only when “Ask first” or “No confirmations” is chosen under the input box. Every change is confirmed with a card; deletion and purging are always confirmed. Revit transactions allow Ctrl+Z for the last change."), true),
             new ChatToolGroup(Documentation, Loc.K("Drawings: views, templates, filters, tags, dimensions, sheets, schedules"),
                 Loc.K("Create and configure views, view templates and filters, visibility and graphic overrides, annotations, sheets, viewports and schedules. Every change is confirmed with a card."), true),
-            new ChatToolGroup(Families, Loc.K("Families and types: load, duplicate, rename, audit"),
-                Loc.K("Load families from folders the user allowed to the chat, manage family types in the project, audit unused and in-place families. Loading and changes are confirmed with a card."), true),
+            new ChatToolGroup(Families, Loc.K("Families and types: create, edit, load, audit"),
+                Loc.K("Create, inspect and edit family documents, load families from permitted folders, manage types in the project and audit unused and in-place families."), true),
             new ChatToolGroup(Analysis, Loc.K("Model checks: statistics, health, warnings, quantities, clashes, duplicates"),
                 Loc.K("Counts, material quantities, warnings, parameter completeness, duplicate marks, naming checks, clash detection and geometry measurements. Read only; large results go to result sets."), true),
             new ChatToolGroup(Mep, Loc.K("MEP: systems, connectors, networks, ducts, pipes and conduits"),
@@ -49,7 +49,7 @@ namespace RevitIntelligentChat.Core.Revit
             new ChatToolGroup(Links, Loc.K("Links and coordination: Revit and CAD links, shared coordinates"),
                 Loc.K("List, add, unload, pin and remove Revit and CAD links, read shared coordinates, clean imported CAD. Changes are confirmed with a card."), true),
             new ChatToolGroup(Documents, Loc.K("Document and files: open, save, synchronize, export, purge, worksets"),
-                Loc.K("Open, save, save as, close and synchronize the model; export PDF, DWG, DXF, IFC, gbXML and images; purge unused content; manage worksets. Files are written only to folders allowed to the chat; every action is always confirmed with a card."), true),
+                Loc.K("Open, save, save as, close and synchronize the model; export PDF, DWG, DXF, DGN, DWF/DWFx, SAT, FBX, NWC, STL, OBJ, STEP, IFC, gbXML and images; purge unused content; manage worksets. Files are written only to folders allowed to the chat; every action is always confirmed with a card."), true),
         };
 
         public static string TitleOf(string id) => Declared.FirstOrDefault(g => g.Id == id)?.Title ?? id;

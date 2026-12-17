@@ -56,7 +56,8 @@ namespace RevitIntelligentChat.Plugin.Revit
             }
             ElementType tagType = null;
             if (args["tagTypeId"] != null || !string.IsNullOrWhiteSpace(Str(args, "tagTypeName")))
-                tagType = ResolveType(doc, args, typeof(ElementType), allowDefault: false, what: "tag type");
+                tagType = ResolveType(doc, args, typeof(ElementType), allowDefault: false,
+                    typeNameField: "tagTypeName", typeIdField: "tagTypeId", what: "tag type");
             var lines = new List<string>
             {
                 "View: «" + view.Name + "»",
@@ -133,8 +134,10 @@ namespace RevitIntelligentChat.Plugin.Revit
                     {
                         if (element is Room room)
                         {
+                            if (tagTypeId != ElementId.InvalidElementId && !(doc.GetElement(tagTypeId) is RoomTagType))
+                                throw new ToolFailure("The requested tag type is not a room tag type.");
                             var box = room.get_BoundingBox(null);
-                            var point = box != null ? (box.Min + box.Max) / 2.0 : (room.Location as LocationPoint)?.Point ?? XYZ.Zero;
+                            var point = (room.Location as LocationPoint)?.Point ?? (box != null ? (box.Min + box.Max) / 2.0 : XYZ.Zero);
                             var tag = doc.Create.NewRoomTag(new LinkElementId(room.Id), new UV(point.X, point.Y), view.Id);
                             if (tag != null)
                             {
@@ -145,6 +148,22 @@ namespace RevitIntelligentChat.Plugin.Revit
                                 createdIds.Add(IdValue(tag.Id));
                             }
                             else problems.Add(new JObject { ["elementId"] = id, ["reason"] = "Revit did not create the room tag" });
+                            continue;
+                        }
+                        if (element is Autodesk.Revit.DB.Mechanical.Space space)
+                        {
+                            if (tagTypeId != ElementId.InvalidElementId && !(doc.GetElement(tagTypeId) is Autodesk.Revit.DB.Mechanical.SpaceTagType))
+                                throw new ToolFailure("The requested tag type is not a space tag type.");
+                            var point = (space.Location as LocationPoint)?.Point;
+                            if (point == null) { problems.Add(new JObject { ["elementId"] = id, ["reason"] = "space is not placed" }); continue; }
+                            var tag = doc.Create.NewSpaceTag(space, new UV(point.X, point.Y), view);
+                            if (tag == null) { problems.Add(new JObject { ["elementId"] = id, ["reason"] = "Revit did not create the space tag" }); continue; }
+                            if (tagTypeId != ElementId.InvalidElementId && doc.GetElement(tagTypeId) is Autodesk.Revit.DB.Mechanical.SpaceTagType)
+                            {
+                                try { tag.ChangeTypeId(tagTypeId); }
+                                catch (Exception ex) { problems.Add(new JObject { ["elementId"] = id, ["reason"] = "space tag created, but type could not be changed: " + ex.Message }); }
+                            }
+                            createdIds.Add(IdValue(tag.Id));
                             continue;
                         }
                         var reference = ReferenceForTag(element, view);
@@ -167,6 +186,20 @@ namespace RevitIntelligentChat.Plugin.Revit
                     {
                         problems.Add(new JObject { ["elementId"] = id, ["reason"] = ex.Message });
                     }
+                }
+                doc.Regenerate();
+                foreach (var tagId in createdIds.Values<long>())
+                {
+                    var tagElement = doc.GetElement(MakeId(tagId));
+                    var createdTag = tagElement as IndependentTag;
+                    if (createdTag != null && string.IsNullOrWhiteSpace(createdTag.TagText))
+                        problems.Add(new JObject { ["tagId"] = tagId, ["reason"] = "The tag text is empty; check its type and the tagged element's parameters." });
+                    try
+                    {
+                        if (tagElement?.Category != null && view.GetCategoryHidden(tagElement.Category.Id))
+                            problems.Add(new JObject { ["tagId"] = tagId, ["reason"] = "The tag category is hidden in this view; the tag may not be visible." });
+                    }
+                    catch (Exception) { }
                 }
                 return 0;
             }, out warnings);

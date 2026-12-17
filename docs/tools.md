@@ -1,25 +1,25 @@
 # RevitIntelligentChat Tools
 
-Catalog of 112 tools in 8 groups. Source: `RevitTools.AllTools` (generated from the actual catalog of build `0.1.0`).
+Catalog of 128 tools in 8 groups. The tool definitions live in `RevitTools.AllTools`.
 
 ## Group Summary
 
 | Group | Tools | Read | Write |
 |---|---:|---:|---:|
 | Model Reading | 29 | 29 | 0 |
-| Model Editing | 18 | 0 | 18 |
-| Documentation and Drawings | 30 | 3 | 27 |
-| Families and Types | 5 | 3 | 2 |
+| Model Editing | 20 | 1 | 19 |
+| Documentation and Drawings | 36 | 4 | 32 |
+| Families and Types | 8 | 4 | 4 |
 | Model Checks and Analysis | 11 | 11 | 0 |
-| MEP | 7 | 4 | 3 |
+| MEP | 11 | 6 | 5 |
 | Links and Coordination | 4 | 2 | 2 |
-| Document and Files | 8 | 0 | 8 |
+| Document and Files | 9 | 1 | 8 |
 
 General tool rules:
 
 - **read** — always available; **write** — hidden in "Read-only" mode and applied only after confirmation with a card (the exception is "No confirmations" when enabled by the user in settings; destructive and file operations always require a card).
 - **Parameters** — JSON schema property names; an asterisk `*` marks required (`required`) parameters.
-- **dryRun=true** on write tools shows the plan and card without changing the model.
+- **dryRun=true** on tools that support it returns the plan without changing the model or showing a confirmation card.
 - **sN datasets**: read tools marked "Returns dataset sN" publish a table to the `datasets` module; the model works with it via `set_view`, `set_transform`, `set_export`. Write tools accept `set: "s1"` instead of an element list.
 - Units of arguments and responses: lengths and coordinates in mm, areas in m², volumes in m³, angles in degrees; Revit parameter values are in project display units.
 
@@ -61,6 +61,8 @@ General tool rules:
 
 | Tool | Type | Parameters | Description |
 |---|---|---|---|
+| `list_paintable_faces` | read | elementId* | List direct solid faces, stable references, area, normal and painted material. Geometry instances are skipped and reported; references may change when geometry changes. |
+| `paint_faces` | write | elementId*, faceReferences*, action*, materialId, materialName, dryRun | Paint or remove paint from explicit faces returned by `list_paintable_faces`. Uses actual material paint in one transaction. |
 | `assign_material` | write | elementIds, materialName, materialId, dryRun | Assign a material to elements (by elementIds or set set): materialName or materialId. The material is assigned to the whole element; for multilayer constructions (walls, floors) use material parameters or create_material followed by verification. |
 | `change_element_type` | write | elementIds, typeId, typeName, dryRun | Change the type of elements to another type of the same class (typeId from list_families or typeName “Family: Type” / type name). Incompatible elements are skipped with a reason. elementIds list or set set. |
 | `create_ceilings` | write | ceilings*, dryRun | Create ceilings from a closed loop points (mm) on level level (name or id): typeName or typeId of the ceiling type (default first available), offset mm (default 0). The loop is closed automatically. |
@@ -107,12 +109,18 @@ General tool rules:
 | `list_view_filters` | read | viewId | View filters: all project filters (if viewId is not specified) or those applied to view viewId: id, name, categories, whether applied to the view, overrides (color, transparency, visibility). Returns a set sN. |
 | `manage_revisions` | write | action*, description, issuedBy, issuedTo, date, revisionId, sheetIds, dryRun | Revisions and sheets: action=create — create a revision (description, issuedBy, issuedTo, date “YYYY-MM-DD”); action=add_to_sheets — add revision revisionId to sheets sheetIds; action=remove_from_sheets — remove the revision from sheets (revisionId, sheetIds). Returns the revision id and the outcome. |
 | `manage_view_filters` | write | action*, name, categories, rules, filterId, filterName, viewId, override, dryRun | View filters: action=create — create filter name for categories with rules [{parameter, op, value}] and, if viewId is given, apply it to the view; action=apply — apply filter filterId/filterName to view viewId; action=remove — remove the filter from the view; action=delete — delete the filter from the project. Optional override: {color:#RRGGBB, transparency:0-100, visible:true/false, halftone:true/false} — filter graphic overrides on the view (for create/apply). |
+| `get_plan_view_range` | read | viewId, viewName | Read the reference levels and offsets of the plan top, cut, bottom and depth planes. |
+| `set_plan_view_range` | write | viewId, viewName, topOffset*, cutOffset*, bottomOffset*, depthOffset*, dryRun | Set the four plan range planes relative to the associated level; the view template may control the range. |
+| `set_view_crop` | write | viewId, viewName, bboxMin*, bboxMax*, visible, dryRun | Set a rectangular plan, section or elevation crop from a model-space bounding box, preserving crop depth. Rejects split or shaped crops. |
+| `move_sheet_items` | write | items*, dryRun | Move viewport centers or schedule insertion points to explicit sheet coordinates in mm; inspect layout afterwards. |
 | `manage_view_visibility` | write | viewId, hideCategories, showCategories, hideElements, showElements, hideWorksets, showWorksets, addFilters, removeFilters, dryRun | Permanently hide or show on the view (viewId; default active): categories (hideCategories/showCategories), elements (hideElements/showElements), worksets (hideWorksets/showWorksets), view filters (addFilters/removeFilters — filter names). The specified lists are applied in one transaction. |
 | `modify_schedule` | write | scheduleId, scheduleName, addFields, addFilters, addSort, clearFilters, clearSort, dryRun | Modify a schedule (scheduleId or scheduleName): add fields addFields, filters addFilters [{field, op, value}], sorting/grouping addSort [{field, descending, group, header, footer}], clear filters clearFilters=true and/or sorting clearSort=true. |
-| `override_graphics` | write | viewId, elementIds, categories, color, transparency, halftone, dryRun | Override graphics of elements or categories on the view (viewId; default active): color (“#RRGGBB”), transparency (0–100), halftone (true/false). Specify elementIds (or set) and/or categories. |
+| `override_graphics` | write | viewId, elementIds, categories, color, transparency, halftone, reset, dryRun | Override graphics on a view. Unspecified settings are preserved; reset=true clears all direct overrides for selected elements/categories. |
+| `place_schedules_on_sheet` | write | placements*, dryRun | Place schedules at explicit sheet coordinates in millimetres. Inspect the result with `analyze_sheet_layout`. |
 | `place_views_on_sheet` | write | placements*, dryRun | Place views on sheets: placements — an array of {sheetId, viewId, point?}. point — viewport center in mm from the bottom-left corner of the sheet; if omitted, the tool finds a free spot in a grid on the sheet itself. Returns viewport ids. |
 | `set_view_properties` | write | viewId, name, scale, detailLevel, discipline, phase, cropActive, cropVisible, annotationCropActive, annotationCropVisible, sectionBoxMin, sectionBoxMax, dryRun | Change view properties (viewId; default active view): name, scale (1:N), detailLevel, discipline, phase (phase name or id), cropActive, cropVisible, annotationCropActive, annotationCropVisible, sectionBoxMin/sectionBoxMax (for a 3D view, mm). Only the specified properties are changed. |
 | `tag_elements` | write | viewId, elementIds, categories, tagTypeName, tagTypeId, onlyUntagged, dryRun | Tag elements in the view (viewId; default active). You can specify elementIds (or set) or categories — then all matching elements in the view are tagged. onlyUntagged=true (default) skips already tagged elements. tagTypeName/tagTypeId — tag type; if omitted, the first matching tag type of the category is used. Returns the number of tags and skipped elements. |
+| `arrange_annotations` | write | viewId, elementIds, moveTags, moveDimensions, addLeaders, clearanceMm, maxMoveMm, dryRun | Spread tag heads and adjustable linear dimension text around supported annotations, leaders and model geometry including ducts, walls, model/detail lines and linked walls. Checks leader crossings against one another, labels and model geometry. Values are paper mm; pinned/unselected annotations stay fixed. Adds leaders to moved tags by default. Returns unresolved pairs and skipped items. Label outlines, attached leader ends, curved leaders and some model/linked graphics are approximate; inspect the drawing. |
 | `update_sheets` | write | sheets*, dryRun | Change sheet number and/or name: sheets — an array of {sheetId, number?, name?}. |
 
 ## Families and Types
@@ -120,6 +128,9 @@ General tool rules:
 | Tool | Type | Parameters | Description |
 |---|---|---|---|
 | `audit_families` | read | category, includeUnused, includeInPlace | Family and type audit: unused families and types, in-place families, families with many types, duplicate type names. Returns a set sN with issues and recommendations. |
+| `create_family_document` | write | path*, template, sourceFamily, activate, dryRun | Create a new RFA from an RFT or copy a loaded family from the active project, preserving shared parameter GUIDs. Uses the file access policy and always asks for confirmation. |
+| `edit_family_document` | write | document, operations*, dryRun | Edit an open RFA in one transaction. Operations cover family category, types, parameters, formulas, materials, solid and void extrusions, and a round duct connector. Save the edits separately. |
+| `inspect_family_document` | read | document | List family parameters, GUIDs, formulas, values by type, forms, nested instances and connectors with parameter bindings. |
 | `get_family_details` | read | family, familyId | Family details: category, types (id, name, instance count), type parameters, family file path and size (if known), whether the family is in-place. |
 | `list_families` | read | category, name, includeTypes | Families loaded into the project and their types: family, category, type, typeId, instance count, whether in-place. Returns a set sN. With includeTypes=false — one row per family with type and instance counts. |
 | `load_family` | write | path*, dryRun | Load a family from an .rfa file (path) into the project. The file must be in a folder allowed to the chat (the user can allow a folder outside the list with a card). Returns the family id and created/available types. The change is confirmed with a card. |
@@ -129,7 +140,7 @@ General tool rules:
 
 | Tool | Type | Parameters | Description |
 |---|---|---|---|
-| `analyze_sheet_layout` | read | sheetId, limit | Sheet layout check: overlapping viewports, viewports outside the sheet, empty sheets, unplaced views. sheetId limits the check to one sheet; otherwise all sheets are checked. Returns a set sN: sheetId, sheetNumber, sheetName, issue, viewportId, viewId, detail. |
+| `analyze_sheet_layout` | read | sheetId, limit | Sheet layout check: overlapping viewports and schedules, items outside the sheet, empty sheets, unplaced views. sheetId limits the check to one sheet; otherwise all sheets are checked. Returns a set sN: sheetId, sheetNumber, sheetName, issue, viewportId, viewId, detail. |
 | `audit_naming` | read | kind*, pattern, limit | Naming check: kind=sheet\|view\|level\|grid\|family\|type. Finds empty names, extra spaces, duplicate names and (if pattern is set — a .NET regular expression) names not matching the pattern. Returns a set sN: kind, id, name, issue. |
 | `clash_detection` | read | categoriesA, categoriesB, elementIdsA, elementIdsB, maxResults | Find hard clashes (interferences) between two element sets: categories categoriesA/categoriesB or lists elementIdsA/elementIdsB. Returns a set sN: elementIdA, categoryA, nameA, elementIdB, categoryB, nameB. maxResults limits the number of pairs (default 100, up to 500). |
 | `find_duplicates` | read | categories, parameter*, ignoreEmpty, limit | Find duplicate values of parameter parameter (e.g. Mark, Number, Name) on elements of categories categories (or all matching). ignoreEmpty=true (default) skips empty values. Returns a set sN: value, count, elementIds. |
@@ -145,12 +156,16 @@ General tool rules:
 
 | Tool | Type | Parameters | Description |
 |---|---|---|---|
+| `list_mep_types` | read | kind, name | List duct, pipe, conduit, cable tray and mechanical/piping system types, including duct shape, system classification and ids. |
+| `create_mep_fittings` | write | fittings*, dryRun | Create elbow, transition, union, tee or takeoff on explicit free end connectors; tee branch is last, takeoff also needs the main duct or pipe id. Returns created ids and item errors. |
 | `analyze_mep_network` | read | elementId*, maxDepth | Trace an MEP network from element elementId through connected connectors (depth maxDepth, default 6): list of network elements, their connectors and detected breaks (unconnected connectors). Returns JSON. |
 | `connect_mep_elements` | write | connections*, dryRun | Connect MEP elements: connections — an array of {elementId, connectorId?, otherElementId, otherConnectorId?}. If connectorId/otherConnectorId are not specified, the nearest free connectors of a matching domain are used. Returns the outcome for each pair. |
-| `create_mep_runs` | write | runs*, dryRun | Create MEP runs: kind=duct\|pipe\|conduit\|cableTray, start and end in mm, level (name or id), typeName/typeId — run type (duct/pipe/cable tray/conduit), systemTypeName/systemTypeId — system type (if omitted, the first available). Optional diameter (mm, for pipe/conduit), width/height (mm, for duct/cableTray) are set via a parameter if the type has it. Returns ids of created elements and warnings. |
+| `create_mep_runs` | write | runs*, dryRun | Create MEP runs: kind=duct\|pipe\|conduit\|cableTray, start and end in mm, level (name or id), typeName/typeId — run type (duct/pipe/cable tray/conduit), systemTypeName/systemTypeId — system type (if omitted, the first available). Optional diameter (mm, for round duct/pipe/conduit), width/height (mm, for rectangular duct/cableTray) are set via a parameter if the type has it. Returns ids of created elements and warnings. |
 | `create_spaces` | write | spaces*, dryRun | Create MEP spaces on level level at points point (x, y in mm inside a closed loop): optional name and number. Returns ids and placement status. |
+| `create_spaces_from_linked_rooms` | write | linkInstanceId*, roomIds*, level*, phaseId*, worksetName, dryRun | Create spaces for explicit rooms in a room-bounding Revit link, respecting its transform. Existing spaces, changed inputs or area mismatches abort the batch; no airflow values are inferred. |
 | `find_mep_issues` | read | domain, limit | Find MEP network issues: unconnected connectors, dead ends, elements in broken systems. Returns a set sN: elementId, category, system, issue, connectorId, detail. |
-| `get_mep_connectors` | read | elementIds* | Connectors of MEP elements (elementIds, up to 50): elementId, connectorId, domain (HVAC/Piping/Electrical), shape, dimensions in mm, origin and direction in mm, flow, system, connected element and connector. Returns a JSON array per element. |
+| `check_mep_network_sizes` | read | elementId*, domain, maxElements, limit, tolerancePercent, accessoryDistanceMm, flowPolicy, stopAtEquipment | Trace a connected duct or pipe network including taps. Report oversized branches and junctions, local size reversals, suspicious changes along known flow, connector mismatches and open ends. Check exceptions near equipment, unknown directions, skipped items and truncation. Cross sections use area; results are review candidates, not an engineering calculation. |
+| `get_mep_connectors` | read | elementIds* | Connectors of MEP elements (elementIds, up to 50): elementId, connectorId, domain (HVAC/Piping/Electrical), shape, dimensions in mm, origin in mm, dimensionless direction, flow, system, connected element and connector. Returns a JSON array per element. |
 | `list_mep_systems` | read | domain | MEP systems and zones in the model: domain=all\|mechanical\|piping\|electrical (default all). Returns a set sN: id, name, domain, systemType, elementsCount, elements (first ids). |
 
 ## Links and Coordination
@@ -167,7 +182,8 @@ General tool rules:
 | Tool | Type | Parameters | Description |
 |---|---|---|---|
 | `close_document` | write | document, saveChanges | Close a Revit document: by default the active one or the specified document (part of name/path). saveChanges=true saves changes before closing; false closes without saving (unsaved changes are lost). Always confirmed with a card. |
-| `export_document` | write | format*, folder*, fileName, viewIds, sheetIds, pixelSize | Export the model or views/sheets to files: format=pdf\|dwg\|dxf\|ifc\|gbxml\|image; folder — destination folder (must be allowed to the chat), fileName — base name (default document name), viewIds/sheetIds — what to export (for pdf/dwg/dxf/image; default active view), pixelSize — image size in pixels (for image, default 1600). Always confirmed with a card. Returns the list of created files. |
+| `list_export_setups` | read | — | List saved DWG, DXF and DGN export setups in the model. |
+| `export_document` | write | format*, folder*, fileName, viewIds, sheetIds, exportSetup, pixelSize, dryRun | Export PDF, DWG, DXF, DGN, DWF, DWFX, SAT, FBX, NWC, STL, OBJ, STEP, IFC, gbXML or PNG. A saved DWG/DXF/DGN setup may be selected by name; DGN requires a suitable seed. NWC requires the exporter and accepts one 3D view; STL, OBJ and STEP require one 3D view and Revit 2021.1+, 2023+ and 2025+ respectively. PDF requires Revit 2022+. Files must be in an allowed folder and export is always confirmed. |
 | `manage_worksets` | write | action*, name, newName, worksetId, moveTo, elementIds, dryRun | Manage worksets of a workshared model: action=create (name), rename (worksetId or name, newName), delete (worksetId or name, moveTo — where to move elements), move_elements (elementIds, worksetId or name), set_active (worksetId or name — the user's active workset). The change is confirmed with a card; for a non-workshared model returns an error. |
 | `open_document` | write | path* | Open a Revit model by full path path in the current Revit. The file must be in a folder allowed to the chat. Opening is always confirmed with a card: a model saved in a newer Revit version may require an upgrade; upgrading is irreversible. Returns the id, name and path of the opened document. |
 | `purge_unused` | write | dryRun | Purge unused families and types from the model (those with no instances in the model). Always confirmed with a card; dryRun shows the list and count. Does not delete views, materials or levels — only families and types. |

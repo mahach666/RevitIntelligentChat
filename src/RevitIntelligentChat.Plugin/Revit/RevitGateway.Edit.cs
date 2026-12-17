@@ -1097,7 +1097,8 @@ namespace RevitIntelligentChat.Plugin.Revit
         private static XYZ PointForLevel(Level level, JToken token)
         {
             var p = ToXyz(token);
-            var hasZ = token is JObject o && o["z"] != null && o["z"].Type != JTokenType.Null;
+            var hasZ = (token is JObject o && o["z"] != null && o["z"].Type != JTokenType.Null) ||
+                (token is JArray a && a.Count > 2 && a[2].Type != JTokenType.Null);
             if (!hasZ)
                 return new XYZ(p.X, p.Y, level != null ? level.Elevation : 0);
             return p;
@@ -1115,6 +1116,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 var symbol = ResolveType(doc, item, typeof(FamilySymbol), allowDefault: false, what: "family type") as FamilySymbol;
                 var level = string.IsNullOrWhiteSpace(Str(item, "level")) ? DefaultLevel(doc) : ResolveLevel(doc, Str(item, "level"));
                 var mode = (Str(item, "mode", "point") ?? "point").ToLowerInvariant();
+                if (mode != "point" && mode != "line") throw new ToolFailure("mode must be point or line.");
                 var entry = new JObject
                 {
                     ["typeId"] = IdValue(symbol.Id),
@@ -1156,15 +1158,14 @@ namespace RevitIntelligentChat.Plugin.Revit
             {
                 foreach (JObject item in items)
                 {
+                    using (var sub = new SubTransaction(doc))
+                    {
+                    sub.Start();
                     try
                     {
                         var symbol = doc.GetElement(MakeId((long)item["typeId"])) as FamilySymbol;
                         var level = doc.GetElement(MakeId((long)item["levelId"])) as Level;
-                        if (symbol == null || level == null)
-                        {
-                            problems.Add(new JObject { ["reason"] = "type or level not found" });
-                            continue;
-                        }
+                        if (symbol == null || level == null) throw new ToolFailure("Type or level not found.");
                         if (!symbol.IsActive)
                         {
                             symbol.Activate();
@@ -1184,14 +1185,16 @@ namespace RevitIntelligentChat.Plugin.Revit
                             if (instance != null && Math.Abs(rotation) > 1e-9)
                                 ElementTransformUtils.RotateElement(doc, instance.Id, Line.CreateUnbound(point, XYZ.BasisZ), rotation * Math.PI / 180.0);
                         }
-                        if (instance != null)
-                            ids.Add(IdValue(instance.Id));
-                        else
-                            problems.Add(new JObject { ["reason"] = "Revit did not create the instance" });
+                        if (instance == null) throw new ToolFailure("Revit did not create the instance.");
+                        var id = IdValue(instance.Id);
+                        if (sub.Commit() != TransactionStatus.Committed) throw new ToolFailure("Revit rolled back this instance.");
+                        ids.Add(id);
                     }
                     catch (Exception ex)
                     {
+                        if (sub.GetStatus() == TransactionStatus.Started) sub.RollBack();
                         problems.Add(new JObject { ["reason"] = ex.Message });
+                    }
                     }
                 }
                 return 0;

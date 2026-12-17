@@ -11,8 +11,9 @@ The add-in builds for **Revit 2020–2027** from a single project on top of `Net
 ## Features
 
 - **Dockable chat panel**: sits on the right side of Revit (falls back to a separate window if registration fails); the ribbon button is **Chat with AI** (localized as **Чат с ИИ** in Russian Revit). Chat theme and language follow Revit by default.
-- **112 tools** in 8 groups: model reading, editing, documentation, families, analysis, MEP, links, document and files.
-- **Confirmation cards and access modes**: Read-only, With confirmation (default), and No confirmations (enabled by the user in settings). Deletion, cleanup, open/save/close, synchronization, and export are always confirmed.
+- **128 tools** in 8 groups: model reading, editing, documentation, families, analysis, MEP, links, document and files.
+- **Family authoring** from an RFT template or a loaded family. See [Usage](usage.md#family-authoring).
+- **Confirmation cards and access modes**: Read-only, With confirmation (default), and No confirmations (enabled by the user in settings). Deletion, cleanup, document open/save/close, RFA creation, synchronization, and export are always confirmed.
 - **Datasets `sN`**: large selections are returned as datasets and processed via `set_view`, `set_transform`, and `set_export` without loading thousands of rows into context.
 - **UI and view tools**: element selection, temporary isolation, view graphics inspection, copying filters between views, compound structure layers, and room elevation views.
 - **UI thread safety**: all Revit API calls run on the Revit UI thread through `ExternalEvent`; every write is one transaction with rollback on errors, collected warnings, and result verification.
@@ -23,7 +24,7 @@ The add-in builds for **Revit 2020–2027** from a single project on top of `Net
 
 - [Architecture](architecture.md): components, tool flows, transactions, Newtonsoft.Json compatibility, and Revit version notes.
 - [Usage](usage.md): installation (MSI and manual), first launch, access modes, EzRag knowledge base, and troubleshooting.
-- [Tool catalog](tools.md): all 112 tools with parameters and descriptions.
+- [Tool catalog](tools.md): all tools with parameters and descriptions.
 - [MCP research](mcp-research.md): survey of popular Revit MCP servers, NonicaTab PRO analysis, and covered gaps.
 - [Security](security.md): threat model and safeguards.
 - [Testing](testing.md): automated checks, live runs in Revit 2020–2024 and 2027, and known limitations.

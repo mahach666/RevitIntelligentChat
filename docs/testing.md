@@ -2,7 +2,7 @@
 
 ## Core Automated Tests
 
-`tests/RevitIntelligentChat.Core.Tests` (xUnit, `net10.0`), **17 tests**, run:
+Run the Core tests (xUnit, `net10.0`):
 
 ```powershell
 dotnet test tests\RevitIntelligentChat.Core.Tests\RevitIntelligentChat.Core.Tests.csproj -c Release
@@ -10,7 +10,7 @@ dotnet test tests\RevitIntelligentChat.Core.Tests\RevitIntelligentChat.Core.Test
 
 Covered:
 
-- tool catalog: 112 unique names, non-empty descriptions and valid JSON schemas, group membership, presence of `query_elements`, `set_parameters`, `capture_view`, as well as the six new tools (`select_elements`, `get_material_layers`, `inspect_view_graphics`, `copy_view_filters`, `isolate_elements`, `create_room_elevations`) with the correct read/write flag;
+- tool catalog: unique names, non-empty descriptions, valid JSON schemas, group membership and read/write classification;
 - Read-only mode: hiding write tools and refusing without calling the gateway;
 - confirmation card → apply, user decline (`Declined`), `dryRun`, `NothingToDo`;
 - `AlwaysConfirmed` tools are confirmed even in No confirmations mode;
@@ -18,16 +18,28 @@ Covered:
 - all read tools reaching the gateway by name;
 - dataset publishing (`sN`), images, dataset expansion for `set_parameters` and bulk write tools;
 - file policy checks (`AuthorizeReadFileAsync`/`AuthorizeWriteFileAsync`/`AuthorizeWriteFolderAsync`);
+- geometry rules for annotation placement and MEP network size comparisons, plus gateway routing of dry runs and read-only audits;
+- family file creation requires file access and a confirmation card even in No confirmations mode;
 - profile and ribbon label localization (`RevitUiText.ChatTitle`/`ButtonToolTip`/`ButtonDescription`, `RevitProfile.Create(language)` title for `ru`/`en`).
 
-Last run result: **17/17 passed**.
+Last run result: **29/29 passed**.
+
+## Additional verification in Revit 2022
+
+The new build was loaded into the running Revit process for direct gateway tests. Temporary geometry and views were created inside a transaction group that was rolled back. Face listing, painting and removing paint were verified by reading the face state. View graphics tests verified preservation of an existing halftone and transparency, and explicit reset.
+
+A temporary plan was cropped to specified model coordinates; changing its view range exposed the expected test ducts and fitting; schedules were placed on a temporary sheet and the layout check detected overlapping schedules. Moving a schedule and placing an air terminal at an explicit 3D elevation were verified. Round ducts were created with their requested diameter; elbows, transitions, unions and tees were created and connected on temporary ducts. These Revit test transactions were rolled back.
+
+The family editor gateway copied a loaded family, preserved its 12 shared parameter GUIDs, and built a 12-type diffuser RFA. In the family editor, each type was checked for panel size, physical collar diameter, nominal connector diameter, and movement of the panel by 12 mm. The saved RFA was then loaded into a separate test project, where all 12 types connected directly to round supply ducts. This exercised the gateway and the Revit API.
+
+Exports produced PDF, DWG, DXF, PNG, DWF, DWFX, SAT, FBX, NWC, STL and IFC files in temporary folders. Export return values and primary file detection were checked, including an NWC failure that produced only a log. The current model had no DGN setup and no compatible energy analysis model, so DGN and gbXML reached Revit's failure path but were not successfully exported. OBJ and STEP require newer Revit versions and were compiled but not exercised in a live process. Export files are outside the rolled-back transaction.
 
 ## Build
 
 Verified configurations:
 
-- `Release R20`, `R21`, `R22`, `R23`, `R24`, `R25`, `R26`, `R27` — successful, 0 errors, 0 C# warnings;
-- `Debug R20`, `R21`, `R22`, `R23`, `R24`, `R25`, `R27` — successful, 0 errors, 0 warnings; builds deployed to `%APPDATA%\Autodesk\Revit\Addins\<year>`.
+- `Release R20`, `R21`, `R22`, `R23`, `R24`, `R25`, `R26`, and `R27` all compiled. The R27 build emits two existing `SYSLIB0014` warnings from `NetIntelligentChat.Sources`.
+- Earlier Debug builds for R20 through R25 and R27 were deployed to `%APPDATA%\Autodesk\Revit\Addins\<year>` for live checks.
 - For `R27`, the `Nice3point.Revit.Api.RevitAPI`/`RevitAPIUI` package is pinned to `2027.2.0` (matching the installed Revit 2027.2): after that, the warning `Assembly version conflict ... RevitAPI 27.4.0.0 vs preloaded 27.2.0.0` disappeared from the Revit 2027 journal, which had occurred when building against `2027.4.0`.
 
 ## Live Run in Revit 2022

@@ -373,7 +373,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             var result = new List<ElementId>();
             try
             {
-                foreach (IndependentTag tag in new FilteredElementCollector(doc, view.Id).OfClass(typeof(IndependentTag)).Cast<IndependentTag>())
+                foreach (IndependentTag tag in new FilteredElementCollector(doc).OfClass(typeof(IndependentTag)).Cast<IndependentTag>().Where(t => t.OwnerViewId == view.Id))
                 {
 #if REVIT2022_OR_LATER
                     var ids = tag.GetTaggedLocalElementIds();
@@ -392,7 +392,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             try
             {
                 // RoomTag/AreaTag/SpaceTag are not each part of the native object model — use their common base SpatialElementTag.
-                foreach (SpatialElementTag tag in new FilteredElementCollector(doc, view.Id).OfClass(typeof(SpatialElementTag)).Cast<SpatialElementTag>())
+                foreach (SpatialElementTag tag in new FilteredElementCollector(doc).OfClass(typeof(SpatialElementTag)).Cast<SpatialElementTag>().Where(t => t.OwnerViewId == view.Id))
                 {
                     if (tag is RoomTag roomTag && roomTag.Room != null)
                         result.Add(roomTag.Room.Id);
@@ -589,10 +589,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 {
                 }
                 if (viewports.Count == 0)
-                {
                     rows.Add(new object[] { IdValue(sheet.Id), sheet.SheetNumber ?? "", sheet.Name ?? "", "noViewports", 0L, 0L, "The sheet has no viewports" });
-                    continue;
-                }
                 for (var i = 0; i < viewports.Count && rows.Count < limit; i++)
                 {
                     for (var j = i + 1; j < viewports.Count && rows.Count < limit; j++)
@@ -613,6 +610,39 @@ namespace RevitIntelligentChat.Plugin.Revit
                                 Round(ToMm(Math.Min(overlapX, overlapY)), 1) + " mm",
                             });
                         }
+                    }
+                }
+                var schedules = new List<Tuple<long, long, BoundingBoxXYZ>>();
+                foreach (ScheduleSheetInstance instance in new FilteredElementCollector(doc, sheet.Id).OfClass(typeof(ScheduleSheetInstance)).Cast<ScheduleSheetInstance>())
+                {
+                    if (instance.IsTitleblockRevisionSchedule) continue;
+                    BoundingBoxXYZ bounds = null;
+                    try { bounds = instance.get_BoundingBox(sheet); } catch (Exception) { }
+                    if (bounds == null)
+                    {
+                        if (rows.Count < limit) rows.Add(new object[] { IdValue(sheet.Id), sheet.SheetNumber ?? "", sheet.Name ?? "", "scheduleBoundsUnavailable", IdValue(instance.Id), IdValue(instance.ScheduleId), "Schedule bounds are unavailable; inspect the sheet manually" });
+                        continue;
+                    }
+                    schedules.Add(Tuple.Create(IdValue(instance.Id), IdValue(instance.ScheduleId), bounds));
+                }
+                var sheetBounds = SheetViewportBounds(doc, sheet);
+                var items = new List<Tuple<string, long, long, BoundingBoxXYZ>>();
+                items.AddRange(viewports.Select(v => Tuple.Create("viewport", v.Item1, v.Item2, v.Item3)));
+                items.AddRange(schedules.Select(v => Tuple.Create("schedule", v.Item1, v.Item2, v.Item3)));
+                for (var i = 0; i < items.Count && rows.Count < limit; i++)
+                {
+                    var current = items[i];
+                    var box = current.Item4;
+                    if (box.Min.X < sheetBounds.Min.X - 1e-4 || box.Min.Y < sheetBounds.Min.Y - 1e-4 || box.Max.X > sheetBounds.Max.X + 1e-4 || box.Max.Y > sheetBounds.Max.Y + 1e-4)
+                        rows.Add(new object[] { IdValue(sheet.Id), sheet.SheetNumber ?? "", sheet.Name ?? "", "outsideSheet", current.Item2, current.Item3, current.Item1 + " extends beyond sheet bounds" });
+                    for (var j = i + 1; j < items.Count && rows.Count < limit; j++)
+                    {
+                        var other = items[j];
+                        if (current.Item1 == "viewport" && other.Item1 == "viewport") continue;
+                        var overlapX = Math.Min(box.Max.X, other.Item4.Max.X) - Math.Max(box.Min.X, other.Item4.Min.X);
+                        var overlapY = Math.Min(box.Max.Y, other.Item4.Max.Y) - Math.Max(box.Min.Y, other.Item4.Min.Y);
+                        if (overlapX > 1e-4 && overlapY > 1e-4)
+                            rows.Add(new object[] { IdValue(sheet.Id), sheet.SheetNumber ?? "", sheet.Name ?? "", "overlapSchedule", current.Item2, current.Item3, current.Item1 + " overlaps " + other.Item1 + " " + other.Item2 + " by " + Round(ToMm(Math.Min(overlapX, overlapY)), 1) + " mm" });
                     }
                 }
             }
@@ -870,11 +900,18 @@ namespace RevitIntelligentChat.Plugin.Revit
                 ["shape"] = connector.Shape.ToString(),
                 ["connectorType"] = connector.ConnectorType.ToString(),
                 ["origin"] = PointJson(connector.Origin),
-                ["isConnected"] = connector.IsConnected,
-                ["flow"] = Math.Round(connector.Flow, 3),
-                ["demand"] = Math.Round(connector.Demand, 3),
             };
-            try { obj["direction"] = PointJson(connector.CoordinateSystem?.BasisZ); } catch (Exception) { }
+            // Revit throws for flow/demand or connectivity on connectors where those values do not apply.
+            // Optional properties must not hide an otherwise usable connector.
+            try { obj["isConnected"] = connector.IsConnected; } catch (Exception) { }
+            try { obj["flow"] = Math.Round(connector.Flow, 3); } catch (Exception) { }
+            try { obj["demand"] = Math.Round(connector.Demand, 3); } catch (Exception) { }
+            try
+            {
+                var direction = connector.CoordinateSystem?.BasisZ;
+                if (direction != null) obj["direction"] = new JObject { ["x"] = Round(direction.X, 6), ["y"] = Round(direction.Y, 6), ["z"] = Round(direction.Z, 6) };
+            }
+            catch (Exception) { }
             try { if (connector.Radius > 0) obj["radius_mm"] = Round(ToMm(connector.Radius), 2); } catch (Exception) { }
             try { if (connector.Width > 0) obj["width_mm"] = Round(ToMm(connector.Width), 2); } catch (Exception) { }
             try { if (connector.Height > 0) obj["height_mm"] = Round(ToMm(connector.Height), 2); } catch (Exception) { }
@@ -891,8 +928,9 @@ namespace RevitIntelligentChat.Plugin.Revit
             {
                 foreach (Connector other in connector.AllRefs)
                 {
-                    if (other == null || other.Owner == null || other.Owner.Id == connector.Owner.Id)
+                    if (other == null || other.Owner == null || other.Owner.Id == connector.Owner.Id || other.Owner is MEPSystem)
                         continue;
+                    if (!connector.IsConnectedTo(other)) continue;
                     refs.Add(new JObject
                     {
                         ["elementId"] = IdValue(other.Owner.Id),
@@ -964,18 +1002,21 @@ namespace RevitIntelligentChat.Plugin.Revit
                 item["name"] = SafeElementName(element);
                 var manager = ConnectorManagerOf(element);
                 var connectors = new JArray();
+                var connectorErrors = new JArray();
                 if (manager != null)
                 {
                     try
                     {
                         foreach (Connector connector in manager.Connectors)
-                            connectors.Add(ConnectorJson(doc, connector));
+                        {
+                            try { connectors.Add(ConnectorJson(doc, connector)); }
+                            catch (Exception ex) { connectorErrors.Add(ex.Message); }
+                        }
                     }
-                    catch (Exception)
-                    {
-                    }
+                    catch (Exception ex) { connectorErrors.Add(ex.Message); }
                 }
                 item["connectors"] = connectors;
+                if (connectorErrors.Count > 0) item["connectorErrors"] = connectorErrors;
                 list.Add(item);
             }
             return RevitReadResult.FromJson(new JObject { ["elements"] = list });
@@ -994,6 +1035,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             var edges = new JArray();
             var openConnectors = new JArray();
             var edgeSeen = new HashSet<string>();
+            var skipped = 0;
             var queue = new Queue<Tuple<Element, int>>();
             queue.Enqueue(Tuple.Create(start, 0));
             visited.Add(startId.Value);
@@ -1010,17 +1052,19 @@ namespace RevitIntelligentChat.Plugin.Revit
                 {
                     foreach (Connector connector in manager.Connectors)
                     {
+                        if (connector.ConnectorType != ConnectorType.End) continue;
                         var refs = new List<Connector>();
                         try
                         {
                             foreach (Connector other in connector.AllRefs)
                             {
-                                if (other != null && other.Owner != null && other.Owner.Id != element.Id)
+                                if (other != null && other.Owner != null && other.Owner.Id != element.Id && !(other.Owner is MEPSystem) && connector.IsConnectedTo(other))
                                     refs.Add(other);
                             }
                         }
                         catch (Exception)
                         {
+                            skipped++;
                         }
                         if (refs.Count == 0)
                         {
@@ -1037,7 +1081,9 @@ namespace RevitIntelligentChat.Plugin.Revit
                         foreach (var other in refs)
                         {
                             var otherId = IdValue(other.Owner.Id);
-                            var key = IdValue(element.Id) + ":" + connector.Id + "-" + otherId + ":" + other.Id;
+                            var fromKey = IdValue(element.Id) + ":" + connector.Id;
+                            var toKey = otherId + ":" + other.Id;
+                            var key = string.CompareOrdinal(fromKey, toKey) < 0 ? fromKey + "-" + toKey : toKey + "-" + fromKey;
                             if (edgeSeen.Add(key))
                             {
                                 edges.Add(new JObject
@@ -1056,6 +1102,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 }
                 catch (Exception)
                 {
+                    skipped++;
                 }
             }
             return RevitReadResult.FromJson(new JObject
@@ -1067,6 +1114,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 ["edges"] = edges,
                 ["openConnectors"] = openConnectors,
                 ["maxDepth"] = maxDepth,
+                ["skippedCount"] = skipped,
             });
         }
 

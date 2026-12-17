@@ -83,6 +83,35 @@ namespace RevitIntelligentChat.Core.Revit
                     ["dryRun"] = Bool("Show the plan without changing the model"),
                 }));
 
+            yield return GatewayRead(g, "get_plan_view_range",
+                "Read the top, cut, bottom and view depth planes of a plan view, including reference level ids and offsets in mm. Inspect before changing the view range.",
+                ToolArgs.Schema(new JObject { ["viewId"] = Int("Plan view id; default active"), ["viewName"] = Str("Plan view name") }));
+
+            yield return GatewayWrite(g, "set_plan_view_range",
+                "Set a plan view's top, cut, bottom and view depth planes. All four offsets are in mm relative to the plan's associated level; the tool assigns that level to each plane. Requires top > cut > bottom >= depth. View templates can prevent the change; remove or adjust the template first.",
+                ToolArgs.Schema(new JObject
+                {
+                    ["viewId"] = Int("Plan view id; default active"),
+                    ["viewName"] = Str("Plan view name"),
+                    ["topOffset"] = Num("Top plane offset from associated level, mm"),
+                    ["cutOffset"] = Num("Cut plane offset, mm"),
+                    ["bottomOffset"] = Num("Bottom plane offset, mm"),
+                    ["depthOffset"] = Num("View depth offset, mm"),
+                    ["dryRun"] = Bool("Show the plan without changing the model"),
+                }, "topOffset", "cutOffset", "bottomOffset", "depthOffset"));
+
+            yield return GatewayWrite(g, "set_view_crop",
+                "Set a rectangular crop on a plan, section or elevation view from an axis-aligned model-space bounding box in mm. bboxMin/bboxMax are model coordinates, projected into the view; the depth of the existing crop is preserved. Refuses shaped or split crops. Use dryRun to preview.",
+                ToolArgs.Schema(new JObject
+                {
+                    ["viewId"] = Int("View ElementId; default active view"),
+                    ["viewName"] = Str("View name"),
+                    ["bboxMin"] = Point("Minimum model-space point, mm"),
+                    ["bboxMax"] = Point("Maximum model-space point, mm"),
+                    ["visible"] = Bool("Show the crop boundary; optional"),
+                    ["dryRun"] = Bool("Show the plan without changing the model"),
+                }, "bboxMin", "bboxMax"));
+
             yield return GatewayWrite(g, "manage_view_visibility",
                 "Permanently hide or show on the view (viewId; default active): categories (hideCategories/showCategories), elements (hideElements/showElements), worksets (hideWorksets/showWorksets), view filters (addFilters/removeFilters — filter names). The specified lists are applied in one transaction.",
                 ToolArgs.Schema(new JObject
@@ -140,7 +169,7 @@ namespace RevitIntelligentChat.Core.Revit
                 }, "action"));
 
             yield return GatewayWrite(g, "override_graphics",
-                "Override graphics of elements or categories on the view (viewId; default active): color (“#RRGGBB”), transparency (0–100), halftone (true/false). Specify elementIds (or set) and/or categories.",
+                "Override graphics of elements or categories on the view (viewId; default active): color (“#RRGGBB”), transparency (0–100), halftone (true/false); unspecified properties are preserved. reset=true clears all direct overrides for the selected items. Specify elementIds (or set) and/or categories.",
                 ToolArgs.Schema(new JObject
                 {
                     ["viewId"] = Int("View ElementId; default active"),
@@ -149,6 +178,7 @@ namespace RevitIntelligentChat.Core.Revit
                     ["color"] = Str("Color as #RRGGBB"),
                     ["transparency"] = Int("Transparency 0–100"),
                     ["halftone"] = Bool("Halftone (faded)"),
+                    ["reset"] = Bool("Clear all direct graphic overrides; do not combine with other settings"),
                     ["dryRun"] = Bool("Show the plan without changing the model"),
                 }));
 
@@ -196,6 +226,20 @@ namespace RevitIntelligentChat.Core.Revit
                     ["tagTypeId"] = Int("ElementId of the tag type"),
                     ["onlyUntagged"] = Bool("Do not tag already tagged elements (default true)"),
                     ["dryRun"] = Bool("Show the plan without changing the model"),
+                }));
+
+            yield return GatewayWrite(g, "arrange_annotations",
+                "Reduce overlaps of tags and adjustable dimension text with annotations, projected leaders and supported view geometry, including ducts, walls, model/detail lines and linked walls. Checks leader crossings with each other, labels and model geometry. Moves only tag heads and adjustable linear dimension text, never dimensions' references or witness lines; elementIds limits what may move. Clearances and movement limits are paper millimetres. Label bounds, attached leader ends and some model/linked graphics are approximate; review skipped geometry and remaining conflicts on the drawing.",
+                ToolArgs.Schema(new JObject
+                {
+                    ["viewId"] = Int("View id; defaults to active view"),
+                    ["elementIds"] = Ids("Optional tag/dimension ids to move; all others are fixed obstacles"),
+                    ["moveTags"] = Bool("Move eligible tag heads (default true)"),
+                    ["moveDimensions"] = Bool("Move adjustable dimension text (default true)"),
+                    ["addLeaders"] = Bool("Add a leader when moving a tag that has none (default true)"),
+                    ["clearanceMm"] = Num("Clearance on paper in mm (default 1)"),
+                    ["maxMoveMm"] = Num("Maximum text movement on paper in mm (default 30)"),
+                    ["dryRun"] = Bool("Show planned moves and remaining overlaps without changing the model"),
                 }));
 
             yield return GatewayWrite(g, "create_text_notes",
@@ -336,6 +380,31 @@ namespace RevitIntelligentChat.Core.Revit
                     }, "sheetId", "viewId"), "View placements"),
                     ["dryRun"] = Bool("Show the plan without changing the model"),
                 }, "placements"));
+
+            yield return GatewayWrite(g, "place_schedules_on_sheet",
+                "Place schedules on sheets at explicit positions. Each placement specifies sheetId, scheduleId and point [x,y] in mm in sheet coordinates. Returns placed schedule instance ids. Does not arrange other items or check for overlaps; inspect the sheet and run analyze_sheet_layout afterwards.",
+                ToolArgs.Schema(new JObject
+                {
+                    ["placements"] = Array(Object(new[]
+                    {
+                        P("sheetId", Int("Sheet ElementId")),
+                        P("scheduleId", Int("Schedule ElementId")),
+                        P("point", Point("Schedule insertion point on sheet, mm [x,y]")),
+                    }, "sheetId", "scheduleId", "point"), "Schedule placements"),
+                    ["dryRun"] = Bool("Show the plan without changing the model"),
+                }, "placements"));
+
+            yield return GatewayWrite(g, "move_sheet_items",
+                "Move existing viewports or schedule instances on sheets to explicit sheet coordinates [x,y] in mm. itemId is a viewport id from get_sheet_content or a schedule instance id. The point is the viewport box center or schedule insertion point, respectively. Returns final positions; use analyze_sheet_layout after moving.",
+                ToolArgs.Schema(new JObject
+                {
+                    ["items"] = Array(Object(new[]
+                    {
+                        P("itemId", Int("Viewport or schedule instance id")),
+                        P("point", Point("Target sheet coordinates [x,y], mm")),
+                    }, "itemId", "point"), "Sheet items to move"),
+                    ["dryRun"] = Bool("Show the plan without changing the model"),
+                }, "items"));
 
             yield return GatewayWrite(g, "align_viewports",
                 "Align viewports on sheet sheetId relative to source viewport sourceViewportId: align=left|right|top|bottom|centerHorizontal|centerVertical|center — align targetViewportIds by the corresponding coordinate or center of the source.",

@@ -52,7 +52,7 @@ Toggle below the input field (cycles, `Shift+Tab`):
 |---|---|
 | Read-only | Read tools only; write tools are hidden and rejected even if the model calls them |
 | With confirmation | All groups; every change requires card confirmation |
-| No confirmations | No cards for regular changes; can only be enabled by the user in **Settings → General** and is not remembered between sessions. Deletion, cleanup, open/save/close, synchronization, and export are always confirmed |
+| No confirmations | No cards for regular changes. The user can enable this mode in **Settings → General**. It is not remembered between sessions. Deletion, cleanup, document open/save/close, RFA creation, synchronization, and export are always confirmed |
 
 The confirmation card shows what will change and to what extent (for example, the list of elements, before/after values, sheets, and export paths). Declining returns a message to the model that the operation was rejected.
 
@@ -61,6 +61,15 @@ After the Revit transaction is applied, it can be undone with the usual `Ctrl+Z`
 ## Tool Groups
 
 In settings, the **Access** tab, you can enable or disable 8 groups: `read`, `edit`, `documentation`, `families`, `analysis`, `mep`, `links`, `documents`. A disabled group is not shown to the model and its calls are rejected. Catalog of all tools — [tools.md](tools.md).
+
+## Family Authoring
+
+1. Enable the **Families and Types** group and choose **With confirmation**. Use `create_family_document` with a new `.rfa` path and one source. Use `template` for an `.rft` or `sourceFamily` for the exact name of a family loaded in the active project. Copying a loaded family preserves its shared parameter GUIDs. Revit opens the new family by default.
+2. Read the new document with `inspect_family_document`. It returns family parameters, type values, formulas, geometry and connector IDs. The active family is used when `document` is omitted. Pass the exact title or path to target a background family.
+3. Use `edit_family_document` with an ordered batch. Create parameters and fill in type values before binding geometry or connector properties. XY profile loops support polygons and circles. Nested loops form openings, and extrusion offsets control the bottom and top. Use a solid extrusion ID or an alias from an earlier operation to host a round duct connector. Use millimeters for lengths, m³/h for airflow and Pa for pressure.
+4. Inspect the result. To save the edited RFA with `save_document`, make it the active document first. Load the saved RFA into the destination project with `load_family`.
+
+The `dryRun` option previews the actions and target document. Revit validates the resulting geometry and formulas when the batch runs and rolls back the batch if an operation fails.
 
 ## `sN` Datasets
 
@@ -76,7 +85,7 @@ Write tools accept `set: "s1"` instead of `elementIds`:
 
 ## Files and Folders
 
-Tools that read and write files (`load_family`, `export_document`, `save_document_as`, `open_document`) validate the path through the NetIntelligentChat file policy. If the folder is not allowed, the chat shows a card with options "Allow for this chat", "Always allow", or "Decline". Folder and permission settings are in **Settings → Access → Files**: you can allow reading any folder without questions (writing still requires an allowed folder and confirmation).
+Tools that read and write files, including `create_family_document`, `load_family`, `export_document`, `save_document_as`, and `open_document`, validate file paths through the NetIntelligentChat file policy. If the folder is not allowed, the chat shows a card with options "Allow for this chat", "Always allow", or "Decline". Folder and permission settings are in **Settings → Access → Files**: you can allow reading any folder without questions (writing still requires an allowed folder and confirmation).
 
 ## EzRag Knowledge Base
 
@@ -95,6 +104,7 @@ Available EzRag tools (with the server prefix, e.g. `ezrag_`): search, read file
 ## Revit Version Limitations
 
 - **Revit 2020–2021**: `create_ceilings` returns a clear error (the API of these versions has no `Ceiling.Create` with a profile); `create_floors` works via `NewFloor`. PDF export (`export_document` with `format: "pdf"`) is unavailable — images, DWG, DXF, IFC, gbXML are available.
+- **Revit 2020–2021**: annotation layout estimates tag rotation from horizontal or vertical tag orientation. Revit 2022 and later report the rotation angle directly.
 - **Revit 2020–2024**: deleting worksets via `manage_worksets` is supported only from Revit 2025.
 - **Revit 2023–2025**: Newtonsoft.Json 13.0.1 is already loaded in the Revit process — the assembly is compiled against and works with it (see [architecture.md](architecture.md#newtonsoftjson-compatibility)).
 - **Revit 2027**: uses `net10.0-windows` and API package `2027.2.0`; live startup was verified on Revit 2027.2 (27.2.0.39) — chat opens, the agent calls tools, and the log has no assembly version conflicts.

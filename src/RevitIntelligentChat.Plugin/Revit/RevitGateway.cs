@@ -57,6 +57,9 @@ namespace RevitIntelligentChat.Plugin.Revit
                 case "get_schedule_data": return GetScheduleData(app, args);
                 case "get_schedule_definition": return GetScheduleDefinition(app, args);
                 case "list_materials": return ListMaterials(app, args);
+                case "list_export_setups": return ListExportSetups(app);
+                case "list_mep_types": return ListMepTypes(app, args);
+                case "get_plan_view_range": return GetPlanViewRange(app, args);
                 case "list_rooms": return ListRooms(app, args);
                 case "get_room_boundaries": return GetRoomBoundaries(app, args);
                 case "list_warnings": return ListWarnings(app, args);
@@ -67,6 +70,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 case "inspect_view_graphics": return InspectViewGraphics(app, args);
                 case "select_elements": return SelectElements(app, args);
                 case "get_material_layers": return GetMaterialLayers(app, args);
+                case "list_paintable_faces": return ListPaintableFaces(app, args);
                 default:
                     if (_readHandlers.TryGetValue(tool, out var handler))
                         return handler(app, args);

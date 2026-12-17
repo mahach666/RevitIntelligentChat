@@ -102,6 +102,19 @@ namespace RevitIntelligentChat.Core.Tests
             Assert.Contains(tools.AllTools, t => t.Name == "copy_view_filters" && !t.ReadOnly);
             Assert.Contains(tools.AllTools, t => t.Name == "isolate_elements" && !t.ReadOnly);
             Assert.Contains(tools.AllTools, t => t.Name == "create_room_elevations" && !t.ReadOnly);
+            Assert.Contains(tools.AllTools, t => t.Name == "place_schedules_on_sheet" && !t.ReadOnly);
+            Assert.Contains(tools.AllTools, t => t.Name == "move_sheet_items" && !t.ReadOnly);
+            Assert.Contains(tools.AllTools, t => t.Name == "set_view_crop" && !t.ReadOnly);
+            Assert.Contains(tools.AllTools, t => t.Name == "get_plan_view_range" && t.ReadOnly);
+            Assert.Contains(tools.AllTools, t => t.Name == "set_plan_view_range" && !t.ReadOnly);
+            Assert.Contains(tools.AllTools, t => t.Name == "list_mep_types" && t.ReadOnly);
+            Assert.Contains(tools.AllTools, t => t.Name == "check_mep_network_sizes" && t.ReadOnly);
+            Assert.Contains(tools.AllTools, t => t.Name == "create_mep_fittings" && !t.ReadOnly);
+            Assert.Contains(tools.AllTools, t => t.Name == "create_spaces_from_linked_rooms" && !t.ReadOnly);
+            Assert.Contains(tools.AllTools, t => t.Name == "arrange_annotations" && !t.ReadOnly);
+            Assert.Contains(tools.AllTools, t => t.Name == "create_family_document" && !t.ReadOnly);
+            Assert.Contains(tools.AllTools, t => t.Name == "edit_family_document" && !t.ReadOnly);
+            Assert.Contains(tools.AllTools, t => t.Name == "inspect_family_document" && t.ReadOnly);
         }
 
         [Fact]
@@ -205,6 +218,25 @@ namespace RevitIntelligentChat.Core.Tests
             Assert.True(result.IsError);
             Assert.Contains("disabled", result.Text);
             Assert.Empty(gateway.ReadCalls);
+        }
+
+        [Fact]
+        public async Task NetworkSizeAudit_RemainsReadOnlyAndForwardsRequestedOptions()
+        {
+            var (tools, gateway, confirmations, _) = Create(WriteMode.ReadOnly);
+            gateway.OnRead = (name, args) =>
+            {
+                Assert.Equal("check_mep_network_sizes", name);
+                Assert.Equal(4482435, (int)args["elementId"]);
+                Assert.Equal("off", (string)args["flowPolicy"]);
+                return RevitReadResult.FromJson(new JObject { ["issueCount"] = 1 });
+            };
+            var result = await tools.CallAsync("check_mep_network_sizes", new JObject { ["elementId"] = 4482435, ["flowPolicy"] = "off" }, CancellationToken.None);
+            Assert.False(result.IsError, result.Text);
+            Assert.Contains("issueCount", result.Text);
+            Assert.Single(gateway.ReadCalls);
+            Assert.Empty(gateway.PrepareCalls);
+            Assert.Empty(confirmations.Requests);
         }
 
         [Fact]
@@ -326,6 +358,92 @@ namespace RevitIntelligentChat.Core.Tests
             {
                 Directory.Delete(dir, true);
             }
+        }
+
+        [Fact]
+        public async Task PaintFaces_DryRunDoesNotApply_AndReadOnlyRefusesWrite()
+        {
+            var (tools, gateway, confirmations, mode) = Create();
+            var args = Parse("{\"elementId\":5,\"faceReferences\":[\"stable-face\"],\"action\":\"paint\",\"materialId\":7,\"dryRun\":true}");
+            var preview = await tools.CallAsync("paint_faces", args, CancellationToken.None);
+            Assert.False(preview.IsError, preview.Text);
+            Assert.Equal("paint_faces", Assert.Single(gateway.PrepareCalls));
+            Assert.Empty(gateway.ApplyCalls);
+            Assert.Empty(confirmations.Requests);
+            mode.Set(WriteMode.ReadOnly);
+            var refused = await tools.CallAsync("paint_faces", args, CancellationToken.None);
+            Assert.True(refused.IsError);
+            Assert.Single(gateway.PrepareCalls);
+        }
+
+        [Fact]
+        public async Task ArrangeAnnotations_DryRunKeepsSelectionAndPaperUnitsWithoutApplying()
+        {
+            var (tools, gateway, confirmations, _) = Create();
+            var args = Parse("{\"viewId\":42,\"elementIds\":[10,11],\"clearanceMm\":1.5,\"maxMoveMm\":25,\"dryRun\":true}");
+            var preview = await tools.CallAsync("arrange_annotations", args, CancellationToken.None);
+            Assert.False(preview.IsError, preview.Text);
+            Assert.Equal("arrange_annotations", Assert.Single(gateway.PrepareCalls));
+            var forwarded = Assert.Single(gateway.PrepareArguments);
+            Assert.Equal(42, (int)forwarded["viewId"]);
+            Assert.Equal(new[] { 10, 11 }, forwarded["elementIds"].Values<int>().ToArray());
+            Assert.Equal(1.5, (double)forwarded["clearanceMm"]);
+            Assert.Equal(25.0, (double)forwarded["maxMoveMm"]);
+            Assert.Empty(gateway.ApplyCalls);
+            Assert.Empty(confirmations.Requests);
+        }
+
+        [Fact]
+        public async Task Export_NewFormatsStillRequireFolderAndConfirmation()
+        {
+            var dir = Path.Combine(Path.GetTempPath(), "ric-export-tests-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+            try
+            {
+                var (withoutPolicy, deniedGateway, _, _) = Create();
+                var args = new JObject { ["folder"] = dir, ["format"] = "nwc" };
+                Assert.True((await withoutPolicy.CallAsync("export_document", args, CancellationToken.None)).IsError);
+                Assert.Empty(deniedGateway.PrepareCalls);
+                var policy = new FolderPolicy(new[] { new FolderGrant { Path = dir, Write = true } });
+                var (tools, gateway, confirmations, mode) = Create(filePolicy: () => policy);
+                mode.Set(AccessLevel.Auto);
+                var result = await tools.CallAsync("export_document", args, CancellationToken.None);
+                Assert.False(result.IsError, result.Text);
+                Assert.Single(confirmations.Requests);
+                Assert.Single(gateway.ApplyCalls);
+                Assert.Equal(Path.GetFullPath(dir), (string)Assert.Single(gateway.PrepareArguments)["folder"]);
+                var schema = tools.AllTools.Single(t => t.Name == "export_document").InputSchema;
+                var formats = (JArray)schema["properties"]["format"]["enum"];
+                foreach (var format in new[] { "dgn", "dwf", "dwfx", "sat", "fbx", "nwc", "stl", "obj", "step" })
+                    Assert.Contains(formats, x => (string)x == format);
+                Assert.NotNull(schema["properties"]["dryRun"]);
+                Assert.NotNull(schema["properties"]["exportSetup"]);
+            }
+            finally { Directory.Delete(dir, true); }
+        }
+
+        [Fact]
+        public async Task CreateFamilyDocument_RequiresFileAccessAndConfirmationInAutoMode()
+        {
+            var dir = Path.Combine(Path.GetTempPath(), "ric-family-tests-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+            try
+            {
+                var args = new JObject { ["path"] = Path.Combine(dir, "Terminal.rfa"), ["sourceFamily"] = "Example" };
+                var (withoutPolicy, deniedGateway, _, _) = Create();
+                Assert.True((await withoutPolicy.CallAsync("create_family_document", args, CancellationToken.None)).IsError);
+                Assert.Empty(deniedGateway.PrepareCalls);
+
+                var policy = new FolderPolicy(new[] { new FolderGrant { Path = dir, Write = true } });
+                var (tools, gateway, confirmations, mode) = Create(filePolicy: () => policy);
+                mode.Set(AccessLevel.Auto);
+                confirmations.Decision = ConfirmationDecision.Rejected;
+                await tools.CallAsync("create_family_document", args, CancellationToken.None);
+                Assert.Single(confirmations.Requests);
+                Assert.Empty(gateway.ApplyCalls);
+                Assert.Equal(Path.GetFullPath((string)args["path"]), (string)Assert.Single(gateway.PrepareArguments)["path"]);
+            }
+            finally { Directory.Delete(dir, true); }
         }
 
         [Fact]

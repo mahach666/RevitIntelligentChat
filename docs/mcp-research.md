@@ -70,16 +70,16 @@ The analysis showed that popular MCP servers are strong in different areas but o
 
 ## Final Catalog
 
-112 tools in 8 groups (full list — [tools.md](tools.md)):
+141 tools in 8 groups (full list - [tools.md](tools.md)):
 
 - `read` (29) — context, model, elements, parameters, categories, levels, grids, views, templates, sheets, schedules, materials, rooms/areas/spaces, warnings, worksets, phases, project, keynotes, revisions, view capture, element selection, compound structure layers.
-- `edit` (18) — parameters, modification, transformations, deletion, type change, creation of levels/grids/walls/floors/ceilings/rooms/families/materials/groups/joins, material assignment, phases.
-- `documentation` (30) — views, duplication, templates, view properties, visibility, filters, graphics inspection, filter copying, overrides, coloring, temporary isolation, tags, notes, lines, regions, dimensions, room views, revisions, sheets, viewports, schedules.
-- `families` (5) — list, card, load, types, audit.
-- `analysis` (11) — statistics, health, parameter fill, duplicates, naming, untagged elements, quantities, clashes, geometry, distances, sheet analysis.
-- `mep` (7) — systems, connectors, network analysis, issues, run creation, connection, spaces.
-- `links` (4) — link list, link management, shared coordinates, CAD import deletion.
-- `documents` (8) — open, save, save as, close, synchronize, export, purge, worksets.
+- `edit` (19) - parameters, modification, transformations, deletion, type change, creation of levels/grids/walls/floors/ceilings/roofs/rooms/families/materials/groups/joins, material assignment, phases.
+- `documentation` (31) - views, duplication, templates, view properties and crop boxes, visibility, filters, graphics inspection, filter copying, overrides, coloring, temporary isolation, tags, notes, lines, regions, dimensions, room views, revisions, sheets, viewports, view and schedule placement, schedules and schedule formatting.
+- `families` (6) - list, card, load, create family, types, audit.
+- `analysis` (11) - statistics, health, parameter fill, duplicates, naming, untagged elements, quantities, clashes, geometry, distances, sheet analysis.
+- `mep` (10) - systems, connectors, network analysis, issues, run creation, connection, routing preferences view/edit (rules, criteria, preferred junction, type duplication), spaces.
+- `links` (4) - link list, link management, shared coordinates, CAD import deletion.
+- `documents` (10) - create project, project information, open, save, save as, close, synchronize, export, purge, worksets.
 
 ## Sources
 

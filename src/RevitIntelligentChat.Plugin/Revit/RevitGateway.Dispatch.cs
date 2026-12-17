@@ -34,6 +34,9 @@ namespace RevitIntelligentChat.Plugin.Revit
             _readHandlers["get_mep_connectors"] = GetMepConnectors;
             _readHandlers["analyze_mep_network"] = AnalyzeMepNetwork;
             _readHandlers["find_mep_issues"] = FindMepIssues;
+            _readHandlers["get_project_parameters"] = GetProjectParameters;
+            _readHandlers["get_mep_routing"] = GetMepRouting;
+            _readHandlers["get_mep_system_types"] = GetMepSystemTypes;
         }
     }
 }

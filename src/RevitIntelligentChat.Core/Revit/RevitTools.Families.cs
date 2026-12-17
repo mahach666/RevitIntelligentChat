@@ -45,6 +45,44 @@ namespace RevitIntelligentChat.Core.Revit
                     return await WriteAsync("load_family", copy, ct, ToolArgs.Bool(args, "dryRun")).ConfigureAwait(false);
                 });
 
+            yield return WriteTool(g, "create_family",
+                "Create a new family (.rfa) from any Revit family template and optionally load it into the active project. Supports type/instance parameters (Text, Number, Integer, Length, Area, Volume, Angle, YesNo) with default values and formulas, a type name, and solid geometry from boxes, cylinders and prism extrusions; set void=true on a shape to cut an opening. template is a .rft path or a name to search in the Revit family templates folder (for example \"Metric Furniture.rft\" or \"Furniture\"; default \"Metric Generic Model.rft\"). The family is saved to path (must be in a folder allowed to the chat), loaded when load=true (default) and the result includes the family id and types. Use load_family for existing .rfa files.",
+                ToolArgs.Schema(new JObject
+                {
+                    ["name"] = Str("Family name"),
+                    ["path"] = Str("Full path to the new .rfa file"),
+                    ["template"] = Str("Family template name or full path to a .rft file (default Metric Generic Model.rft)"),
+                    ["typeName"] = Str("Family type name to set (default: family name)"),
+                    ["load"] = Bool("Load the family into the active project after saving (default true)"),
+                    ["parameters"] = Array(Object(new[]
+                    {
+                        P("name", Str("Parameter name")),
+                        P("type", Enum("Parameter type", "Text", "Number", "Integer", "Length", "Area", "Volume", "Angle", "YesNo")),
+                        P("instance", Bool("True for an instance parameter, false for a type parameter (default false)")),
+                        P("value", Str("Default value: Length in mm, Area in m², Volume in m³, Angle in degrees; numbers or text")),
+                        P("formula", Str("Optional Revit formula")),
+                    }, "name", "type"), "Family parameters"),
+                    ["shapes"] = Array(Object(new[]
+                    {
+                        P("type", Enum("Shape type", "box", "cylinder", "prism")),
+                        P("void", Bool("True to cut a void extrusion instead of a solid (default false)")),
+                        P("min", Point("Box minimum corner in mm")),
+                        P("max", Point("Box maximum corner in mm")),
+                        P("center", Point("Cylinder base center in mm")),
+                        P("radius", Num("Cylinder radius in mm")),
+                        P("height", Num("Cylinder height in mm")),
+                        P("points", Points("Prism profile points in XY, mm (z is ignored)")),
+                        P("baseZ", Num("Prism base elevation in mm (default 0)")),
+                    }, "type"), "Geometry shapes in family coordinates (mm)"),
+                    ["dryRun"] = Bool("Show the plan without changing the model"),
+                }, "name", "path"),
+                async (args, ct) =>
+                {
+                    var copy = (JObject)args.DeepClone();
+                    copy["path"] = await AuthorizeWriteFileAsync((string)copy["path"], ct).ConfigureAwait(false);
+                    return await WriteAsync("create_family", copy, ct, ToolArgs.Bool(args, "dryRun")).ConfigureAwait(false);
+                });
+
             yield return GatewayWrite(g, "manage_family_types",
                 "Manage family types in the project: action=duplicate — create a copy of type typeId named newName; action=rename — rename type typeId to newName; action=delete — delete type typeId (if it has no instances). The change is confirmed with a card.",
                 ToolArgs.Schema(new JObject
@@ -55,6 +93,16 @@ namespace RevitIntelligentChat.Core.Revit
                     ["dryRun"] = Bool("Show the plan without changing the model"),
                 }, "action", "typeId"));
 
+            yield return GatewayWrite(g, "expose_family_parameters",
+                "Make read-only connector-driven family parameters editable: opens matching loaded families with EditFamily, finds connector element parameters (Radius, Width, Height, Diameter, Angle) associated with family parameters, adds editable instance proxy parameters <proxyPrefix><name> (default proxyPrefix RIC_, so RIC_<name>), copies each family type's current default value into the proxy, sets the original parameter formula to the proxy (<proxyPrefix><name>) and reloads the modified families into the project. familyNames restricts exact family names (default all editable loaded families with connectors); parameterNames restricts original parameter names. Existing proxies are reused. Returns mapping family -> { originalName: proxyName } for use with set_parameters; problems list ineligible families/parameters. Always confirmed with a card.",
+                ToolArgs.Schema(new JObject
+                {
+                    ["familyNames"] = Strs("Optional exact family names to process"),
+                    ["parameterNames"] = Strs("Optional original family parameter names to expose"),
+                    ["proxyPrefix"] = Str("Prefix for created proxy instance parameters (default RIC_)"),
+                    ["dryRun"] = Bool("Show the plan without changing the model"),
+                }));
+
             yield return GatewayRead(g, "audit_families",
                 "Family and type audit: unused families and types, in-place families, families with many types, duplicate type names. Returns a set sN with issues and recommendations.",
                 ToolArgs.Schema(new JObject
@@ -63,6 +111,23 @@ namespace RevitIntelligentChat.Core.Revit
                     ["includeUnused"] = Bool("Find unused families and types (default true)"),
                     ["includeInPlace"] = Bool("Find in-place families (default true)"),
                 }));
+
+            yield return WriteTool(g, "export_families",
+                "Export loaded project families to .rfa files in folder (the folder must be allowed by the file policy): optional categories filter (OST_PipeFitting, OST_TitleBlocks, ...), optional familyNames filter, overwrite (default true). Uses EditFamily and SaveAs. Returns saved files and problems. Always confirmed with a card.",
+                ToolArgs.Schema(new JObject
+                {
+                    ["folder"] = Str("Target folder for .rfa files"),
+                    ["categories"] = Strs("Optional category filter, e.g. OST_PipeFitting"),
+                    ["familyNames"] = Strs("Optional exact family names to export"),
+                    ["overwrite"] = Bool("Overwrite existing .rfa files (default true)"),
+                    ["dryRun"] = Bool("Show the plan without changing files"),
+                }, "folder"),
+                async (args, ct) =>
+                {
+                    var copy = (JObject)args.DeepClone();
+                    copy["folder"] = await AuthorizeWriteFolderAsync((string)copy["folder"], ct).ConfigureAwait(false);
+                    return await WriteAsync("export_families", copy, ct, ToolArgs.Bool(args, "dryRun")).ConfigureAwait(false);
+                });
         }
     }
 }

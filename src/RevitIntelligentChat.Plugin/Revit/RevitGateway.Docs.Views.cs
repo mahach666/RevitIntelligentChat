@@ -181,10 +181,11 @@ namespace RevitIntelligentChat.Plugin.Revit
                             var min = ToXyz(item["bboxMin"]);
                             var max = ToXyz(item["bboxMax"]);
                             var center = (min + max) / 2.0;
-                            var width = Math.Abs(max.X - min.X);
+                            var direction = ((string)item["direction"] ?? "south").ToLowerInvariant();
+                            var alongY = direction == "east" || direction == "west";
+                            var width = alongY ? Math.Abs(max.Y - min.Y) : Math.Abs(max.X - min.X);
                             var height = Math.Abs(max.Z - min.Z);
-                            var depth = Math.Max(Math.Abs(max.Y - min.Y), 1.0);
-                            var direction = (string)item["direction"] ?? "south";
+                            var depth = Math.Max(alongY ? Math.Abs(max.X - min.X) : Math.Abs(max.Y - min.Y), 1.0);
                             XYZ right, up, viewDir;
                             switch (direction)
                             {
@@ -477,6 +478,25 @@ namespace RevitIntelligentChat.Plugin.Revit
                     lines.Add((flag == "cropActive" ? "Crop region active: " : "Show crop region: ") + (value ? "yes" : "no"));
                 }
             }
+            if (args["cropBoxMin"] != null || args["cropBoxMax"] != null)
+            {
+                if (args["cropBoxMin"] == null || args["cropBoxMax"] == null)
+                    throw new ToolFailure("A view crop box requires both points: cropBoxMin and cropBoxMax.");
+                if (view is ViewSheet) throw new ToolFailure("A crop box cannot be set on a sheet.");
+                var min = ToXyz(args["cropBoxMin"]);
+                var max = ToXyz(args["cropBoxMax"]);
+                payload["cropBoxMin"] = args["cropBoxMin"].DeepClone();
+                payload["cropBoxMax"] = args["cropBoxMax"].DeepClone();
+                lines.Add("Crop box: " + PointJson(min).ToString(Newtonsoft.Json.Formatting.None) + " - " + PointJson(max).ToString(Newtonsoft.Json.Formatting.None) + " mm");
+            }
+            foreach (var key in new[] { "viewRangeTopOffset", "viewRangeCutOffset", "viewRangeBottomOffset", "viewRangeDepthOffset" })
+            {
+                if (args[key] == null || args[key].Type == JTokenType.Null) continue;
+                if (!(view is ViewPlan)) throw new ToolFailure("View range offsets can only be set on floor plan views.");
+                var value = Num(args, key, 0);
+                payload[key] = value;
+                lines.Add(key + ": " + value.ToString("0.###", CultureInfo.InvariantCulture) + " mm");
+            }
             if (args["sectionBoxMin"] != null || args["sectionBoxMax"] != null)
             {
                 if (args["sectionBoxMin"] == null || args["sectionBoxMax"] == null)
@@ -486,7 +506,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 var max = ToXyz(args["sectionBoxMax"]);
                 payload["sectionBoxMin"] = args["sectionBoxMin"].DeepClone();
                 payload["sectionBoxMax"] = args["sectionBoxMax"].DeepClone();
-                lines.Add("Section box: " + PointJson(min).ToString(Newtonsoft.Json.Formatting.None) + " — " + PointJson(max).ToString(Newtonsoft.Json.Formatting.None) + " mm");
+                lines.Add("Section box: " + PointJson(min).ToString(Newtonsoft.Json.Formatting.None) + " - " + PointJson(max).ToString(Newtonsoft.Json.Formatting.None) + " mm");
             }
             if (lines.Count == 0) throw new ToolFailure("No view properties specified.");
             lines.Insert(0, "View: «" + view.Name + "» (" + ViewTypeName(view) + ", id " + IdValue(view.Id) + ")");
@@ -517,6 +537,36 @@ namespace RevitIntelligentChat.Plugin.Revit
                 }
                 if (payload["cropActive"] != null) { view.CropBoxActive = (bool)payload["cropActive"]; changed.Add("cropActive"); }
                 if (payload["cropVisible"] != null) { view.CropBoxVisible = (bool)payload["cropVisible"]; changed.Add("cropVisible"); }
+                if (payload["cropBoxMin"] != null && payload["cropBoxMax"] != null)
+                {
+                    var min = ToXyz(payload["cropBoxMin"]);
+                    var max = ToXyz(payload["cropBoxMax"]);
+                    view.CropBox = new BoundingBoxXYZ { Min = min, Max = max, Transform = Transform.Identity };
+                    changed.Add("cropBox");
+                }
+                if (view is ViewPlan planForRange)
+                {
+                    var range = planForRange.GetViewRange();
+                    var any = false;
+                    var mapping = new[]
+                    {
+                        Tuple.Create("viewRangeTopOffset", PlanViewPlane.TopClipPlane),
+                        Tuple.Create("viewRangeCutOffset", PlanViewPlane.CutPlane),
+                        Tuple.Create("viewRangeBottomOffset", PlanViewPlane.BottomClipPlane),
+                        Tuple.Create("viewRangeDepthOffset", PlanViewPlane.ViewDepthPlane),
+                    };
+                    foreach (var pair in mapping)
+                    {
+                        if (payload[pair.Item1] == null) continue;
+                        range.SetOffset(pair.Item2, FromMm((double)payload[pair.Item1]));
+                        any = true;
+                    }
+                    if (any)
+                    {
+                        planForRange.SetViewRange(range);
+                        changed.Add("viewRange");
+                    }
+                }
                 if (payload["sectionBoxMin"] != null && payload["sectionBoxMax"] != null && view is View3D)
                 {
                     var min = ToXyz(payload["sectionBoxMin"]);

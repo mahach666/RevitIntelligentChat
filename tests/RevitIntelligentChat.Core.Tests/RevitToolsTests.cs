@@ -105,6 +105,168 @@ namespace RevitIntelligentChat.Core.Tests
         }
 
         [Fact]
+        public void Catalog_IncludesProjectFamilyAndSheetToolsWithOptions()
+        {
+            var (tools, _, _, _) = Create();
+            Assert.Equal(143, tools.AllTools.Count);
+            var byName = tools.AllTools.ToDictionary(t => t.Name);
+            foreach (var name in new[] { "create_project", "set_project_info", "create_family", "place_schedules_on_sheet", "create_dimensions", "set_view_properties", "modify_schedule", "create_family_instances", "orient_family_instances", "mirror_family_instances", "expose_family_parameters", "close_document", "load_family", "set_mep_routing", "manage_mep_routing", "manage_mep_system_types", "manage_pipe_segments", "create_pipe_insulations", "connect_mep_by_proximity", "manage_mep_connections", "bridge_mep_connectors", "recreate_mep_takeoffs", "manage_flex_pipe_types", "align_mep_geometry", "fix_legacy_takeoff_fittings", "rebuild_piping_systems", "assign_piping_system_members", "assign_piping_system_networks", "manage_assemblies", "recreate_group_type_definitions", "export_families", "manage_warnings", "manage_project_parameters" })
+                Assert.False(byName[name].ReadOnly, name);
+            Assert.True(byName["get_mep_routing"].ReadOnly);
+            Assert.True(byName["get_mep_system_types"].ReadOnly);
+            Assert.True(byName["get_project_parameters"].ReadOnly);
+            Assert.False(byName["orient_family_instances"].ReadOnly);
+            Assert.Equal(RevitToolGroups.Documents, tools.GroupOf("create_project"));
+            Assert.Equal(RevitToolGroups.Documents, tools.GroupOf("set_project_info"));
+            Assert.Equal(RevitToolGroups.Families, tools.GroupOf("create_family"));
+            Assert.Equal(RevitToolGroups.Documentation, tools.GroupOf("place_schedules_on_sheet"));
+            Assert.Equal(RevitToolGroups.Edit, tools.GroupOf("create_roofs"));
+            Assert.False(byName["create_roofs"].ReadOnly);
+
+            Func<string, string[]> props = name => ((JObject)byName[name].InputSchema["properties"]).Properties().Select(p => p.Name).ToArray();
+            Func<string, string, string[]> itemProps = (name, arrayName) =>
+                ((JObject)((JObject)((JObject)((JObject)byName[name].InputSchema["properties"])[arrayName])["items"])["properties"]).Properties().Select(p => p.Name).ToArray();
+            Assert.Contains("basisZ", itemProps("create_family_instances", "instances"));
+            Assert.Contains("basisZ", itemProps("orient_family_instances", "items"));
+            Assert.Contains("rotationDeg", itemProps("orient_family_instances", "items"));
+            Assert.Contains("raw", itemProps("set_parameters", "items"));
+            Assert.Contains("skipPipeToPipe", props("connect_mep_by_proximity"));
+            Assert.Contains("pairs", props("manage_mep_connections"));
+            Assert.Contains("connectorId", itemProps("manage_mep_connections", "pairs"));
+            Assert.Contains("otherConnectorId", itemProps("manage_mep_connections", "pairs"));
+            Assert.Contains("pipeId", itemProps("bridge_mep_connectors", "items"));
+            Assert.Contains("startConnectorId", itemProps("bridge_mep_connectors", "items"));
+            Assert.Contains("endConnectorId", itemProps("bridge_mep_connectors", "items"));
+            Assert.Contains("fittingId", itemProps("recreate_mep_takeoffs", "items"));
+            Assert.Contains("branchConnectorId", itemProps("recreate_mep_takeoffs", "items"));
+            Assert.Contains("trunkPipeId", itemProps("recreate_mep_takeoffs", "items"));
+            Assert.Contains("points", itemProps("create_mep_runs", "runs"));
+            Assert.Contains("origin", props("manage_links"));
+            Assert.Contains("rotationDeg", props("manage_links"));
+            Assert.Contains("preserveConnections", props("align_mep_geometry"));
+            Assert.Contains("items", props("fix_legacy_takeoff_fittings"));
+            Assert.Contains("familyFilePath", props("fix_legacy_takeoff_fittings"));
+            Assert.Contains("takeoffLengthMm", itemProps("fix_legacy_takeoff_fittings", "items"));
+            Assert.Contains("projectionLengthMm", itemProps("fix_legacy_takeoff_fittings", "items"));
+            Assert.Equal(RevitToolGroups.Edit, tools.GroupOf("fix_legacy_takeoff_fittings"));
+            Assert.Contains("groups", props("assign_piping_system_members"));
+            Assert.Contains("systemType", itemProps("assign_piping_system_members", "groups"));
+            Assert.Contains("connectors", itemProps("assign_piping_system_members", "groups"));
+            var memberConnectorProps = ((JObject)((JObject)((JObject)((JObject)((JObject)((JObject)((JObject)byName["assign_piping_system_members"].InputSchema["properties"])["groups"])["items"])["properties"])["connectors"])["items"])["properties"]);
+            Assert.True(memberConnectorProps.ContainsKey("elementId"));
+            Assert.True(memberConnectorProps.ContainsKey("connectorId"));
+            Assert.Contains("systems", props("assign_piping_system_networks"));
+            Assert.Contains("elementIds", itemProps("assign_piping_system_networks", "systems"));
+            Assert.Contains("connectors", itemProps("assign_piping_system_networks", "systems"));
+            Assert.Equal(RevitToolGroups.Edit, tools.GroupOf("assign_piping_system_networks"));
+            Assert.Equal(RevitToolGroups.Edit, tools.GroupOf("assign_piping_system_members"));
+        Assert.Contains("names", props("manage_flex_pipe_types"));
+        Assert.Contains("namingCategory", props("manage_assemblies"));
+        Assert.Contains("assemblyId", props("manage_assemblies"));
+        Assert.Contains("definitions", props("recreate_group_type_definitions"));
+            Assert.Contains("parameters", props("manage_project_parameters"));
+            Assert.Contains("sharedParametersFile", props("manage_project_parameters"));
+            Assert.Contains("axis", itemProps("mirror_family_instances", "items"));
+            Assert.Contains("planeNormal", itemProps("mirror_family_instances", "items"));
+            Assert.Contains("temporaryParameters", itemProps("mirror_family_instances", "items"));
+            Assert.Contains("parameters", props("create_family"));
+            Assert.Contains("familyNames", props("expose_family_parameters"));
+            Assert.Contains("parameterNames", props("expose_family_parameters"));
+            Assert.Contains("proxyPrefix", props("expose_family_parameters"));
+            Assert.Contains("shapes", props("create_family"));
+            Assert.Contains("hostId", itemProps("create_family_instances", "instances"));
+            Assert.Contains("cropBoxMin", props("set_view_properties"));
+            Assert.Contains("cropBoxMax", props("set_view_properties"));
+            Assert.Contains("viewRangeCutOffset", props("set_view_properties"));
+            Assert.Contains("viewRangeTopOffset", props("set_view_properties"));
+            Assert.Contains("axis", itemProps("create_dimensions", "dimensions"));
+            Assert.Contains("slopeAngle", itemProps("create_roofs", "roofs"));
+            Assert.Contains("slopeEdges", itemProps("create_roofs", "roofs"));
+            Assert.Contains("points", itemProps("create_roofs", "roofs"));
+            Assert.Contains("thirdElementId", itemProps("connect_mep_elements", "connections"));
+            Assert.Contains("fitting", itemProps("connect_mep_elements", "connections"));
+            Assert.Equal(RevitToolGroups.Mep, tools.GroupOf("set_mep_routing"));
+            Assert.Contains("pipeElbowTypeId", props("set_mep_routing"));
+            Assert.Contains("pipeTeeTypeId", props("set_mep_routing"));
+            Assert.Contains("pipeTransitionTypeId", props("set_mep_routing"));
+            Assert.Contains("ductElbowTypeId", props("set_mep_routing"));
+            Assert.Contains("ductTeeTypeId", props("set_mep_routing"));
+            Assert.Contains("ductTransitionTypeId", props("set_mep_routing"));
+            Assert.Contains("rules", props("set_mep_routing"));
+            Assert.Contains("mode", props("set_mep_routing"));
+            Assert.Contains("preferredJunctionType", props("set_mep_routing"));
+            Assert.Contains("kind", itemProps("set_mep_routing", "rules"));
+            Assert.Contains("group", itemProps("set_mep_routing", "rules"));
+            Assert.Contains("partId", itemProps("set_mep_routing", "rules"));
+            Assert.Contains("minSizeMm", itemProps("set_mep_routing", "rules"));
+            Assert.Contains("maxSizeMm", itemProps("set_mep_routing", "rules"));
+            Assert.Equal(RevitToolGroups.Mep, tools.GroupOf("get_mep_routing"));
+            Assert.Contains("includeAvailableParts", props("get_mep_routing"));
+            Assert.Contains("includeEmptyGroups", props("get_mep_routing"));
+            Assert.Contains("group", props("get_mep_routing"));
+            Assert.Equal(RevitToolGroups.Mep, tools.GroupOf("get_mep_system_types"));
+            Assert.Contains("kind", props("get_mep_system_types"));
+            Assert.Equal(RevitToolGroups.Mep, tools.GroupOf("manage_mep_system_types"));
+            Assert.Contains("classification", props("manage_mep_system_types"));
+            Assert.Equal(RevitToolGroups.Mep, tools.GroupOf("manage_pipe_segments"));
+            Assert.Contains("segments", props("manage_pipe_segments"));
+            Assert.Equal(RevitToolGroups.Mep, tools.GroupOf("create_pipe_insulations"));
+            Assert.Contains("hostId", itemProps("create_pipe_insulations", "items"));
+            Assert.Contains("thicknessMm", itemProps("create_pipe_insulations", "items"));
+            Assert.Equal(RevitToolGroups.Mep, tools.GroupOf("connect_mep_by_proximity"));
+            Assert.Contains("toleranceMm", props("connect_mep_by_proximity"));
+            Assert.Equal(RevitToolGroups.Families, tools.GroupOf("export_families"));
+            Assert.Contains("folder", props("export_families"));
+            Assert.Equal(RevitToolGroups.Analysis, tools.GroupOf("manage_warnings"));
+            Assert.Contains("action", props("manage_warnings"));
+            Assert.Equal(RevitToolGroups.Mep, tools.GroupOf("manage_mep_routing"));
+            Assert.Contains("action", props("manage_mep_routing"));
+            Assert.Contains("kind", props("manage_mep_routing"));
+            Assert.Contains("partId", props("manage_mep_routing"));
+            Assert.Contains("toIndex", props("manage_mep_routing"));
+            Assert.Contains("preferredJunctionType", props("manage_mep_routing"));
+            Assert.Contains("columnWidths", props("modify_schedule"));
+            Assert.Contains("showGridLines", props("modify_schedule"));
+            Assert.Contains("bodyTextStyle", props("modify_schedule"));
+            Assert.Contains("itemize", props("modify_schedule"));
+            Assert.Contains("placements", props("place_schedules_on_sheet"));
+        }
+
+        [Fact]
+        public async Task ProjectAndFamilyFileTools_AuthorizeWritePath()
+        {
+            var dir = Path.Combine(Path.GetTempPath(), "ric-tests-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+            try
+            {
+                var familyPath = Path.Combine(dir, "new_family.rfa");
+                var projectPath = Path.Combine(dir, "new_project.rvt");
+                var (toolsDenied, gatewayDenied, _, _) = Create();
+                var refused = await toolsDenied.CallAsync("create_family", new JObject { ["name"] = "F", ["path"] = familyPath }, CancellationToken.None);
+                Assert.True(refused.IsError);
+                Assert.Empty(gatewayDenied.PrepareCalls);
+
+                var policy = new FolderPolicy(new[] { new FolderGrant { Path = dir, Write = true } });
+                var (tools, gateway, _, _) = Create(filePolicy: () => policy);
+                var familyResult = await tools.CallAsync("create_family", new JObject { ["name"] = "F", ["path"] = familyPath }, CancellationToken.None);
+                Assert.False(familyResult.IsError, familyResult.Text);
+                var familyArgs = gateway.PrepareArguments.Last();
+                Assert.Equal(Path.GetFullPath(familyPath), (string)familyArgs["path"]);
+
+                var projectResult = await tools.CallAsync("create_project", new JObject { ["path"] = projectPath }, CancellationToken.None);
+                Assert.False(projectResult.IsError, projectResult.Text);
+                var projectArgs = gateway.PrepareArguments.Last();
+                Assert.Equal(Path.GetFullPath(projectPath), (string)projectArgs["path"]);
+                Assert.Contains("create_project", gateway.PrepareCalls);
+                Assert.Contains("create_family", gateway.PrepareCalls);
+            }
+            finally
+            {
+                Directory.Delete(dir, true);
+            }
+        }
+
+        [Fact]
         public void ListTools_ReadOnlyHidesWrites_WriteModeShowsAll()
         {
             var (tools, _, _, mode) = Create(WriteMode.ReadOnly);

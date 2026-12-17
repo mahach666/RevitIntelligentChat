@@ -155,6 +155,11 @@ namespace RevitIntelligentChat.Plugin.Revit
                         }
                         var box2 = element.get_BoundingBox(view) ?? element.get_BoundingBox(null);
                         var center = box2 != null ? (box2.Min + box2.Max) / 2.0 : XYZ.Zero;
+                        // Tags live in the view annotation plane; a 3D element center above the view cut plane can be clipped.
+                        if (view is ViewPlan plan)
+                            center = new XYZ(center.X, center.Y, plan.GenLevel?.Elevation ?? 0);
+                        else
+                            center = center - view.ViewDirection * (center - view.Origin).DotProduct(view.ViewDirection);
                         IndependentTag tagNew;
                         if (tagTypeId != ElementId.InvalidElementId)
                             tagNew = IndependentTag.Create(doc, tagTypeId, view.Id, reference, false, TagOrientation.Horizontal, center);
@@ -389,7 +394,7 @@ namespace RevitIntelligentChat.Plugin.Revit
 
         // ---- create_dimensions ----
 
-        private static Reference BestFaceReference(GeometryElement geometry, View view)
+        private static Reference BestFaceReference(GeometryElement geometry, View view, XYZ dimensionDirection = null)
         {
             if (geometry == null)
                 return null;
@@ -423,7 +428,10 @@ namespace RevitIntelligentChat.Plugin.Revit
                         }
                         // A plan view needs vertical faces (normal perpendicular to UpDirection): the long sides of walls.
                         var vertical = normal != null && Math.Abs(normal.DotProduct(up)) < 0.5;
-                        var score = (vertical ? 1e6 : 0) + area;
+                        var aligned = 0.0;
+                        if (dimensionDirection != null && normal != null && dimensionDirection.GetLength() > 1e-6)
+                            aligned = Math.Abs(normal.DotProduct(dimensionDirection.Normalize())) * 1e5;
+                        var score = (vertical ? 1e6 : 0) + aligned + area;
                         if (score > bestScore)
                         {
                             bestScore = score;
@@ -441,7 +449,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                     {
                         GeometryElement nested = null;
                         try { nested = instance.GetInstanceGeometry(); } catch (Exception) { }
-                        var nestedRef = BestFaceReference(nested, view);
+                        var nestedRef = BestFaceReference(nested, view, dimensionDirection);
                         if (nestedRef != null && fallback == null)
                             fallback = nestedRef;
                     }
@@ -450,8 +458,71 @@ namespace RevitIntelligentChat.Plugin.Revit
             return best ?? fallback;
         }
 
-        private static Reference GetDimensionReference(Element element, View view)
+        private static Reference FamilyInstanceDimensionReference(Element element, XYZ dimensionDirection)
         {
+            var instance = element as FamilyInstance;
+            if (instance == null)
+                return null;
+            var types = new List<FamilyInstanceReferenceType>();
+            if (dimensionDirection == null || dimensionDirection.GetLength() < 1e-6)
+            {
+                types.Add(FamilyInstanceReferenceType.StrongReference);
+                types.Add(FamilyInstanceReferenceType.CenterLeftRight);
+                types.Add(FamilyInstanceReferenceType.CenterFrontBack);
+                types.Add(FamilyInstanceReferenceType.CenterElevation);
+            }
+            else
+            {
+                var local = dimensionDirection;
+                try { local = instance.GetTransform().Inverse.OfVector(dimensionDirection); } catch (Exception) { }
+                var ax = Math.Abs(local.X);
+                var ay = Math.Abs(local.Y);
+                var az = Math.Abs(local.Z);
+                if (ax >= ay && ax >= az)
+                {
+                    types.Add(FamilyInstanceReferenceType.CenterLeftRight);
+                    types.Add(FamilyInstanceReferenceType.StrongReference);
+                    types.Add(FamilyInstanceReferenceType.Left);
+                    types.Add(FamilyInstanceReferenceType.Right);
+                }
+                else if (ay >= ax && ay >= az)
+                {
+                    types.Add(FamilyInstanceReferenceType.CenterFrontBack);
+                    types.Add(FamilyInstanceReferenceType.StrongReference);
+                    types.Add(FamilyInstanceReferenceType.Front);
+                    types.Add(FamilyInstanceReferenceType.Back);
+                }
+                else
+                {
+                    types.Add(FamilyInstanceReferenceType.CenterElevation);
+                    types.Add(FamilyInstanceReferenceType.StrongReference);
+                    types.Add(FamilyInstanceReferenceType.Top);
+                    types.Add(FamilyInstanceReferenceType.Bottom);
+                }
+            }
+            foreach (var type in types.Distinct())
+            {
+                try
+                {
+                    var refs = instance.GetReferences(type);
+                    if (refs == null) continue;
+                    foreach (Reference reference in refs)
+                        if (reference != null) return reference;
+                }
+                catch (Exception)
+                {
+                }
+            }
+            return null;
+        }
+
+        private static Reference GetDimensionReference(Element element, View view, XYZ dimensionDirection = null)
+        {
+            // Family instances expose dimensionable center/side reference planes; raw face references from
+            // nested symbol geometry point to the family symbol rather than the placed instance.
+            var familyReference = FamilyInstanceDimensionReference(element, dimensionDirection);
+            if (familyReference != null)
+                return familyReference;
             // Face references obtained with Options.View are view-bound and remain valid when the view changes;
             // the variant without a view is a fallback (e.g., if the view does not provide element geometry).
             var attempts = new List<Options>
@@ -463,28 +534,17 @@ namespace RevitIntelligentChat.Plugin.Revit
             {
                 try
                 {
-                    var reference = BestFaceReference(element.get_Geometry(options), view);
+                    var reference = BestFaceReference(element.get_Geometry(options), view, dimensionDirection);
                     if (reference != null)
+                    {
+                        if (element is FamilyInstance && reference.ElementId != null && !reference.ElementId.Equals(element.Id))
+                            return null;
                         return reference;
+                    }
                 }
                 catch (Exception)
                 {
                 }
-            }
-            try
-            {
-                if (element is FamilyInstance fi)
-                {
-                    var refs = fi.GetReferences(FamilyInstanceReferenceType.StrongReference);
-                    if (refs != null)
-                    {
-                        foreach (var r in refs)
-                            if (r != null) return r;
-                    }
-                }
-            }
-            catch (Exception)
-            {
             }
             return null;
         }
@@ -534,6 +594,13 @@ namespace RevitIntelligentChat.Plugin.Revit
                     if (dimType == null) throw new ToolFailure("Dimension type «" + dimTypeName + "» not found.");
                     entry["dimensionTypeId"] = IdValue(dimType.Id);
                 }
+                var axis = Str(item, "axis");
+                if (!string.IsNullOrWhiteSpace(axis))
+                {
+                    axis = axis.Trim().ToLowerInvariant();
+                    if (axis != "x" && axis != "y") throw new ToolFailure("Dimension axis must be x or y.");
+                    entry["axis"] = axis;
+                }
                 payloadItems.Add(entry);
                 lines.Add("Dimension in view «" + view.Name + "» between: " + string.Join(", ", elements.Take(5).Select(e => "#" + IdValue(e.Id))));
             }
@@ -555,35 +622,75 @@ namespace RevitIntelligentChat.Plugin.Revit
                     {
                         var view = doc.GetElement(MakeId((long)item["viewId"])) as View;
                         if (view == null) { problems.Add(new JObject { ["reason"] = "view not found" }); continue; }
-                        var refs = new ReferenceArray();
-                        XYZ firstCenter = null, lastCenter = null;
+                        var dimElements = new List<Element>();
                         foreach (var id in Ids(item, "elementIds"))
                         {
                             var element = doc.GetElement(MakeId(id));
-                            if (element == null) continue;
-                            var reference = GetDimensionReference(element, view);
+                            if (element != null) dimElements.Add(element);
+                        }
+                        if (dimElements.Count < 2)
+                        {
+                            problems.Add(new JObject { ["reason"] = "fewer than two elements were found for the dimension" });
+                            continue;
+                        }
+                        var centers = dimElements.Select(ElementCenter).ToList();
+                        var firstCenter = centers[0];
+                        var lastCenter = centers[centers.Count - 1];
+                        XYZ direction = null;
+                        var axis = item["axis"] != null ? ((string)item["axis"]).Trim().ToLowerInvariant() : "";
+                        if (axis == "x")
+                            direction = view.RightDirection.Normalize();
+                        else if (axis == "y")
+                            direction = view.UpDirection.Normalize();
+                        else if (view is ViewPlan && dimElements.Count == 2)
+                        {
+                            // For two parallel walls dimension the distance across them, not the diagonal between wall centers.
+                            var wallA = dimElements[0] as Wall;
+                            var wallB = dimElements[1] as Wall;
+                            var lineA = wallA != null ? (wallA.Location as LocationCurve)?.Curve as Line : null;
+                            var lineB = wallB != null ? (wallB.Location as LocationCurve)?.Curve as Line : null;
+                            if (lineA != null && lineB != null)
+                            {
+                                var dirA = (lineA.GetEndPoint(1) - lineA.GetEndPoint(0)).Normalize();
+                                var dirB = (lineB.GetEndPoint(1) - lineB.GetEndPoint(0)).Normalize();
+                                if (Math.Abs(dirA.DotProduct(dirB)) > 0.99)
+                                {
+                                    var perp = dirA.CrossProduct(view.UpDirection);
+                                    if (perp.GetLength() > 1e-6)
+                                    {
+                                        perp = perp - view.ViewDirection * perp.DotProduct(view.ViewDirection);
+                                        if (perp.GetLength() > 1e-6)
+                                            direction = perp.Normalize();
+                                    }
+                                }
+                            }
+                        }
+                        if (direction == null)
+                        {
+                            var centerDelta = lastCenter - firstCenter;
+                            if (centerDelta.GetLength() < 1e-6)
+                            {
+                                problems.Add(new JObject { ["reason"] = "elements are at the same point" });
+                                continue;
+                            }
+                            direction = centerDelta.Normalize();
+                        }
+                        var refs = new ReferenceArray();
+                        foreach (var element in dimElements)
+                        {
+                            var reference = GetDimensionReference(element, view, direction);
                             if (reference == null)
                             {
-                                problems.Add(new JObject { ["elementId"] = id, ["reason"] = "no geometry reference for the dimension" });
+                                problems.Add(new JObject { ["elementId"] = IdValue(element.Id), ["reason"] = "no geometry reference for the dimension" });
                                 continue;
                             }
                             refs.Append(reference);
-                            var center = ElementCenter(element);
-                            if (firstCenter == null) firstCenter = center;
-                            lastCenter = center;
                         }
-                        if (refs.Size < 2 || firstCenter == null || lastCenter == null)
+                        if (refs.Size < 2)
                         {
                             problems.Add(new JObject { ["reason"] = "fewer than two usable references for the dimension" });
                             continue;
                         }
-                        var direction = lastCenter - firstCenter;
-                        if (direction.GetLength() < 1e-6)
-                        {
-                            problems.Add(new JObject { ["reason"] = "elements are at the same point" });
-                            continue;
-                        }
-                        direction = direction.Normalize();
                         XYZ linePoint;
                         if (item["linePoint"] != null)
                             linePoint = ToXyz(item["linePoint"]);

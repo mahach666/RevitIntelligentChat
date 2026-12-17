@@ -47,6 +47,7 @@ namespace RevitIntelligentChat.Core.Revit
             var entries = new List<ToolEntry>();
             entries.AddRange(ReadEntries());
             entries.AddRange(EditEntries());
+            entries.AddRange(ParameterEntries());
             entries.AddRange(FamilyEntries());
             entries.AddRange(DocumentationEntries());
             entries.AddRange(AnalysisEntries());

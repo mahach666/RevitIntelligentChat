@@ -5,6 +5,7 @@ using System.Linq;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.DB.Architecture;
 using Autodesk.Revit.DB.Mechanical;
+using Autodesk.Revit.DB.Plumbing;
 using Autodesk.Revit.DB.Structure;
 using Autodesk.Revit.UI;
 using Newtonsoft.Json.Linq;
@@ -78,6 +79,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                     ["elementId"] = id.Value,
                     ["parameter"] = parameter,
                     ["clear"] = clear,
+                    ["raw"] = Bool(item, "raw", false),
                 };
                 if (valueToken != null && valueToken.Type != JTokenType.Null)
                     payloadItem["value"] = valueToken.DeepClone();
@@ -234,7 +236,10 @@ namespace RevitIntelligentChat.Plugin.Revit
                         continue;
                     }
                     string before, after, error;
-                    var ok = TrySetParameterValue(match.Parameter, valueToken, clear, out before, out after, out error);
+                    var raw = item["raw"] != null && (bool)item["raw"];
+                    var ok = raw && !clear
+                        ? TrySetRawParameterValue(match.Parameter, valueToken, out before, out after, out error)
+                        : TrySetParameterValue(match.Parameter, valueToken, clear, out before, out after, out error);
                     if (!ok)
                     {
                         failed++;
@@ -510,20 +515,85 @@ namespace RevitIntelligentChat.Plugin.Revit
         {
             var doc = RequireDoc(app);
             var ids = Ids(payload, "elementIds").Select(MakeId).ToList();
-            List<string> warnings;
-            ICollection<ElementId> deleted = null;
-            InTransaction(doc, "RevitIntelligentChat: delete elements", () =>
+            var deleted = new List<ElementId>();
+            var problems = new JArray();
+            var warnings = new List<string>();
+            var levelIdSet = new HashSet<long>(ids.Where(id => doc.GetElement(id) is Level).Select(IdValue));
+            if (levelIdSet.Count > 0 && app.ActiveUIDocument != null && doc.ActiveView != null)
             {
-                deleted = doc.Delete(ids);
-                return 0;
-            }, out warnings);
+                View active = doc.ActiveView;
+                Level activeLevel = null;
+                try { activeLevel = active.GenLevel; } catch (Exception) { }
+                if (activeLevel != null && levelIdSet.Contains(IdValue(activeLevel.Id)))
+                {
+                    var safe = new FilteredElementCollector(doc).OfClass(typeof(View3D)).Cast<View3D>()
+                        .FirstOrDefault(v => !v.IsTemplate)
+                        ?? new FilteredElementCollector(doc).OfClass(typeof(View)).Cast<View>()
+                            .FirstOrDefault(v => !v.IsTemplate && (v.GenLevel == null || !levelIdSet.Contains(IdValue(v.GenLevel.Id))));
+                    if (safe != null)
+                    {
+                        try { app.ActiveUIDocument.ActiveView = safe; } catch (Exception) { }
+                    }
+                }
+            }
+            var batchOk = false;
+            var skipBatch = ids.Any(id => { var el = doc.GetElement(id); return el is Level || el is View; });
+            if (!skipBatch)
+            {
+                try
+                {
+                    List<string> batchWarnings;
+                    InTransaction(doc, "RevitIntelligentChat: delete elements", () =>
+                    {
+                        var batch = doc.Delete(ids);
+                        if (batch != null) deleted.AddRange(batch);
+                        return 0;
+                    }, out batchWarnings);
+                    warnings.AddRange(batchWarnings);
+                    batchOk = true;
+                }
+                catch (Exception)
+                {
+                    batchOk = false;
+                    deleted.Clear();
+                }
+            }
+            if (!batchOk)
+            {
+                // Levels with dependent views and similar elements may fail in the collection overload:
+                // delete each element in its own transaction so independent deletions succeed and failures are reported per id.
+                foreach (var id in ids)
+                {
+                    var tx = new Transaction(doc, "RevitIntelligentChat: delete element");
+                    try
+                    {
+                        var opt = tx.GetFailureHandlingOptions();
+                        opt.SetFailuresPreprocessor(new WarningClearPreprocessor());
+                        try { opt.SetForcedModalHandling(false); } catch (Exception) { }
+                        try { opt.SetClearAfterRollback(true); } catch (Exception) { }
+                        tx.SetFailureHandlingOptions(opt);
+                        tx.Start();
+                        var single = doc.Delete(id);
+                        if (single != null) deleted.AddRange(single);
+                        var status = tx.Commit();
+                        if (status != TransactionStatus.Committed)
+                            problems.Add(new JObject { ["elementId"] = IdValue(id), ["reason"] = "transaction status " + status });
+                    }
+                    catch (Exception ex)
+                    {
+                        try { if (tx.GetStatus() == TransactionStatus.Started) tx.RollBack(); } catch (Exception) { }
+                        problems.Add(new JObject { ["elementId"] = IdValue(id), ["reason"] = ex.Message });
+                    }
+                }
+            }
             var result = new JObject
             {
-                ["applied"] = true,
-                ["deletedCount"] = deleted != null ? deleted.Count : ids.Count,
+                ["applied"] = deleted.Count > 0,
+                ["deletedCount"] = deleted.Count,
             };
-            if (deleted != null)
+            if (deleted.Count > 0)
                 result["deletedIds"] = ToJArray(deleted.Take(300).Select(IdValue));
+            if (problems.Count > 0) result["problems"] = problems;
             AddWarnings(result, warnings);
             return result;
         }
@@ -867,6 +937,151 @@ namespace RevitIntelligentChat.Plugin.Revit
 
         // ---- create_floors / create_ceilings ----
 
+        private RevitWritePlan PrepareCreateRoofs(UIApplication app, JObject args)
+        {
+            var doc = RequireDoc(app);
+            var items = Objects(args, "roofs").ToList();
+            if (items.Count == 0) throw new ToolFailure("No roofs specified (roofs).");
+            var payloadItems = new JArray();
+            var lines = new List<string>();
+            foreach (var item in items)
+            {
+                var points = item["points"] as JArray;
+                if (points == null || points.Count < 3) throw new ToolFailure("The roof footprint must contain at least three points.");
+                foreach (var p in points) ToXyz(p);
+                var level = string.IsNullOrWhiteSpace(Str(item, "level")) ? DefaultLevel(doc) : ResolveLevel(doc, Str(item, "level"));
+                var type = ResolveType(doc, item, typeof(RoofType), allowDefault: true, what: "roof type");
+                var slope = Num(item, "slopeAngle", 0);
+                var slopeEdges = (Str(item, "slopeEdges", "all") ?? "all").Trim().ToLowerInvariant();
+                if (slopeEdges != "all" && slopeEdges != "longest" && slopeEdges != "shortest")
+                    throw new ToolFailure("slopeEdges must be all, longest, or shortest.");
+                var overhang = Num(item, "overhang", 0);
+                payloadItems.Add(new JObject
+                {
+                    ["points"] = points.DeepClone(),
+                    ["typeId"] = IdValue(type.Id),
+                    ["levelId"] = IdValue(level.Id),
+                    ["slopeAngle"] = slope,
+                    ["slopeEdges"] = slopeEdges,
+                    ["overhang"] = overhang,
+                });
+                lines.Add("Roof: " + points.Count + " footprint points, type " + (type.Name ?? "") + ", level " + level.Name
+                    + (Math.Abs(slope) > 1e-9 ? ", slope " + slope.ToString("0.###", CultureInfo.InvariantCulture) + " deg (" + slopeEdges + " edges)" : "")
+                    + (Math.Abs(overhang) > 1e-9 ? ", overhang " + overhang.ToString("0.###", CultureInfo.InvariantCulture) + " mm" : ""));
+            }
+            return Plan("Create roofs: " + payloadItems.Count, lines.Take(20), new JObject { ["roofs"] = payloadItems });
+        }
+
+        private JObject ApplyCreateRoofs(UIApplication app, JObject payload)
+        {
+            var doc = RequireDoc(app);
+            var items = payload["roofs"] as JArray ?? new JArray();
+            var ids = new List<long>();
+            var problems = new JArray();
+            List<string> warnings;
+            InTransaction(doc, "RevitIntelligentChat: create roofs", () =>
+            {
+                foreach (JObject item in items)
+                {
+                    var stage = "start";
+                    try
+                    {
+                        var level = doc.GetElement(MakeId((long)item["levelId"])) as Level;
+                        var roofType = doc.GetElement(MakeId((long)item["typeId"])) as RoofType;
+                        if (level == null || roofType == null)
+                        {
+                            problems.Add(new JObject { ["reason"] = "level or roof type not found" });
+                            continue;
+                        }
+                        var pts = new List<XYZ>();
+                        foreach (var p in (JArray)item["points"])
+                        {
+                            var xyz = ToXyz(p);
+                            pts.Add(new XYZ(xyz.X, xyz.Y, 0));
+                        }
+                        double area = 0;
+                        for (var i = 0; i < pts.Count; i++)
+                        {
+                            var a = pts[i];
+                            var b = pts[(i + 1) % pts.Count];
+                            area += a.X * b.Y - b.X * a.Y;
+                        }
+                        if (area < 0) pts.Reverse();
+                        var curves = new CurveArray();
+                        var lengths = new List<double>();
+                        for (var i = 0; i < pts.Count; i++)
+                        {
+                            var a = pts[i];
+                            var b = pts[(i + 1) % pts.Count];
+                            var line = Line.CreateBound(a, b);
+                            curves.Append(line);
+                            lengths.Add(line.Length);
+                        }
+#pragma warning disable 618
+                        ModelCurveArray profile = new ModelCurveArray();
+                        stage = "NewFootPrintRoof";
+                        var roof = doc.Create.NewFootPrintRoof(curves, level, roofType, out profile);
+#pragma warning restore 618
+                        stage = "profile";
+                        if (roof == null)
+                        {
+                            problems.Add(new JObject { ["reason"] = "Revit did not create the roof" });
+                            continue;
+                        }
+                        var modelCurves = new List<ModelCurve>();
+                        foreach (ModelCurve mc in profile) modelCurves.Add(mc);
+                        if (modelCurves.Count > 0)
+                        {
+                            var slope = item["slopeAngle"] != null ? (double)item["slopeAngle"] : 0;
+                            var mode = item["slopeEdges"] != null ? (string)item["slopeEdges"] : "all";
+                            var selected = new HashSet<int>();
+                            if (slope > 1e-9)
+                            {
+                                var maxLen = lengths.Max();
+                                var minLen = lengths.Min();
+                                for (var i = 0; i < Math.Min(modelCurves.Count, lengths.Count); i++)
+                                {
+                                    if (mode == "all" || (mode == "longest" && lengths[i] >= maxLen * 0.99) || (mode == "shortest" && lengths[i] <= minLen * 1.01))
+                                        selected.Add(i);
+                                }
+                                var ratio = Math.Tan(slope * Math.PI / 180.0);
+                                for (var i = 0; i < Math.Min(modelCurves.Count, lengths.Count); i++)
+                                {
+                                    try
+                                    {
+                                        roof.set_DefinesSlope(modelCurves[i], selected.Contains(i));
+                                        if (selected.Contains(i))
+                                            roof.set_SlopeAngle(modelCurves[i], ratio);
+                                    }
+                                    catch (Exception)
+                                    {
+                                    }
+                                }
+                            }
+                            var overhang = item["overhang"] != null ? (double)item["overhang"] : 0;
+                            if (Math.Abs(overhang) > 1e-9)
+                            {
+                                foreach (var mc in modelCurves)
+                                {
+                                    try { roof.set_Offset(mc, FromMm(overhang)); } catch (Exception) { }
+                                }
+                            }
+                        }
+                        ids.Add(IdValue(roof.Id));
+                    }
+                    catch (Exception ex)
+                    {
+                        problems.Add(new JObject { ["reason"] = stage + ": " + ex.GetType().Name + ": " + ex.Message });
+                    }
+                }
+                return 0;
+            }, out warnings);
+            var result = new JObject { ["applied"] = ids.Count > 0, ["created"] = ToJArray(ids) };
+            if (problems.Count > 0) result["problems"] = new JArray(problems.Take(50));
+            AddWarnings(result, warnings);
+            return result;
+        }
+
         private RevitWritePlan PrepareCreateFloors(UIApplication app, JObject args, bool ceiling)
         {
             var doc = RequireDoc(app);
@@ -1094,6 +1309,37 @@ namespace RevitIntelligentChat.Plugin.Revit
 
         // ---- create_family_instances ----
 
+        private static void ParseBasisVectors(JObject item, out XYZ bx, out XYZ by, out XYZ bz)
+        {
+            if (item["basisX"] == null || item["basisY"] == null || item["basisZ"] == null)
+                throw new ToolFailure("basisX, basisY, and basisZ must all be specified together.");
+            bx = NormalizeVector(ToXyz(item["basisX"]));
+            by = NormalizeVector(ToXyz(item["basisY"]));
+            bz = NormalizeVector(ToXyz(item["basisZ"]));
+            if (bx == null || by == null || bz == null)
+                throw new ToolFailure("Basis vectors must be non-zero.");
+            if (Math.Abs(bx.DotProduct(by)) > 0.01 || Math.Abs(bx.DotProduct(bz)) > 0.01 || Math.Abs(by.DotProduct(bz)) > 0.01)
+                throw new ToolFailure("Basis vectors must be mutually perpendicular.");
+            var det = bx.X * (by.Y * bz.Z - by.Z * bz.Y) - bx.Y * (by.X * bz.Z - by.Z * bz.X) + bx.Z * (by.X * bz.Y - by.Y * bz.X);
+            if (det < 0.9)
+                throw new ToolFailure("Basis vectors must form a right-handed frame.");
+        }
+
+        private static View ReferencePlaneView(Document doc)
+        {
+            var active = doc.ActiveView;
+            if (active != null && !active.IsTemplate &&
+                (active.ViewType == ViewType.FloorPlan || active.ViewType == ViewType.CeilingPlan || active.ViewType == ViewType.EngineeringPlan || active.ViewType == ViewType.ThreeD))
+                return active;
+            var v = new FilteredElementCollector(doc).OfClass(typeof(View)).Cast<View>()
+                .FirstOrDefault(x => !x.IsTemplate && x.ViewType == ViewType.FloorPlan)
+                ?? new FilteredElementCollector(doc).OfClass(typeof(View)).Cast<View>()
+                .FirstOrDefault(x => !x.IsTemplate && x.ViewType == ViewType.ThreeD)
+                ?? new FilteredElementCollector(doc).OfClass(typeof(View)).Cast<View>()
+                .FirstOrDefault(x => !x.IsTemplate);
+            return v;
+        }
+
         private static XYZ PointForLevel(Level level, JToken token)
         {
             var p = ToXyz(token);
@@ -1121,6 +1367,16 @@ namespace RevitIntelligentChat.Plugin.Revit
                     ["levelId"] = IdValue(level.Id),
                     ["mode"] = mode,
                 };
+                var hostId = OptLong(item, "hostId");
+                if (hostId.HasValue)
+                {
+                    if (mode == "line")
+                        throw new ToolFailure("hostId is supported only for point placement.");
+                    var hostElement = doc.GetElement(MakeId(hostId.Value));
+                    if (hostElement == null)
+                        throw new ToolFailure("Host element with id " + hostId.Value + " was not found.");
+                    entry["hostId"] = IdValue(hostElement.Id);
+                }
                 if (mode == "line")
                 {
                     if (item["start"] == null || item["end"] == null) throw new ToolFailure("mode=line requires start and end (mm).");
@@ -1136,9 +1392,27 @@ namespace RevitIntelligentChat.Plugin.Revit
                     if (item["point"] == null) throw new ToolFailure("mode=point requires point (mm).");
                     var p = PointForLevel(level, item["point"]);
                     var rotation = Num(item, "rotation", 0);
+                    var hasBasis = item["basisX"] != null || item["basisY"] != null || item["basisZ"] != null;
                     entry["point"] = item["point"].DeepClone();
-                    entry["rotation"] = rotation;
-                    lines.Add("Instance " + FamilyName(doc, symbol) + ": " + (symbol.Name ?? "") + " on level " + level.Name + " at " + PointJson(p).ToString(Newtonsoft.Json.Formatting.None) + (Math.Abs(rotation) > 1e-9 ? ", rotation " + rotation.ToString("0.###", CultureInfo.InvariantCulture) + "°" : ""));
+                    if (hasBasis)
+                    {
+                        if (hostId.HasValue)
+                            throw new ToolFailure("basisX/basisY/basisZ orientation is supported only for unhosted point instances.");
+                        if (Math.Abs(rotation) > 1e-9)
+                            throw new ToolFailure("Specify either rotation or basisX/basisY/basisZ, not both.");
+                        XYZ bx, by, bz;
+                        ParseBasisVectors(item, out bx, out by, out bz);
+                        entry["basisX"] = PointJson(bx);
+                        entry["basisY"] = PointJson(by);
+                        entry["basisZ"] = PointJson(bz);
+                        lines.Add("Instance " + FamilyName(doc, symbol) + ": " + (symbol.Name ?? "") + " on level " + level.Name + " at " + PointJson(p).ToString(Newtonsoft.Json.Formatting.None)
+                            + ", basis X=" + PointJson(bx).ToString(Newtonsoft.Json.Formatting.None) + " Y=" + PointJson(by).ToString(Newtonsoft.Json.Formatting.None) + " Z=" + PointJson(bz).ToString(Newtonsoft.Json.Formatting.None));
+                    }
+                    else
+                    {
+                        entry["rotation"] = rotation;
+                        lines.Add("Instance " + FamilyName(doc, symbol) + ": " + (symbol.Name ?? "") + " on level " + level.Name + " at " + PointJson(p).ToString(Newtonsoft.Json.Formatting.None) + (Math.Abs(rotation) > 1e-9 ? ", rotation " + rotation.ToString("0.###", CultureInfo.InvariantCulture) + "°" : ""));
+                    }
                 }
                 payloadItems.Add(entry);
             }
@@ -1179,10 +1453,66 @@ namespace RevitIntelligentChat.Plugin.Revit
                         else
                         {
                             var point = PointForLevel(level, item["point"]);
-                            instance = doc.Create.NewFamilyInstance(point, symbol, level, StructuralType.NonStructural);
-                            var rotation = item["rotation"] != null ? (double)item["rotation"] : 0;
-                            if (instance != null && Math.Abs(rotation) > 1e-9)
-                                ElementTransformUtils.RotateElement(doc, instance.Id, Line.CreateUnbound(point, XYZ.BasisZ), rotation * Math.PI / 180.0);
+                            XYZ bx = null, by = null, bz = null;
+                            var hasBasis = item["basisX"] != null && item["basisY"] != null && item["basisZ"] != null;
+                            if (hasBasis)
+                                ParseBasisVectors(item, out bx, out by, out bz);
+                            if (item["hostId"] != null && item["hostId"].Type != JTokenType.Null)
+                            {
+                                var host = doc.GetElement(MakeId((long)item["hostId"]));
+                                if (host == null)
+                                {
+                                    problems.Add(new JObject { ["reason"] = "host element not found" });
+                                    continue;
+                                }
+                                instance = doc.Create.NewFamilyInstance(point, symbol, host, level, StructuralType.NonStructural);
+                                var hostRotation = item["rotation"] != null ? (double)item["rotation"] : 0;
+                                if (instance != null && Math.Abs(hostRotation) > 1e-9)
+                                    ElementTransformUtils.RotateElement(doc, instance.Id, Line.CreateUnbound(point, XYZ.BasisZ), hostRotation * Math.PI / 180.0);
+                            }
+                            else if (symbol.Family != null && symbol.Family.FamilyPlacementType == FamilyPlacementType.WorkPlaneBased)
+                            {
+                                if (!hasBasis)
+                                {
+                                    var wpRotation = item["rotation"] != null ? (double)item["rotation"] : 0;
+                                    var wpRad = wpRotation * Math.PI / 180.0;
+                                    bx = new XYZ(Math.Cos(wpRad), Math.Sin(wpRad), 0);
+                                    by = new XYZ(-Math.Sin(wpRad), Math.Cos(wpRad), 0);
+                                    bz = XYZ.BasisZ;
+                                }
+                                var refView = ReferencePlaneView(doc);
+                                if (refView == null)
+                                    throw new ToolFailure("No view is available to host an oriented reference plane for WorkPlaneBased family placement.");
+                                var refPlane = doc.Create.NewReferencePlane2(point, point + bx * 2.0, point + by * 2.0, refView);
+                                if (refPlane == null)
+                                    throw new ToolFailure("Revit did not create a reference plane for WorkPlaneBased family placement.");
+                                instance = doc.Create.NewFamilyInstance(refPlane.GetReference(), point, bx, symbol);
+                            }
+                            else
+                            {
+                                // Revit's point overload for level-based families treats the point Z as an offset above the level,
+                                // while this tool documents point.Z as the absolute model elevation.
+                                var placedPoint = new XYZ(point.X, point.Y, point.Z - level.Elevation);
+                                instance = doc.Create.NewFamilyInstance(placedPoint, symbol, level, StructuralType.NonStructural);
+                                if (instance != null)
+                                {
+                                    if (hasBasis)
+                                    {
+                                        var axisAngle = RotationAxisAngle(BasisMatrix(bx, by, bz));
+                                        if (axisAngle != null)
+                                        {
+                                            var axis = new XYZ(axisAngle[0], axisAngle[1], axisAngle[2]);
+                                            ElementTransformUtils.RotateElement(doc, instance.Id, Line.CreateUnbound(point, axis), axisAngle[3]);
+                                        }
+                                    }
+                                    else
+                                    {
+                                        var rotation = item["rotation"] != null ? (double)item["rotation"] : 0;
+                                        if (Math.Abs(rotation) > 1e-9)
+                                            ElementTransformUtils.RotateElement(doc, instance.Id, Line.CreateUnbound(point, XYZ.BasisZ), rotation * Math.PI / 180.0);
+                                    }
+                                }
+                            }
                         }
                         if (instance != null)
                             ids.Add(IdValue(instance.Id));
@@ -1575,21 +1905,34 @@ namespace RevitIntelligentChat.Plugin.Revit
 
         // ---- manage_groups ----
 
+        private GroupType FindGroupType(Document doc, long? typeId, string typeName)
+        {
+            GroupType gt = null;
+            if (typeId.HasValue) gt = doc.GetElement(MakeId(typeId.Value)) as GroupType;
+            if (gt == null && !string.IsNullOrWhiteSpace(typeName))
+                gt = new FilteredElementCollector(doc).OfClass(typeof(GroupType)).Cast<GroupType>()
+                    .FirstOrDefault(t => string.Equals(t.Name, typeName.Trim(), StringComparison.OrdinalIgnoreCase));
+            return gt;
+        }
+
         private RevitWritePlan PrepareManageGroups(UIApplication app, JObject args)
         {
             var doc = RequireDoc(app);
             var action = (RequiredStr(args, "action") ?? "").ToLowerInvariant();
-            if (action == "create")
+            var groupTypeId = OptLong(args, "groupTypeId");
+            var groupTypeName = Str(args, "groupTypeName");
+            if (action == "create" || action == "definetype")
             {
                 var ids = RequiredIds(args);
                 var elements = ResolveElements(doc, ids, true);
                 if (elements.Count < 1) throw new ToolFailure("At least one element is required for a group.");
                 var name = Str(args, "name");
-                var lines = new List<string> { "Create group" + (string.IsNullOrWhiteSpace(name) ? "" : " \"" + name + "\"") + ": " + elements.Count + " elements" };
+                var lines = new List<string> { (action == "create" ? "Create group" : "Define unplaced group type") + (string.IsNullOrWhiteSpace(name) ? "" : " \"" + name + "\"") + ": " + elements.Count + " elements" };
                 lines.AddRange(DescribeElements(doc, elements, 5));
-                return Plan("Create group from " + elements.Count + " elements", lines, new JObject
+                if (action == "definetype") lines.Add("The group is created and immediately ungrouped; members stay separate and the GroupType definition is kept unplaced.");
+                return Plan((action == "create" ? "Create group from " : "Define GroupType from ") + elements.Count + " elements", lines, new JObject
                 {
-                    ["action"] = "create",
+                    ["action"] = action == "definetype" ? "defineType" : "create",
                     ["elementIds"] = ToJArray(elements.Select(e => IdValue(e.Id))),
                     ["name"] = name ?? "",
                 });
@@ -1611,10 +1954,49 @@ namespace RevitIntelligentChat.Plugin.Revit
                 return Plan("Ungroup group", new[]
                 {
                     "Group: " + DescribeElement(doc, group) + (group.GroupType != null ? " (type \"" + group.GroupType.Name + "\")" : ""),
-                    "The group elements will become individual model elements.",
+                    "The group elements will become individual model elements; the GroupType definition stays in the document.",
                 }, new JObject { ["action"] = "ungroup", ["groupId"] = IdValue(group.Id) });
             }
-            throw new ToolFailure("action must be create or ungroup.");
+            if (action == "place")
+            {
+                var gt = FindGroupType(doc, groupTypeId, groupTypeName);
+                if (gt == null) throw new ToolFailure("GroupType not found: specify groupTypeId or groupTypeName.");
+                var pointToken = args["point"];
+                var point = pointToken != null && pointToken.Type != JTokenType.Null ? ToXyz(pointToken) : XYZ.Zero;
+                return Plan("Place group instance of \"" + (gt.Name ?? "") + "\"", new[]
+                {
+                    "GroupType: " + gt.Name + " #" + IdValue(gt.Id) + "; placed groups now: " + gt.Groups.Size,
+                    "Placement point (mm): " + Round(point.X * 304.8, 2) + ", " + Round(point.Y * 304.8, 2) + ", " + Round(point.Z * 304.8, 2),
+                }, new JObject { ["action"] = "place", ["groupTypeId"] = IdValue(gt.Id), ["point"] = new JArray(Round(point.X * 304.8, 4), Round(point.Y * 304.8, 4), Round(point.Z * 304.8, 4)) });
+            }
+            if (action == "duplicatetype")
+            {
+                var gt = FindGroupType(doc, groupTypeId, groupTypeName);
+                if (gt == null) throw new ToolFailure("GroupType not found: specify groupTypeId or groupTypeName.");
+                var newName = RequiredStr(args, "newName").Trim();
+                if (newName.Length == 0) throw new ToolFailure("newName is required for duplicateType.");
+                return Plan("Duplicate GroupType \"" + (gt.Name ?? "") + "\" as \"" + newName + "\"", new[] { "Source: " + gt.Name + " #" + IdValue(gt.Id) + "; new name: " + newName },
+                    new JObject { ["action"] = "duplicateType", ["groupTypeId"] = IdValue(gt.Id), ["newName"] = newName });
+            }
+            if (action == "renametype")
+            {
+                var gt = FindGroupType(doc, groupTypeId, groupTypeName);
+                if (gt == null) throw new ToolFailure("GroupType not found: specify groupTypeId or groupTypeName.");
+                var name = RequiredStr(args, "name").Trim();
+                if (name.Length == 0) throw new ToolFailure("name is required for renameType.");
+                return Plan("Rename GroupType \"" + (gt.Name ?? "") + "\" to \"" + name + "\"", new[] { "GroupType #" + IdValue(gt.Id) + ": " + gt.Name + " -> " + name },
+                    new JObject { ["action"] = "renameType", ["groupTypeId"] = IdValue(gt.Id), ["name"] = name });
+            }
+            if (action == "deletetype")
+            {
+                var gt = FindGroupType(doc, groupTypeId, groupTypeName);
+                if (gt == null) throw new ToolFailure("GroupType not found: specify groupTypeId or groupTypeName.");
+                if (gt.Groups.Size > 0)
+                    throw new ToolFailure("GroupType \"" + (gt.Name ?? "") + "\" cannot be deleted: " + gt.Groups.Size + " placed group instance(s) reference it. Ungroup them first.");
+                return Plan("Delete unused GroupType \"" + (gt.Name ?? "") + "\"", new[] { "GroupType #" + IdValue(gt.Id) + " has no placed instances; its definition will be deleted." },
+                    new JObject { ["action"] = "deleteType", ["groupTypeId"] = IdValue(gt.Id) });
+            }
+            throw new ToolFailure("action must be create, defineType, place, duplicateType, renameType, deleteType or ungroup.");
         }
 
         private JObject ApplyManageGroups(UIApplication app, JObject payload)
@@ -1625,7 +2007,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             var result = new JObject { ["applied"] = true, ["action"] = action };
             InTransaction(doc, "RevitIntelligentChat: groups", () =>
             {
-                if (action == "create")
+                if (action == "create" || action == "defineType")
                 {
                     var ids = Ids(payload, "elementIds").Select(MakeId).ToList();
                     var group = doc.Create.NewGroup(ids);
@@ -1636,14 +2018,21 @@ namespace RevitIntelligentChat.Plugin.Revit
                         {
                             try { group.GroupType.Name = name; } catch (Exception) { }
                         }
+                        var typeId = group.GroupType != null ? group.GroupType.Id : ElementId.InvalidElementId;
                         result["groupId"] = IdValue(group.Id);
-                        if (group.GroupType != null)
-                            result["groupTypeId"] = IdValue(group.GroupType.Id);
+                        if (typeId != ElementId.InvalidElementId) result["groupTypeId"] = IdValue(typeId);
+                        if (action == "defineType")
+                        {
+                            var members = group.UngroupMembers();
+                            if (members != null) result["memberIds"] = ToJArray(members.Select(IdValue));
+                            result["defined"] = true;
+                            result["groupTypeName"] = payload["name"] != null ? (string)payload["name"] : "";
+                        }
                     }
                     else
                         throw new ToolFailure("Revit did not create a group from the specified elements.");
                 }
-                else
+                else if (action == "ungroup")
                 {
                     var group = doc.GetElement(MakeId((long)payload["groupId"])) as Group;
                     if (group == null)
@@ -1652,11 +2041,504 @@ namespace RevitIntelligentChat.Plugin.Revit
                     if (members != null)
                         result["memberIds"] = ToJArray(members.Select(IdValue));
                 }
+                else if (action == "place")
+                {
+                    var gt = doc.GetElement(MakeId((long)payload["groupTypeId"])) as GroupType;
+                    if (gt == null) throw new ToolFailure("GroupType not found.");
+                    var point = ToXyz(payload["point"]);
+                    var group = doc.Create.PlaceGroup(point, gt);
+                    if (group == null) throw new ToolFailure("Revit did not place the group instance.");
+                    result["groupId"] = IdValue(group.Id);
+                    result["groupTypeId"] = IdValue(gt.Id);
+                    result["memberCount"] = group.GetMemberIds().Count;
+                }
+                else if (action == "duplicateType")
+                {
+                    var gt = doc.GetElement(MakeId((long)payload["groupTypeId"])) as GroupType;
+                    if (gt == null) throw new ToolFailure("GroupType not found.");
+                    var dup = gt.Duplicate((string)payload["newName"]) as GroupType;
+                    if (dup == null) throw new ToolFailure("Revit did not duplicate the GroupType.");
+                    result["groupTypeId"] = IdValue(dup.Id);
+                    result["groupTypeName"] = dup.Name ?? "";
+                }
+                else if (action == "renameType")
+                {
+                    var gt = doc.GetElement(MakeId((long)payload["groupTypeId"])) as GroupType;
+                    if (gt == null) throw new ToolFailure("GroupType not found.");
+                    gt.Name = (string)payload["name"];
+                    result["groupTypeId"] = IdValue(gt.Id);
+                    result["groupTypeName"] = gt.Name ?? "";
+                }
+                else if (action == "deleteType")
+                {
+                    var gt = doc.GetElement(MakeId((long)payload["groupTypeId"])) as GroupType;
+                    if (gt == null) throw new ToolFailure("GroupType not found.");
+                    if (gt.Groups.Size > 0) throw new ToolFailure("GroupType has placed instances.");
+                    var gtid = gt.Id;
+                    doc.Delete(gtid);
+                    result["groupTypeId"] = IdValue(gtid);
+                    result["deleted"] = true;
+                }
+                else throw new ToolFailure("Unknown action.");
                 return 0;
             }, out warnings);
             AddWarnings(result, warnings);
             return result;
         }
+
+        private RevitWritePlan PrepareManageAssemblies(UIApplication app, JObject args)
+        {
+            var doc = RequireDoc(app);
+            var action = (RequiredStr(args, "action") ?? "").ToLowerInvariant();
+            if (action == "create")
+            {
+                var idLongs = RequiredIds(args);
+                var ids = idLongs.Select(MakeId).ToList();
+                var elements = ResolveElements(doc, idLongs, true);
+                if (elements.Count < 1) throw new ToolFailure("At least one element is required for an assembly.");
+                var catText = Str(args, "namingCategory");
+                ElementId catId = null;
+                if (!string.IsNullOrWhiteSpace(catText))
+                    catId = new ElementId(ResolveCategory(doc, catText.Trim()));
+                else if (elements[0].Category != null)
+                    catId = elements[0].Category.Id;
+                if (catId == null || catId == ElementId.InvalidElementId)
+                    throw new ToolFailure("Cannot determine the naming category: specify namingCategory (BuiltInCategory or category name).");
+                if (!AssemblyInstance.IsValidNamingCategory(doc, catId, ids))
+                    throw new ToolFailure("Naming category #" + IdValue(catId) + " is not valid for these elements (it must match a member category).");
+                if (!AssemblyInstance.AreElementsValidForAssembly(doc, ids, catId))
+                    throw new ToolFailure("The specified elements cannot be assembled (they must be valid, in the same model and not already in an assembly).");
+                var name = Str(args, "name");
+                var lines = new List<string> { "Create assembly" + (string.IsNullOrWhiteSpace(name) ? "" : " \"" + name + "\"") + ": " + elements.Count + " elements", "Naming category: " + doc.GetElement(catId)?.Name };
+                lines.AddRange(DescribeElements(doc, elements, 5));
+                return Plan("Create assembly from " + elements.Count + " elements", lines, new JObject
+                {
+                    ["action"] = "create",
+                    ["elementIds"] = ToJArray(elements.Select(e => IdValue(e.Id))),
+                    ["namingCategoryId"] = IdValue(catId),
+                    ["name"] = name ?? "",
+                });
+            }
+            var assemblyId = OptLong(args, "assemblyId");
+            if (!assemblyId.HasValue) throw new ToolFailure("assemblyId is required for " + action + ".");
+            var ai = doc.GetElement(MakeId(assemblyId.Value)) as AssemblyInstance;
+            if (ai == null) throw new ToolFailure("AssemblyInstance " + assemblyId.Value + " was not found.");
+            if (action == "addelements")
+            {
+                var idLongs2 = RequiredIds(args);
+                var elements = ResolveElements(doc, idLongs2, true);
+                if (elements.Count < 1) throw new ToolFailure("elementIds is required for addElements.");
+                return Plan("Add " + elements.Count + " element(s) to assembly #" + assemblyId.Value, DescribeElements(doc, elements, 5).ToList(),
+                    new JObject { ["action"] = "addElements", ["assemblyId"] = assemblyId.Value, ["elementIds"] = ToJArray(elements.Select(e => IdValue(e.Id))) });
+            }
+            if (action == "removeelements")
+            {
+                var idsLong = Ids(args, "removeElementIds").Concat(Ids(args, "elementIds")).Distinct().ToList();
+                if (idsLong.Count == 0) throw new ToolFailure("removeElementIds is required for removeElements.");
+                var ids = idsLong.Select(MakeId).ToList();
+                if (!AssemblyInstance.CanRemoveElementsFromAssembly(ai, ids))
+                    throw new ToolFailure("The specified elements cannot be removed from assembly #" + assemblyId.Value + ".");
+                return Plan("Remove " + idsLong.Count + " element(s) from assembly #" + assemblyId.Value, idsLong.Select(id => "Remove #" + id).ToList(),
+                    new JObject { ["action"] = "removeElements", ["assemblyId"] = assemblyId.Value, ["elementIds"] = ToJArray(idsLong) });
+            }
+            if (action == "setmembers")
+            {
+                var idLongs3 = RequiredIds(args);
+                var elements = ResolveElements(doc, idLongs3, true);
+                if (elements.Count < 1) throw new ToolFailure("elementIds is required for setMembers.");
+                return Plan("Set members of assembly #" + assemblyId.Value + " to " + elements.Count + " element(s)", DescribeElements(doc, elements, 5).ToList(),
+                    new JObject { ["action"] = "setMembers", ["assemblyId"] = assemblyId.Value, ["elementIds"] = ToJArray(elements.Select(e => IdValue(e.Id))) });
+            }
+            if (action == "rename")
+            {
+                var name = RequiredStr(args, "name").Trim();
+                if (name.Length == 0) throw new ToolFailure("name is required for rename.");
+                return Plan("Rename assembly #" + assemblyId.Value + " to \"" + name + "\"", new[] { "Current name: " + (ai.AssemblyTypeName ?? "") },
+                    new JObject { ["action"] = "rename", ["assemblyId"] = assemblyId.Value, ["name"] = name });
+            }
+            if (action == "disassemble")
+            {
+                return Plan("Disassemble assembly #" + assemblyId.Value, new[] { "Assembly members (" + ai.GetMemberIds().Count + ") will become individual elements." },
+                    new JObject { ["action"] = "disassemble", ["assemblyId"] = assemblyId.Value });
+            }
+            throw new ToolFailure("action must be create, addElements, removeElements, setMembers, rename or disassemble.");
+        }
+
+        private JObject ApplyManageAssemblies(UIApplication app, JObject payload)
+        {
+            var doc = RequireDoc(app);
+            var action = (string)payload["action"];
+            var result = new JObject { ["applied"] = true, ["action"] = action };
+            if (action == "create")
+            {
+                List<string> createWarnings;
+                var newId = ElementId.InvalidElementId;
+                InTransaction(doc, "RevitIntelligentChat: create assembly", () =>
+                {
+                    var ids = Ids(payload, "elementIds").Select(MakeId).ToList();
+                    var catId = MakeId((long)payload["namingCategoryId"]);
+                    var ai = AssemblyInstance.Create(doc, ids, catId);
+                    if (ai == null) throw new ToolFailure("Revit did not create the assembly instance.");
+                    newId = ai.Id;
+                    return 0;
+                }, out createWarnings);
+                AddWarnings(result, createWarnings);
+                if (newId == ElementId.InvalidElementId) throw new ToolFailure("Revit did not return the new assembly instance id.");
+                result["assemblyId"] = IdValue(newId);
+                var name = payload["name"] != null ? (string)payload["name"] : "";
+                if (!string.IsNullOrWhiteSpace(name))
+                {
+                    List<string> renameWarnings;
+                    InTransaction(doc, "RevitIntelligentChat: name assembly", () =>
+                    {
+                        var ai = doc.GetElement(newId) as AssemblyInstance;
+                        if (ai == null) throw new ToolFailure("Created assembly instance was not found after commit.");
+                        var at = doc.GetElement(ai.GetTypeId()) as AssemblyType;
+                        if (at == null) throw new ToolFailure("Created assembly has no AssemblyType.");
+                        at.Name = name;
+                        return 0;
+                    }, out renameWarnings);
+                    foreach (var w in renameWarnings) if (!createWarnings.Contains(w)) createWarnings.Add(w);
+                    AddWarnings(result, createWarnings);
+                }
+                var created = doc.GetElement(newId) as AssemblyInstance;
+                if (created == null) throw new ToolFailure("Created assembly instance was not found.");
+                result["typeId"] = IdValue(created.GetTypeId());
+                result["typeName"] = created.AssemblyTypeName ?? "";
+                result["memberCount"] = created.GetMemberIds().Count;
+                return result;
+            }
+            List<string> warnings;
+            InTransaction(doc, "RevitIntelligentChat: assemblies", () =>
+            {
+                var ai = doc.GetElement(MakeId((long)payload["assemblyId"])) as AssemblyInstance;
+                if (ai == null) throw new ToolFailure("AssemblyInstance not found.");
+                if (action == "addElements")
+                {
+                    var ids = Ids(payload, "elementIds").Select(MakeId).ToList();
+                    ai.AddMemberIds(ids);
+                    result["assemblyId"] = IdValue(ai.Id);
+                    result["memberCount"] = ai.GetMemberIds().Count;
+                }
+                else if (action == "removeElements")
+                {
+                    var ids = Ids(payload, "elementIds").Select(MakeId).ToList();
+                    if (!AssemblyInstance.CanRemoveElementsFromAssembly(ai, ids))
+                        throw new ToolFailure("The specified elements cannot be removed from the assembly.");
+                    ai.RemoveMemberIds(ids);
+                    result["assemblyId"] = IdValue(ai.Id);
+                    result["memberCount"] = ai.GetMemberIds().Count;
+                }
+                else if (action == "setMembers")
+                {
+                    var ids = Ids(payload, "elementIds").Select(MakeId).ToList();
+                    var id = ai.Id;
+                    try { ai.SetMemberIds(ids); }
+                    catch (Exception ex) { throw new ToolFailure("Revit rejected setMembers: " + ex.Message); }
+                    var after = (doc.GetElement(id) as AssemblyInstance);
+                    result["assemblyId"] = IdValue(id);
+                    result["memberCount"] = after != null ? after.GetMemberIds().Count : ids.Count;
+                }
+                else if (action == "rename")
+                {
+                    var at = doc.GetElement(ai.GetTypeId()) as AssemblyType;
+                    if (at == null) throw new ToolFailure("AssemblyType not found.");
+                    at.Name = (string)payload["name"];
+                    result["assemblyId"] = IdValue(ai.Id);
+                    result["typeId"] = IdValue(at.Id);
+                    result["typeName"] = at.Name ?? "";
+                }
+                else if (action == "disassemble")
+                {
+                    var id = ai.Id;
+                    var released = ai.Disassemble();
+                    result["assemblyId"] = IdValue(id);
+                    result["disassembled"] = true;
+                    if (released != null) result["memberIds"] = ToJArray(released.Select(IdValue));
+                }
+                else throw new ToolFailure("Unknown action.");
+                return 0;
+            }, out warnings);
+            AddWarnings(result, warnings);
+            return result;
+        }
+
+        private RevitWritePlan PrepareRecreateGroupTypeDefinitions(UIApplication app, JObject args)
+        {
+            var doc = RequireDoc(app);
+            var defs = Objects(args, "definitions").ToList();
+            if (defs.Count == 0) throw new ToolFailure("definitions array is empty.");
+            var payloadDefs = new JArray();
+            var lines = new List<string>();
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var d in defs)
+            {
+                var name = (RequiredStr(d, "name") ?? "").Trim();
+                if (name.Length == 0) throw new ToolFailure("Each definition requires a non-empty name.");
+                if (!names.Add(name)) throw new ToolFailure("Duplicate definition name: " + name + ".");
+                var items = Objects(d, "items").ToList();
+                if (items.Count == 0) throw new ToolFailure("Definition \"" + name + "\" has no items.");
+                var replace = Bool(d, "replaceExisting", false);
+                var existing = new FilteredElementCollector(doc).OfClass(typeof(GroupType)).Cast<GroupType>()
+                    .FirstOrDefault(t => string.Equals(t.Name, name, StringComparison.OrdinalIgnoreCase));
+                if (existing != null)
+                {
+                    if (existing.Groups.Size > 0)
+                        throw new ToolFailure("GroupType \"" + name + "\" has " + existing.Groups.Size + " placed instance(s) and cannot be recreated.");
+                    if (!replace)
+                        throw new ToolFailure("GroupType \"" + name + "\" already exists; set replaceExisting=true to replace it.");
+                }
+                var copy = (JObject)d.DeepClone();
+                copy["name"] = name;
+                copy["replaceExisting"] = replace;
+                payloadDefs.Add(copy);
+                if (lines.Count < 25)
+                    lines.Add((existing != null ? "Replace " : "Create ") + "GroupType \"" + name + "\": " + items.Count + " temporary member(s)");
+            }
+            return Plan("Recreate GroupType definitions: " + payloadDefs.Count, lines, new JObject { ["definitions"] = payloadDefs });
+        }
+
+        private FamilyInstance PlaceExtractedFamilyInstance(Document doc, FamilySymbol symbol, Level level, XYZ point, XYZ bx, XYZ by, XYZ bz)
+        {
+            if (!symbol.IsActive)
+            {
+                symbol.Activate();
+                doc.Regenerate();
+            }
+            if (symbol.Family != null && symbol.Family.FamilyPlacementType == FamilyPlacementType.WorkPlaneBased)
+            {
+                var refView = ReferencePlaneView(doc);
+                if (refView == null)
+                    throw new ToolFailure("No view is available to host an oriented reference plane for WorkPlaneBased family placement.");
+                var refPlane = doc.Create.NewReferencePlane2(point, point + bx * 2.0, point + by * 2.0, refView);
+                if (refPlane == null)
+                    throw new ToolFailure("Revit did not create a reference plane for WorkPlaneBased family placement.");
+                return doc.Create.NewFamilyInstance(refPlane.GetReference(), point, bx, symbol);
+            }
+            var placedPoint = new XYZ(point.X, point.Y, point.Z - level.Elevation);
+            var instance = doc.Create.NewFamilyInstance(placedPoint, symbol, level, StructuralType.NonStructural);
+            if (instance != null)
+            {
+                var axisAngle = RotationAxisAngle(BasisMatrix(bx, by, bz));
+                if (axisAngle != null)
+                {
+                    var axis = new XYZ(axisAngle[0], axisAngle[1], axisAngle[2]);
+                    ElementTransformUtils.RotateElement(doc, instance.Id, Line.CreateUnbound(point, axis), axisAngle[3]);
+                }
+            }
+            return instance;
+        }
+
+        private JObject ApplyRecreateGroupTypeDefinitions(UIApplication app, JObject payload)
+        {
+            var doc = RequireDoc(app);
+            var defs = ((payload["definitions"] as JArray) ?? new JArray()).Cast<JObject>().ToList();
+            var createdDefs = new JArray();
+            var problems = new JArray();
+            var allWarnings = new List<string>();
+            foreach (var def in defs)
+            {
+                var name = (string)def["name"] ?? "";
+                var replace = def["replaceExisting"] != null && (bool)def["replaceExisting"];
+                try
+                {
+                    var existing = new FilteredElementCollector(doc).OfClass(typeof(GroupType)).Cast<GroupType>()
+                        .FirstOrDefault(t => string.Equals(t.Name, name, StringComparison.OrdinalIgnoreCase));
+                    if (existing != null)
+                    {
+                        if (existing.Groups.Size > 0)
+                            throw new ToolFailure("GroupType \"" + name + "\" has placed instances.");
+                        if (!replace)
+                            throw new ToolFailure("GroupType \"" + name + "\" already exists.");
+                        var existingId = existing.Id;
+                        List<string> delWarnings;
+                        InTransaction(doc, "RevitIntelligentChat: remove old GroupType", () =>
+                        {
+                            doc.Delete(existingId);
+                            return 0;
+                        }, out delWarnings);
+                        foreach (var w in delWarnings) if (!allWarnings.Contains(w)) allWarnings.Add(w);
+                    }
+                    long groupTypeId = 0;
+                    var releasedIds = new List<long>();
+                    var createdCount = 0;
+                    var keyCount = 0;
+                    List<string> warnings;
+                    InTransaction(doc, "RevitIntelligentChat: recreate GroupType " + name, () =>
+                    {
+                        var items = ((JArray)def["items"]).Cast<JObject>().ToList();
+                        long maxIdBefore = new FilteredElementCollector(doc).WhereElementIsNotElementType().Cast<Element>().Select(e => IdValue(e.Id)).DefaultIfEmpty(0L).Max();
+                        var systemTypeId = new FilteredElementCollector(doc).OfClass(typeof(PipingSystemType)).Cast<ElementType>().FirstOrDefault()?.Id;
+                        var keyToId = new Dictionary<long, ElementId>();
+                        var groupMemberIds = new List<ElementId>();
+                        // first create family instances and pipes (insulations are hosted on them)
+                        foreach (var it in items)
+                        {
+                            var kind = ((string)it["kind"] ?? "").Trim().ToLowerInvariant();
+                            if (kind == "insulation") continue;
+                            var typeId = MakeId((long)it["typeId"]);
+                            var levelText = it["level"] != null ? (string)it["level"] : "";
+                            var level = ResolveLevel(doc, string.IsNullOrWhiteSpace(levelText) ? "Этаж 13" : levelText, true);
+                            if (kind == "family")
+                            {
+                                var symbol = doc.GetElement(typeId) as FamilySymbol;
+                                if (symbol == null) throw new ToolFailure("FamilySymbol #" + IdValue(typeId) + " was not found.");
+                                var point = ToXyz(it["point"]);
+                                var bx = NormalizeVector(ToXyz(it["basisX"]));
+                                var by = NormalizeVector(ToXyz(it["basisY"]));
+                                var bz = NormalizeVector(ToXyz(it["basisZ"]));
+                                if (bx == null || by == null || bz == null) throw new ToolFailure("Invalid family basis vectors for type #" + IdValue(typeId) + ".");
+                                var inst = PlaceExtractedFamilyInstance(doc, symbol, level, point, bx, by, bz);
+                                if (inst == null) throw new ToolFailure("Revit did not place family type #" + IdValue(typeId) + ".");
+                                groupMemberIds.Add(inst.Id);
+                                createdCount++;
+                                if (it["key"] != null) { keyToId[(long)it["key"]] = inst.Id; keyCount++; }
+                            }
+                            else if (kind == "pipe")
+                            {
+                                if (systemTypeId == null) throw new ToolFailure("No PipingSystemType exists in the document.");
+                                var start = ToXyz(it["start"]);
+                                var end = ToXyz(it["end"]);
+                                var pipe = Pipe.Create(doc, systemTypeId, typeId, level.Id, start, end);
+                                if (pipe == null) throw new ToolFailure("Revit did not create a pipe for definition \"" + name + "\".");
+                                var diaToken = it["diameter"] ?? it["diameterMm"];
+                                if (diaToken != null)
+                                {
+                                    var dp = pipe.get_Parameter(BuiltInParameter.RBS_PIPE_DIAMETER_PARAM);
+                                    if (dp != null && !dp.IsReadOnly) dp.Set(FromMm((double)diaToken));
+                                }
+                                groupMemberIds.Add(pipe.Id);
+                                createdCount++;
+                                if (it["key"] != null) { keyToId[(long)it["key"]] = pipe.Id; keyCount++; }
+                            }
+                            else throw new ToolFailure("Unknown item kind \"" + kind + "\".");
+                        }
+                        // hosted insulations
+                        foreach (var it in items)
+                        {
+                            var kind = ((string)it["kind"] ?? "").Trim().ToLowerInvariant();
+                            if (kind != "insulation") continue;
+                            if (it["hostKey"] == null) throw new ToolFailure("Insulation item has no hostKey.");
+                            long hostKey = (long)it["hostKey"];
+                            ElementId hostId;
+                            if (!keyToId.TryGetValue(hostKey, out hostId)) throw new ToolFailure("Insulation host key " + hostKey + " was not created.");
+                            ElementId insTypeId = it["typeId"] != null ? MakeId((long)it["typeId"]) : ElementId.InvalidElementId;
+                            if (insTypeId == ElementId.InvalidElementId)
+                            {
+                                var typeName = it["typeName"] != null ? ((string)it["typeName"] ?? "").Trim() : "";
+                                var found = new FilteredElementCollector(doc).OfClass(typeof(PipeInsulationType)).Cast<ElementType>()
+                                    .FirstOrDefault(t => string.Equals(t.Name ?? "", typeName, StringComparison.OrdinalIgnoreCase));
+                                if (found == null) throw new ToolFailure("PipeInsulationType \"" + typeName + "\" was not found.");
+                                insTypeId = found.Id;
+                            }
+                            double th = it["thicknessMm"] != null ? (double)it["thicknessMm"] : 0;
+                            if (th <= 0) throw new ToolFailure("Insulation thicknessMm must be positive.");
+                            var ins = PipeInsulation.Create(doc, hostId, insTypeId, FromMm(th));
+                            if (ins == null) throw new ToolFailure("Revit did not create pipe insulation on host #" + IdValue(hostId) + ".");
+                            createdCount++;
+                        }
+                        if (groupMemberIds.Count == 0) throw new ToolFailure("No family/pipe members were created for definition \"" + name + "\".");
+                        if (def["targetMemberCount"] != null)
+                        {
+                            int targetMembers = (int)def["targetMemberCount"];
+                            int desiredCl = targetMembers - createdCount;
+                            if (desiredCl >= 0)
+                            {
+                                doc.Regenerate();
+                                var newCl = new FilteredElementCollector(doc).WhereElementIsNotElementType().Cast<Element>()
+                                    .Where(e => IdValue(e.Id) > maxIdBefore && e.Category != null && (e.Category.Name ?? "").IndexOf("Center", StringComparison.OrdinalIgnoreCase) >= 0).ToList();
+                                int totalCl = newCl.Count;
+                                if (totalCl > desiredCl)
+                                {
+                                    int remove = totalCl - desiredCl;
+                                    var fittingCl = newCl.Where(e => IdValue(e.Category.Id) == -2008072L).ToList();
+                                    var otherCl = newCl.Where(e => IdValue(e.Category.Id) != -2008072L).ToList();
+                                    foreach (var cl in fittingCl)
+                                    {
+                                        if (remove <= 0) break;
+                                        try { doc.Delete(cl.Id); remove--; } catch (Exception) { }
+                                    }
+                                    for (int i = otherCl.Count - 1; i >= 0 && remove > 0; i--)
+                                    {
+                                        try { doc.Delete(otherCl[i].Id); remove--; } catch (Exception) { }
+                                    }
+                                    doc.Regenerate();
+                                }
+                            }
+                        }
+                        var group = doc.Create.NewGroup(groupMemberIds);
+                        if (group == null) throw new ToolFailure("Revit did not create a group for definition \"" + name + "\".");
+                        group.GroupType.Name = name;
+                        groupTypeId = IdValue(group.GroupType.Id);
+                        var members = group.UngroupMembers();
+                        if (members != null) releasedIds.AddRange(members.Select(IdValue));
+                        return 0;
+                    }, out warnings);
+                    if (warnings != null) foreach (var w in warnings.Take(10)) if (!allWarnings.Contains(w)) allWarnings.Add(w);
+                    // delete released temporary members in a separate transaction (keeps the hidden GroupType definition)
+                    var deletedCount = 0;
+                    var deleteProblems = new JArray();
+                    if (releasedIds.Count > 0)
+                    {
+                        List<string> delWarnings;
+                        InTransaction(doc, "RevitIntelligentChat: delete temporary group members", () =>
+                        {
+                            var ids = releasedIds.Select(MakeId).ToList();
+                            try
+                            {
+                                var batch = doc.Delete(ids);
+                                if (batch != null) deletedCount = batch.Count;
+                            }
+                            catch (Exception)
+                            {
+                                foreach (var id in ids)
+                                {
+                                    try
+                                    {
+                                        var single = doc.Delete(id);
+                                        if (single != null) deletedCount += single.Count;
+                                    }
+                                    catch (Exception ex) { deleteProblems.Add(new JObject { ["elementId"] = IdValue(id), ["reason"] = ex.Message }); }
+                                }
+                            }
+                            return 0;
+                        }, out delWarnings);
+                        foreach (var w in delWarnings) if (!allWarnings.Contains(w)) allWarnings.Add(w);
+                    }
+                    var gtCheck = doc.GetElement(MakeId(groupTypeId)) as GroupType;
+                    if (gtCheck == null || gtCheck.Groups.Size != 0)
+                        throw new ToolFailure("GroupType \"" + name + "\" was not kept unplaced after removing temporary members.");
+                    var entry = new JObject
+                    {
+                        ["name"] = name,
+                        ["groupTypeId"] = groupTypeId,
+                        ["createdMembers"] = createdCount,
+                        ["keyedMembers"] = keyCount,
+                        ["releasedMembers"] = releasedIds.Count,
+                        ["deletedMembers"] = deletedCount,
+                        ["unplaced"] = true,
+                    };
+                    if (deleteProblems.Count > 0) entry["deleteProblems"] = deleteProblems;
+                    createdDefs.Add(entry);
+                }
+                catch (Exception ex)
+                {
+                    problems.Add(new JObject { ["name"] = name, ["reason"] = ex.Message });
+                }
+            }
+            var result = new JObject
+            {
+                ["applied"] = createdDefs.Count > 0,
+                ["requested"] = defs.Count,
+                ["recreated"] = createdDefs.Count,
+                ["definitions"] = createdDefs,
+            };
+            if (problems.Count > 0) result["problems"] = problems;
+            AddWarnings(result, allWarnings);
+            return result;
+        }
+
+        // ---- manage_join ----
 
         // ---- manage_join ----
 

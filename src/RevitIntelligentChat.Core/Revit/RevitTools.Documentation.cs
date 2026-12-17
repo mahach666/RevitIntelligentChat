@@ -65,7 +65,7 @@ namespace RevitIntelligentChat.Core.Revit
                 }, "sourceViewId", "templateName"));
 
             yield return GatewayWrite(g, "set_view_properties",
-                "Change view properties (viewId; default active view): name, scale (1:N), detailLevel, discipline, phase (phase name or id), cropActive, cropVisible, annotationCropActive, annotationCropVisible, sectionBoxMin/sectionBoxMax (for a 3D view, mm). Only the specified properties are changed.",
+                "Change view properties (viewId; default active view): name, scale (1:N), detailLevel, discipline, phase (phase name or id), cropActive, cropVisible, cropBoxMin/cropBoxMax (view crop box corners in model coordinates, mm), viewRangeTopOffset/viewRangeCutOffset/viewRangeBottomOffset/viewRangeDepthOffset (for floor plan views, offsets from the view level, mm), annotationCropActive, annotationCropVisible, sectionBoxMin/sectionBoxMax (for a 3D view, mm). Only the specified properties are changed.",
                 ToolArgs.Schema(new JObject
                 {
                     ["viewId"] = Int("View ElementId; default active"),
@@ -76,6 +76,12 @@ namespace RevitIntelligentChat.Core.Revit
                     ["phase"] = Str("Phase name or id"),
                     ["cropActive"] = Bool("Crop region enabled"),
                     ["cropVisible"] = Bool("Show crop region"),
+                    ["cropBoxMin"] = Point("View crop box minimum corner in model coordinates, mm"),
+                    ["cropBoxMax"] = Point("View crop box maximum corner in model coordinates, mm"),
+                    ["viewRangeTopOffset"] = Num("Floor plan top clip plane offset from the view level, mm"),
+                    ["viewRangeCutOffset"] = Num("Floor plan cut plane offset from the view level, mm"),
+                    ["viewRangeBottomOffset"] = Num("Floor plan bottom clip plane offset from the view level, mm"),
+                    ["viewRangeDepthOffset"] = Num("Floor plan view depth offset from the view level, mm"),
                     ["annotationCropActive"] = Bool("Annotation crop enabled"),
                     ["annotationCropVisible"] = Bool("Show annotation crop"),
                     ["sectionBoxMin"] = Point("Minimum of the 3D view section box, mm"),
@@ -241,7 +247,7 @@ namespace RevitIntelligentChat.Core.Revit
                 }, "regions"));
 
             yield return GatewayWrite(g, "create_dimensions",
-                "Create linear dimensions between elements in the view (viewId; default active): elementIds — 2 or more elements, linePoint — point the dimension line passes through (mm; default offset from the midpoint), dimensionTypeName — dimension type (optional). For multiple dimensions pass the dimensions array. Returns dimension ids and warnings.",
+                "Create linear dimensions between elements in the view (viewId; default active): elementIds - 2 or more elements, linePoint - point the dimension line passes through (mm; default offset from the midpoint), dimensionTypeName - dimension type (optional), axis - optional dimension direction in the view plane (x or y) to keep dimensions orthogonal for elements whose centers are not aligned (for example parallel walls of different lengths). For multiple dimensions pass the dimensions array. Returns dimension ids and warnings.",
                 ToolArgs.Schema(new JObject
                 {
                     ["dimensions"] = Array(Object(new[]
@@ -250,6 +256,7 @@ namespace RevitIntelligentChat.Core.Revit
                         P("elementIds", Ids("ElementId of elements to dimension (2+)")),
                         P("linePoint", Point("Point on the dimension line, mm")),
                         P("dimensionTypeName", Str("Dimension type name")),
+                        P("axis", Enum("Optional dimension direction in the view plane", "x", "y")),
                     }, "elementIds"), "Dimensions"),
                     ["dryRun"] = Bool("Show the plan without changing the model"),
                 }, "dimensions"));
@@ -337,6 +344,20 @@ namespace RevitIntelligentChat.Core.Revit
                     ["dryRun"] = Bool("Show the plan without changing the model"),
                 }, "placements"));
 
+            yield return GatewayWrite(g, "place_schedules_on_sheet",
+                "Place schedules on sheets: placements - an array of {sheetId, scheduleId or scheduleName, point?}. point - the top-left corner of the schedule on the sheet in mm from the bottom-left corner; if omitted, the schedule is placed automatically. Returns schedule instance ids.",
+                ToolArgs.Schema(new JObject
+                {
+                    ["placements"] = Array(Object(new[]
+                    {
+                        P("sheetId", Int("Sheet ElementId")),
+                        P("scheduleId", Int("Schedule ElementId")),
+                        P("scheduleName", Str("Schedule name (instead of scheduleId)")),
+                        P("point", Point("Top-left corner on the sheet, mm from the bottom-left corner")),
+                    }, "sheetId"), "Schedule placements"),
+                    ["dryRun"] = Bool("Show the plan without changing the model"),
+                }, "placements"));
+
             yield return GatewayWrite(g, "align_viewports",
                 "Align viewports on sheet sheetId relative to source viewport sourceViewportId: align=left|right|top|bottom|centerHorizontal|centerVertical|center — align targetViewportIds by the corresponding coordinate or center of the source.",
                 ToolArgs.Schema(new JObject
@@ -382,7 +403,7 @@ namespace RevitIntelligentChat.Core.Revit
                 }, "name", "category"));
 
             yield return GatewayWrite(g, "modify_schedule",
-                "Modify a schedule (scheduleId or scheduleName): add fields addFields, filters addFilters [{field, op, value}], sorting/grouping addSort [{field, descending, group, header, footer}], clear filters clearFilters=true and/or sorting clearSort=true.",
+                "Modify a schedule (scheduleId or scheduleName): add fields addFields, filters addFilters [{field, op, value}], sorting/grouping addSort [{field, descending, group, header, footer}], clear filters clearFilters=true and/or sorting clearSort=true. Formatting: columnWidths - column widths from left to right in mm; showGridLines - show schedule grid lines; bodyTextStyle/headerTextStyle/titleTextStyle - names of text types (TextNoteType) used for schedule body, headers and title.",
                 ToolArgs.Schema(new JObject
                 {
                     ["scheduleId"] = Int("Schedule ElementId"),
@@ -404,6 +425,12 @@ namespace RevitIntelligentChat.Core.Revit
                     }, "field"), "Sorting to add"),
                     ["clearFilters"] = Bool("Clear all filters"),
                     ["clearSort"] = Bool("Clear sorting and grouping"),
+                    ["columnWidths"] = Array(Num("Column width, mm"), "Optional column widths from left to right, mm"),
+                    ["showGridLines"] = Bool("Show schedule grid lines"),
+                    ["bodyTextStyle"] = Str("Text type name for schedule body text (for example 2.5 mm Arial)"),
+                    ["headerTextStyle"] = Str("Text type name for schedule column headers"),
+                    ["titleTextStyle"] = Str("Text type name for the schedule title"),
+                    ["itemize"] = Bool("Itemize every instance (false groups identical rows and makes Count meaningful)"),
                     ["dryRun"] = Bool("Show the plan without changing the model"),
                 }));
 

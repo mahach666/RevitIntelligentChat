@@ -708,8 +708,55 @@ namespace RevitIntelligentChat.Plugin.Revit
             if (addSort.Count > 0) { payload["addSort"] = new JArray(addSort.Select(f => f.DeepClone())); lines.Add("Add sorting/grouping: " + addSort.Count); }
             if (clearFilters) { payload["clearFilters"] = true; lines.Add("Clear filters"); }
             if (clearSort) { payload["clearSort"] = true; lines.Add("Clear sorting and grouping"); }
+            if (args["columnWidths"] is JArray widths && widths.Count > 0)
+            {
+                var values = widths.Select(t => t.Value<double>()).ToList();
+                payload["columnWidths"] = new JArray(values.Cast<object>().ToArray());
+                lines.Add("Column widths, mm: " + string.Join(", ", values.Select(v => v.ToString("0.###", CultureInfo.InvariantCulture))));
+            }
+            if (args["showGridLines"] != null && args["showGridLines"].Type != JTokenType.Null)
+            {
+                var value = Bool(args, "showGridLines");
+                payload["showGridLines"] = value;
+                lines.Add("Show grid lines: " + (value ? "yes" : "no"));
+            }
+            var bodyTextStyle = Str(args, "bodyTextStyle");
+            if (!string.IsNullOrWhiteSpace(bodyTextStyle))
+            {
+                payload["bodyTextStyle"] = bodyTextStyle.Trim();
+                lines.Add("Body text style: <" + bodyTextStyle.Trim() + ">");
+            }
+            var headerTextStyle = Str(args, "headerTextStyle");
+            if (!string.IsNullOrWhiteSpace(headerTextStyle))
+            {
+                payload["headerTextStyle"] = headerTextStyle.Trim();
+                lines.Add("Header text style: <" + headerTextStyle.Trim() + ">");
+            }
+            var titleTextStyle = Str(args, "titleTextStyle");
+            if (!string.IsNullOrWhiteSpace(titleTextStyle))
+            {
+                payload["titleTextStyle"] = titleTextStyle.Trim();
+                lines.Add("Title text style: <" + titleTextStyle.Trim() + ">");
+            }
+            if (args["itemize"] != null && args["itemize"].Type != JTokenType.Null)
+            {
+                var itemize = Bool(args, "itemize");
+                payload["itemize"] = itemize;
+                lines.Add("Itemize every instance: " + (itemize ? "yes" : "no"));
+            }
             if (lines.Count == 1) throw new ToolFailure("No schedule changes specified.");
             return Plan("Modify schedule «" + schedule.Name + "»", lines, payload);
+        }
+
+        private static ElementId ScheduleTextTypeId(Document doc, ViewSchedule schedule, string name, string what)
+        {
+            var textTypes = new FilteredElementCollector(doc).OfClass(typeof(TextNoteType)).Cast<TextNoteType>().ToList();
+            var match = textTypes.FirstOrDefault(t => string.Equals(t.Name, name, StringComparison.OrdinalIgnoreCase));
+            if (match == null)
+                throw new ToolFailure("Text type <" + name + "> for " + what + " was not found. Available text types: " + string.Join(", ", textTypes.Select(t => t.Name).OrderBy(x => x).Take(30)) + ".");
+            if (!schedule.IsValidTextTypeId(match.Id))
+                throw new ToolFailure("Text type <" + name + "> cannot be used in the schedule.");
+            return match.Id;
         }
 
         private JObject ApplyModifySchedule(UIApplication app, JObject payload)
@@ -753,6 +800,28 @@ namespace RevitIntelligentChat.Plugin.Revit
                         definition.AddSortGroupField(BuildScheduleSort(field.FieldId, sortItem));
                     }
                 }
+                if (payload["columnWidths"] is JArray widths)
+                {
+                    var table = schedule.GetTableData();
+                    foreach (var section in new[] { SectionType.Body, SectionType.Header })
+                    {
+                        var data = table.GetSectionData(section);
+                        if (data == null) continue;
+                        var columns = data.NumberOfColumns;
+                        for (var i = 0; i < widths.Count && i < columns; i++)
+                            data.SetColumnWidth(i, FromMm(widths[i].Value<double>()));
+                    }
+                }
+                if (payload["showGridLines"] != null)
+                    definition.ShowGridLines = (bool)payload["showGridLines"];
+                if (payload["bodyTextStyle"] != null)
+                    schedule.BodyTextTypeId = ScheduleTextTypeId(doc, schedule, (string)payload["bodyTextStyle"], "body text");
+                if (payload["headerTextStyle"] != null)
+                    schedule.HeaderTextTypeId = ScheduleTextTypeId(doc, schedule, (string)payload["headerTextStyle"], "header text");
+                if (payload["titleTextStyle"] != null)
+                    schedule.TitleTextTypeId = ScheduleTextTypeId(doc, schedule, (string)payload["titleTextStyle"], "title text");
+                if (payload["itemize"] != null)
+                    definition.IsItemized = (bool)payload["itemize"];
                 return 0;
             }, out warnings);
             var result = new JObject { ["applied"] = true, ["scheduleId"] = IdValue(schedule.Id) };

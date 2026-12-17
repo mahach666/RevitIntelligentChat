@@ -21,6 +21,14 @@ namespace RevitIntelligentChat.Core.Revit
                 }),
                 (args, ct) => ReadFromGateway("model_statistics", args, ct));
 
+            yield return GatewayWrite(g, "manage_warnings",
+                "Clear model warnings: action=clear runs a transaction with FailureHandlingOptions/IFailuresPreprocessor.DeleteAllWarnings and suppresses warning dialogs; returns before/after/removed counts. Revit only lets the failures preprocessor delete warnings posted during that transaction, so warnings accumulated earlier may remain (persistent count and note are returned). All write transactions suppress and collect warning dialogs automatically via IFailuresPreprocessor (reported as warnings in results). Always confirmed with a card.",
+                ToolArgs.Schema(new JObject
+                {
+                    ["action"] = Enum("Operation", "clear"),
+                    ["dryRun"] = Bool("Show the plan without changing the model"),
+                }, "action"));
+
             yield return ReadTool(g, "model_health",
                 "Model health summary: warning count and top warnings, in-place families, imported CAD elements, unloaded links, counts of views, sheets, schedules and worksets, unplaced views and rooms. Returns compact JSON — start the model check with it, then dig deeper with list_warnings, audit_families, find_duplicates, parameter_fill_check.",
                 ToolArgs.Schema(new JObject()),

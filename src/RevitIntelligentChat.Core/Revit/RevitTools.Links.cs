@@ -21,11 +21,13 @@ namespace RevitIntelligentChat.Core.Revit
                 (args, ct) => ReadFromGateway("list_links", args, ct));
 
             yield return WriteTool(g, "manage_links",
-                "Manage links and imports: action=linkRevit|linkCad|importCad — add from path (for CAD you can specify viewId; the path must be in a folder allowed to the chat); action=unload|reload — unload/reload a Revit link (elementIds — ids of link instances or types); action=pin|unpin — pin/unpin (elementIds); action=remove — delete a link or import (elementIds). The change is confirmed with a card; files outside allowed folders are confirmed by the user with an access card.",
+                "Manage links and imports: action=linkRevit|linkCad|importCad — add from path (for Revit links optional origin in mm and rotationDeg around the vertical axis place the link instance; the path must be in a folder allowed to the chat; for CAD you can specify viewId); action=unload|reload — unload/reload a Revit link (elementIds — ids of link instances or types); action=pin|unpin — pin/unpin (elementIds); action=remove — delete a link or import (elementIds). The change is confirmed with a card; files outside allowed folders are confirmed by the user with an access card.",
                 ToolArgs.Schema(new JObject
                 {
                     ["action"] = Enum("Operation", "linkRevit", "linkCad", "importCad", "unload", "reload", "pin", "unpin", "remove"),
                     ["path"] = Str("Full path to the .rvt, .dwg, .dxf, etc. file"),
+                    ["origin"] = Point("Link instance origin in mm (linkRevit, default 0,0,0)"),
+                    ["rotationDeg"] = Num("Link instance rotation around vertical Z axis in degrees (linkRevit, default 0)"),
                     ["elementIds"] = Ids("ElementId of links/imports or their types"),
                     ["viewId"] = Int("View to place the CAD import on (default active)"),
                     ["name"] = Str("Link name (optional)"),

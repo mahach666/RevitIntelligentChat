@@ -30,8 +30,8 @@ namespace RevitIntelligentChat.Plugin.Revit
                             var text = message.GetDescriptionText() ?? "";
                             if (message.GetSeverity() == FailureSeverity.Warning)
                             {
-                                Warnings.Add(text);
-                                accessor.DeleteWarning(message);
+                                if (!Warnings.Contains(text))
+                                    Warnings.Add(text);
                             }
                             else
                             {
@@ -45,6 +45,25 @@ namespace RevitIntelligentChat.Plugin.Revit
                                 {
                                 }
                                 Errors.Add(text);
+                            }
+                        }
+                        catch (Exception)
+                        {
+                        }
+                    }
+                    // Revit API: IFailuresPreprocessor can dismiss all warning dialogs for the transaction.
+                    try
+                    {
+                        accessor.DeleteAllWarnings();
+                    }
+                    catch (Exception)
+                    {
+                        try
+                        {
+                            foreach (var message in accessor.GetFailureMessages(FailureSeverity.Warning))
+                            {
+                                try { accessor.DeleteWarning(message); }
+                                catch (Exception) { }
                             }
                         }
                         catch (Exception)
@@ -69,6 +88,8 @@ namespace RevitIntelligentChat.Plugin.Revit
                 var options = tx.GetFailureHandlingOptions();
                 options.SetFailuresPreprocessor(failures);
                 try { options.SetForcedModalHandling(false); } catch (Exception) { }
+                try { options.SetClearAfterRollback(true); } catch (Exception) { }
+                try { options.SetDelayedMiniWarnings(false); } catch (Exception) { }
                 tx.SetFailureHandlingOptions(options);
                 tx.Start();
                 try
@@ -112,18 +133,30 @@ namespace RevitIntelligentChat.Plugin.Revit
                 case "create_grids": return PrepareCreateGrids(app, args);
                 case "create_walls": return PrepareCreateWalls(app, args);
                 case "create_floors": return PrepareCreateFloors(app, args, false);
+                case "create_roofs": return PrepareCreateRoofs(app, args);
                 case "create_ceilings": return PrepareCreateFloors(app, args, true);
                 case "create_rooms": return PrepareCreateRooms(app, args);
                 case "create_spaces": return PrepareCreateSpaces(app, args);
                 case "create_family_instances": return PrepareCreateFamilyInstances(app, args);
+                case "align_mep_geometry": return PrepareAlignMepGeometry(app, args);
+                case "fix_legacy_takeoff_fittings": return PrepareFixLegacyTakeoffFittings(app, args);
+                case "rebuild_piping_systems": return PrepareRebuildPipingSystems(app, args);
+                case "assign_piping_system_members": return PrepareAssignPipingSystemMembers(app, args);
+                case "assign_piping_system_networks": return PrepareAssignPipingSystemNetworks(app, args);
+                case "orient_family_instances": return PrepareOrientFamilyInstances(app, args);
+                case "mirror_family_instances": return PrepareMirrorFamilyInstances(app, args);
                 case "create_structural_members": return PrepareCreateStructuralMembers(app, args);
                 case "create_material": return PrepareCreateMaterial(app, args);
                 case "assign_material": return PrepareAssignMaterial(app, args);
                 case "set_element_phase": return PrepareSetElementPhase(app, args);
                 case "manage_groups": return PrepareManageGroups(app, args);
+                case "manage_assemblies": return PrepareManageAssemblies(app, args);
+                case "recreate_group_type_definitions": return PrepareRecreateGroupTypeDefinitions(app, args);
                 case "manage_join": return PrepareManageJoin(app, args);
                 case "load_family": return PrepareLoadFamily(app, args);
+                case "create_family": return PrepareCreateFamily(app, args);
                 case "manage_family_types": return PrepareManageFamilyTypes(app, args);
+                case "expose_family_parameters": return PrepareExposeFamilyParameters(app, args);
                 case "create_view": return PrepareCreateView(app, args);
                 case "duplicate_view": return PrepareDuplicateView(app, args);
                 case "apply_view_template": return PrepareApplyViewTemplate(app, args);
@@ -146,6 +179,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 case "update_sheets": return PrepareUpdateSheets(app, args);
                 case "duplicate_sheets": return PrepareDuplicateSheets(app, args);
                 case "place_views_on_sheet": return PreparePlaceViewsOnSheet(app, args);
+                case "place_schedules_on_sheet": return PreparePlaceSchedulesOnSheet(app, args);
                 case "align_viewports": return PrepareAlignViewports(app, args);
                 case "create_schedule": return PrepareCreateSchedule(app, args);
                 case "modify_schedule": return PrepareModifySchedule(app, args);
@@ -153,8 +187,23 @@ namespace RevitIntelligentChat.Plugin.Revit
                 case "delete_schedule": return PrepareDeleteSchedule(app, args);
                 case "create_mep_runs": return PrepareCreateMepRuns(app, args);
                 case "connect_mep_elements": return PrepareConnectMepElements(app, args);
+                case "manage_mep_connections": return PrepareManageMepConnections(app, args);
+                case "bridge_mep_connectors": return PrepareBridgeMepConnectors(app, args);
+                case "recreate_mep_takeoffs": return PrepareRecreateMepTakeoffs(app, args);
+                case "manage_flex_pipe_types": return PrepareManageFlexPipeTypes(app, args);
+                case "set_mep_routing": return PrepareSetMepRouting(app, args);
+                case "manage_mep_routing": return PrepareManageMepRouting(app, args);
+                case "manage_mep_system_types": return PrepareManageMepSystemTypes(app, args);
+                case "manage_pipe_segments": return PrepareManagePipeSegments(app, args);
+                case "manage_project_parameters": return PrepareManageProjectParameters(app, args);
+                case "manage_warnings": return PrepareManageWarnings(app, args);
+                case "create_pipe_insulations": return PrepareCreatePipeInsulations(app, args);
+                case "connect_mep_by_proximity": return PrepareConnectMepByProximity(app, args);
+                case "export_families": return PrepareExportFamilies(app, args);
                 case "manage_links": return PrepareManageLinks(app, args);
                 case "delete_cad_imports": return PrepareDeleteCadImports(app, args);
+                case "create_project": return PrepareCreateProject(app, args);
+                case "set_project_info": return PrepareSetProjectInfo(app, args);
                 case "open_document": return PrepareOpenDocument(app, args);
                 case "save_document": return PrepareSaveDocument(app, args);
                 case "save_document_as": return PrepareSaveDocumentAs(app, args);
@@ -184,18 +233,30 @@ namespace RevitIntelligentChat.Plugin.Revit
                 case "create_grids": return ApplyCreateGrids(app, payload);
                 case "create_walls": return ApplyCreateWalls(app, payload);
                 case "create_floors": return ApplyCreateFloors(app, payload);
+                case "create_roofs": return ApplyCreateRoofs(app, payload);
                 case "create_ceilings": return ApplyCreateFloors(app, payload);
                 case "create_rooms": return ApplyCreateRooms(app, payload);
                 case "create_spaces": return ApplyCreateSpaces(app, payload);
                 case "create_family_instances": return ApplyCreateFamilyInstances(app, payload);
+                case "align_mep_geometry": return ApplyAlignMepGeometry(app, payload);
+                case "fix_legacy_takeoff_fittings": return ApplyFixLegacyTakeoffFittings(app, payload);
+                case "rebuild_piping_systems": return ApplyRebuildPipingSystems(app, payload);
+                case "assign_piping_system_members": return ApplyAssignPipingSystemMembers(app, payload);
+                case "assign_piping_system_networks": return ApplyAssignPipingSystemNetworks(app, payload);
+                case "orient_family_instances": return ApplyOrientFamilyInstances(app, payload);
+                case "mirror_family_instances": return ApplyMirrorFamilyInstances(app, payload);
                 case "create_structural_members": return ApplyCreateStructuralMembers(app, payload);
                 case "create_material": return ApplyCreateMaterial(app, payload);
                 case "assign_material": return ApplyAssignMaterial(app, payload);
                 case "set_element_phase": return ApplySetElementPhase(app, payload);
                 case "manage_groups": return ApplyManageGroups(app, payload);
+                case "manage_assemblies": return ApplyManageAssemblies(app, payload);
+                case "recreate_group_type_definitions": return ApplyRecreateGroupTypeDefinitions(app, payload);
                 case "manage_join": return ApplyManageJoin(app, payload);
                 case "load_family": return ApplyLoadFamily(app, payload);
+                case "create_family": return ApplyCreateFamily(app, payload);
                 case "manage_family_types": return ApplyManageFamilyTypes(app, payload);
+                case "expose_family_parameters": return ApplyExposeFamilyParameters(app, payload);
                 case "create_view": return ApplyCreateView(app, payload);
                 case "duplicate_view": return ApplyDuplicateView(app, payload);
                 case "apply_view_template": return ApplyApplyViewTemplate(app, payload);
@@ -218,6 +279,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 case "update_sheets": return ApplyUpdateSheets(app, payload);
                 case "duplicate_sheets": return ApplyDuplicateSheets(app, payload);
                 case "place_views_on_sheet": return ApplyPlaceViewsOnSheet(app, payload);
+                case "place_schedules_on_sheet": return ApplyPlaceSchedulesOnSheet(app, payload);
                 case "align_viewports": return ApplyAlignViewports(app, payload);
                 case "create_schedule": return ApplyCreateSchedule(app, payload);
                 case "modify_schedule": return ApplyModifySchedule(app, payload);
@@ -225,8 +287,23 @@ namespace RevitIntelligentChat.Plugin.Revit
                 case "delete_schedule": return ApplyDeleteSchedule(app, payload);
                 case "create_mep_runs": return ApplyCreateMepRuns(app, payload);
                 case "connect_mep_elements": return ApplyConnectMepElements(app, payload);
+                case "manage_mep_connections": return ApplyManageMepConnections(app, payload);
+                case "bridge_mep_connectors": return ApplyBridgeMepConnectors(app, payload);
+                case "recreate_mep_takeoffs": return ApplyRecreateMepTakeoffs(app, payload);
+                case "manage_flex_pipe_types": return ApplyManageFlexPipeTypes(app, payload);
+                case "set_mep_routing": return ApplySetMepRouting(app, payload);
+                case "manage_mep_routing": return ApplyManageMepRouting(app, payload);
+                case "manage_mep_system_types": return ApplyManageMepSystemTypes(app, payload);
+                case "manage_pipe_segments": return ApplyManagePipeSegments(app, payload);
+                case "manage_project_parameters": return ApplyManageProjectParameters(app, payload);
+                case "manage_warnings": return ApplyManageWarnings(app, payload);
+                case "create_pipe_insulations": return ApplyCreatePipeInsulations(app, payload);
+                case "connect_mep_by_proximity": return ApplyConnectMepByProximity(app, payload);
+                case "export_families": return ApplyExportFamilies(app, payload);
                 case "manage_links": return ApplyManageLinks(app, payload);
                 case "delete_cad_imports": return ApplyDeleteCadImports(app, payload);
+                case "create_project": return ApplyCreateProject(app, payload);
+                case "set_project_info": return ApplySetProjectInfo(app, payload);
                 case "open_document": return ApplyOpenDocument(app, payload);
                 case "save_document": return ApplySaveDocument(app, payload);
                 case "save_document_as": return ApplySaveDocumentAs(app, payload);

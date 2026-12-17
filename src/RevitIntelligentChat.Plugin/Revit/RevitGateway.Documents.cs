@@ -44,7 +44,18 @@ namespace RevitIntelligentChat.Plugin.Revit
             Document doc;
             try
             {
-                doc = app.Application.OpenDocumentFile(path);
+                if (File.Exists(path) && app.Application.Documents.Cast<Document>().Any(d => string.Equals(d.PathName, path, StringComparison.OrdinalIgnoreCase)))
+                {
+                    var active = app.OpenAndActivateDocument(path);
+                    doc = active?.Document ?? app.Application.Documents.Cast<Document>().First(d => string.Equals(d.PathName, path, StringComparison.OrdinalIgnoreCase));
+                }
+                else
+                {
+                    var opened = app.OpenAndActivateDocument(path);
+                    doc = opened?.Document;
+                    if (doc == null)
+                        doc = app.Application.OpenDocumentFile(path);
+                }
             }
             catch (Exception ex)
             {
@@ -166,6 +177,42 @@ namespace RevitIntelligentChat.Plugin.Revit
             var saveChanges = payload["saveChanges"] != null && (bool)payload["saveChanges"];
             if (saveChanges && doc.IsModified)
                 doc.Save(new SaveOptions());
+            var activeDoc = app.ActiveUIDocument?.Document;
+            var isActive = activeDoc != null && (ReferenceEquals(doc, activeDoc) || doc.Equals(activeDoc)
+                || (!string.IsNullOrWhiteSpace(doc.PathName) && string.Equals(doc.PathName, activeDoc.PathName, StringComparison.OrdinalIgnoreCase)));
+            if (isActive)
+            {
+                // Revit does not allow closing the active document directly: switch to another open document first.
+                var candidates = new List<Document>();
+                foreach (Document open in app.Application.Documents)
+                {
+                    var same = open.Equals(doc) || open.Equals(activeDoc)
+                        || (!string.IsNullOrWhiteSpace(open.PathName) && string.Equals(open.PathName, doc.PathName, StringComparison.OrdinalIgnoreCase));
+                    if (!same && !open.IsLinked && !string.IsNullOrWhiteSpace(open.PathName))
+                        candidates.Add(open);
+                }
+                if (candidates.Count == 0)
+                    throw new ToolFailure("Revit cannot close the active document when it is the only open document. Open another document first or close it from the Revit interface.");
+                var switched = false;
+                foreach (var other in candidates)
+                {
+                    try
+                    {
+                        app.OpenAndActivateDocument(other.PathName);
+                        var now = app.ActiveUIDocument?.Document;
+                        if (now != null && (now.Equals(other) || string.Equals(now.PathName, other.PathName, StringComparison.OrdinalIgnoreCase)))
+                        {
+                            switched = true;
+                            break;
+                        }
+                    }
+                    catch (Exception)
+                    {
+                    }
+                }
+                if (!switched)
+                    throw new ToolFailure("Revit could not activate another open document to close the active document. Close it from the Revit interface.");
+            }
             doc.Close(false);
             return new JObject { ["closed"] = true, ["title"] = title };
         }

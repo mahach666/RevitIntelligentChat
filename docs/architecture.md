@@ -10,7 +10,7 @@ Revit (UI thread)
         │                    │
         │                    ├─ ChatHostBuilder(RevitProfile.Create(), Dispatcher)
         │                    ├─ RevitChatSurface (panel / window)
-        │                    ├─ RevitTools (Core, 112 tools)
+        │                    ├─ RevitTools (Core, 141 tools)
         │                    ├─ StandardModules + ExternalEnginesModule
         │                    └─ RevitGateway ──► RevitApiExecutor (ExternalEvent)
         │
@@ -30,7 +30,7 @@ Revit (UI thread)
 
 Does not reference the Revit API or WPF. Depends on `NetIntelligentChat.Core` `0.1.10`.
 
-- `Revit/RevitTools*.cs` — definition and handling of 112 tools (`IMcpToolProvider`, `IToolCatalog`), split across partial files: `Read`, `Edit`, `Documentation`, `Families`, `Analysis`, `Mep`, `Links`, `Documents`.
+- `Revit/RevitTools*.cs` — definition and handling of 141 tools (`IMcpToolProvider`, `IToolCatalog`), split across partial files: `Read`, `Edit`, `Documentation`, `Families`, `Analysis`, `Mep`, `Links`, `Documents`.
 - `Revit/RevitModels.cs` — `RevitReadResult`, `RevitWritePlan`, `RevitTable`, `RevitImage`, `RevitToolException`, `ToolFailure`.
 - `Revit/IRevitGateway.cs` — contract with the add-in: `ReadAsync`, `PrepareWriteAsync`, `ApplyWriteAsync`.
 - `Revit/RevitSchema.cs` — JSON schema helpers (`ToolArgs.Schema`, `Str`, `Int`, `Enum`, `Obj`, `Strs`, `Ids`, `Point`, `Vector`, `Array`).

@@ -2,7 +2,7 @@
 
 An AI agent for Autodesk Revit as a dockable panel: it sees the active model, searches and reads elements, changes parameters, and creates views, sheets, schedules, and engineering elements. Every change is shown in a confirmation card and executed in a single Revit transaction with result verification.
 
-The shared chat comes from `NetIntelligentChat.Sources` `0.1.10`, while the Revit layer (tools, Revit API gateway, profile, and localization) is implemented in this repository. Knowledge base integration is supported through NetIntelligentChat MCP extensions (EzRag).
+The shared chat comes from `NetIntelligentChat.Sources` `0.1.12`, while the Revit layer (tools, Revit API gateway, profile, and localization) is implemented in this repository. Knowledge base integration is supported through NetIntelligentChat MCP extensions (EzRag).
 
 [![CI](https://github.com/mahach666/RevitIntelligentChat/actions/workflows/ci.yml/badge.svg)](https://github.com/mahach666/RevitIntelligentChat/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/mahach666/RevitIntelligentChat)](https://github.com/mahach666/RevitIntelligentChat/releases)
@@ -16,6 +16,7 @@ Documentation: https://mahach666.github.io/RevitIntelligentChat/
 - **156 tools** in 8 groups: model reading, editing, documentation, families, analysis, MEP, links, document and files. Full catalog: [docs/tools.md](docs/tools.md).
 - **Project and family authoring**: create projects from Revit templates (`create_project`), set project information/title block fields (`set_project_info`), create custom families from any family template with parameters, formulas and solid/void geometry (`create_family`), place hosted families by `hostId`, control view crop boxes and dimension axes, format schedules (column widths, text styles, grid lines, itemization) and place schedules on sheets (`place_schedules_on_sheet`).
 - Access modes from NetIntelligentChat: "Read-only", "With confirmation" (default on first launch), "No confirmations" (enabled by the user in settings). Deletion, cleanup, destructive rebuilds, open/save/close, synchronization, file writes and export are always confirmed.
+- **External MCP for other agents**: an opt-in loopback HTTP endpoint (**Settings > Extensions > External MCP**, off by default, `http://127.0.0.1:37500/mcp`) exposes the same 156 tools to external MCP clients under the chat's access mode and confirmation cards; when switched on, it starts with Revit without opening the chat panel. Loopback is not authentication: any local process can call read tools while it is on (see [docs/security.md](docs/security.md)).
 - Large selections are returned as `sN` datasets: the model works with them via `set_view`, `set_transform`, `set_export`, without loading thousands of rows into context.
 - Element selection in the Revit window, temporary isolation, view graphics inspection (category/element/filter overrides and filter pass checks), copying filters between views, compound structure layers, and creation of interior room elevation views (North/West/South/East).
 - All Revit API operations run on the Revit UI thread via `ExternalEvent`.
@@ -78,6 +79,7 @@ Ready-to-install MSI files are attached to [GitHub Releases](https://github.com/
 3. In chat settings, select a provider and model (OpenAI-compatible API, OpenRouter, a local gateway, etc.) and specify the key.
 4. For a first look, ask: "What's in the model?", "Show the parameters of the selection", "Check model health".
 5. To work with codes and regulations, start EzRag and add it: **Settings → Extensions → Add a knowledge base…** (address `localhost:8765`, key from the **Connect** tab of EzRag).
+6. To let an external MCP agent use the same Revit tools, open **Settings → Extensions → External MCP**, tick **Enable the external MCP server**, set the port (default 37500) and click **Save**; connect the agent to `http://127.0.0.1:37500/mcp` (Streamable HTTP). When enabled, the endpoint starts with Revit before the chat panel is opened; see [docs/usage.md](docs/usage.md#external-mcp).
 
 Details: [docs/usage.md](docs/usage.md).
 

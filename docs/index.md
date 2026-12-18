@@ -6,7 +6,7 @@ title: RevitIntelligentChat
 
 RevitIntelligentChat is an AI agent chat inside Autodesk Revit: it sees the active model, searches and reads elements, changes parameters, and creates views, sheets, schedules, and engineering elements. Every change is confirmed with a card and applied in Revit transactions with result verification.
 
-The add-in builds for **Revit 2020–2027** from a single project on top of `NetIntelligentChat.Sources` 0.1.10.
+The add-in builds for **Revit 2020-2027** from a single project on top of `NetIntelligentChat.Sources` 0.1.12.
 
 ## Features
 
@@ -17,12 +17,13 @@ The add-in builds for **Revit 2020–2027** from a single project on top of `Net
 - **UI and view tools**: element selection, temporary isolation, view graphics inspection, copying filters between views, compound structure layers, and room elevation views.
 - **UI thread safety**: all Revit API calls run on the Revit UI thread through `ExternalEvent`; most writes run in a single transaction (some multi-step tools use several transactions or a transaction group) with rollback on errors, collected warnings, and result verification.
 - **EzRag knowledge base**: connect a RAG server in chat settings through MCP extensions (**Settings → Extensions → Add a knowledge base…**).
+- **External MCP for other agents**: an opt-in loopback HTTP endpoint (**Settings → Extensions → External MCP**, off by default, `http://127.0.0.1:37500/mcp`) exposes the same 156 tools to external MCP clients under the chat's access mode and confirmation cards; when enabled it starts with Revit without opening the chat panel. Loopback is not authentication: any local process can call read tools while it is on (see [security.md](security.md)).
 - **Multi-version builds**: Revit 2020–2027 (`net48`, `net8.0-windows`, `net10.0-windows`) and per-user WiX MSI installers.
 
 ## Where to go next
 
 - [Architecture](architecture.md): components, tool flows, transactions, Newtonsoft.Json compatibility, and Revit version notes.
-- [Usage](usage.md): installation (MSI and manual), first launch, access modes, EzRag knowledge base, and troubleshooting.
+- [Usage](usage.md): installation (MSI and manual), first launch, access modes, EzRag knowledge base, External MCP, and troubleshooting.
 - [Tool catalog](tools.md): all 156 tools with parameters and descriptions.
 - [MCP research](mcp-research.md): survey of popular Revit MCP servers, NonicaTab PRO analysis, and covered gaps.
 - [Security](security.md): threat model and safeguards.

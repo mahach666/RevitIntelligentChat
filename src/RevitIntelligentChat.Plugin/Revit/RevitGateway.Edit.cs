@@ -970,6 +970,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 try
                 {
                     var snapshot = new List<FailureMessageAccessor>();
+                    var warningMessages = new List<FailureMessageAccessor>();
                     foreach (var message in accessor.GetFailureMessages()) snapshot.Add(message);
                     foreach (var message in snapshot)
                     {
@@ -979,6 +980,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                             if (message.GetSeverity() == FailureSeverity.Warning)
                             {
                                 if (!Warnings.Contains(text)) Warnings.Add(text);
+                                try { warningMessages.Add(message); } catch (Exception) { }
                                 continue;
                             }
                             if (text.IndexOf("Can't keep elements joined", StringComparison.OrdinalIgnoreCase) >= 0)
@@ -1008,7 +1010,10 @@ namespace RevitIntelligentChat.Plugin.Revit
                     }
                     if (Errors.Count == 0)
                     {
-                        try { accessor.DeleteAllWarnings(); } catch (Exception) { }
+                        foreach (var message in warningMessages)
+                        {
+                            try { accessor.DeleteWarning(message); } catch (Exception) { }
+                        }
                         return FailureProcessingResult.Continue;
                     }
                     return FailureProcessingResult.ProceedWithRollBack;
@@ -1048,8 +1053,10 @@ namespace RevitIntelligentChat.Plugin.Revit
                         {
                             if (item["join"] != null && !(bool)item["join"])
                             {
-                                try { WallUtils.DisallowWallJoinAtEnd(wall, 0); } catch (Exception) { }
-                                try { WallUtils.DisallowWallJoinAtEnd(wall, 1); } catch (Exception) { }
+                                try { WallUtils.DisallowWallJoinAtEnd(wall, 0); }
+                                catch (Exception ex) { failures.Warnings.Add("Wall #" + IdValue(wall.Id) + ": could not disallow join at end 0: " + ex.Message); }
+                                try { WallUtils.DisallowWallJoinAtEnd(wall, 1); }
+                                catch (Exception ex) { failures.Warnings.Add("Wall #" + IdValue(wall.Id) + ": could not disallow join at end 1: " + ex.Message); }
                             }
                             ids.Add(IdValue(wall.Id));
                         }

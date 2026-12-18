@@ -390,158 +390,158 @@ namespace RevitIntelligentChat.Plugin.Revit
             var previousSharedParametersFilename = revitApp.SharedParametersFilename;
             try
             {
-            var file = Path.GetFullPath((string)payload["sharedParametersFile"]);
-            var groupName = (string)payload["groupName"] ?? "RevitIntelligentChat";
-            var dir = Path.GetDirectoryName(file);
-            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-            if (!File.Exists(file) || new FileInfo(file).Length == 0)
-                File.WriteAllText(file, "");
-            revitApp.SharedParametersFilename = file;
-            var defFile = revitApp.OpenSharedParameterFile();
-            if (defFile == null)
-                throw new ToolFailure("Revit could not open the shared parameters file: " + file);
-            var problems = new JArray();
-            var work = new List<Tuple<JObject, ExternalDefinition>>();
-            int createdDefs = 0;
-            foreach (JObject entry in (JArray)payload["entries"])
-            {
-                try
+                var file = Path.GetFullPath((string)payload["sharedParametersFile"]);
+                var groupName = (string)payload["groupName"] ?? "RevitIntelligentChat";
+                var dir = Path.GetDirectoryName(file);
+                if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+                if (!File.Exists(file) || new FileInfo(file).Length == 0)
+                    File.WriteAllText(file, "");
+                revitApp.SharedParametersFilename = file;
+                var defFile = revitApp.OpenSharedParameterFile();
+                if (defFile == null)
+                    throw new ToolFailure("Revit could not open the shared parameters file: " + file);
+                var problems = new JArray();
+                var work = new List<Tuple<JObject, ExternalDefinition>>();
+                int createdDefs = 0;
+                foreach (JObject entry in (JArray)payload["entries"])
                 {
-                    var name = (string)entry["name"];
-                    ExternalDefinition def = null;
-                    foreach (DefinitionGroup g in defFile.Groups)
-                    {
-                        foreach (ExternalDefinition d in g.Definitions)
-                        {
-                            if (string.Equals(d.Name, name, StringComparison.OrdinalIgnoreCase))
-                            {
-                                def = d;
-                                break;
-                            }
-                        }
-                        if (def != null) break;
-                    }
-                    if (def == null)
-                    {
-                        DefinitionGroup group = null;
-                        foreach (DefinitionGroup g in defFile.Groups)
-                            if (string.Equals(g.Name, groupName, StringComparison.OrdinalIgnoreCase)) { group = g; break; }
-                        if (group == null)
-                            group = defFile.Groups.Create(groupName);
-#if REVIT2022_OR_LATER
-                        ExternalDefinitionCreationOptions options = null;
-                        if (string.Equals((string)entry["parameterType"], "Image", StringComparison.OrdinalIgnoreCase))
-                        {
-                            try
-                            {
-                                var ptType = Type.GetType("Autodesk.Revit.DB.ParameterType, RevitAPI");
-                                var ctor = ptType != null ? typeof(ExternalDefinitionCreationOptions).GetConstructor(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance, null, new[] { typeof(string), ptType }, null) : null;
-                                if (ctor != null)
-                                {
-                                    var imageValue = Enum.Parse(ptType, "Image");
-                                    options = ctor.Invoke(new object[] { name, imageValue }) as ExternalDefinitionCreationOptions;
-                                }
-                            }
-                            catch (Exception) { options = null; }
-                        }
-                        if (options == null) options = new ExternalDefinitionCreationOptions(name, ResolveSpecTypeId((string)entry["parameterType"]));
-#else
-                        var ptype = (ParameterType)Enum.Parse(typeof(ParameterType), (string)entry["parameterType"], true);
-                        var options = new ExternalDefinitionCreationOptions(name, ptype);
-#endif
-                        Guid guid;
-                        if (entry["guid"] != null && Guid.TryParse((string)entry["guid"], out guid) && guid != Guid.Empty)
-                            options.GUID = guid;
-                        var desc = (string)entry["description"];
-                        if (!string.IsNullOrEmpty(desc)) options.Description = desc;
-                        options.UserModifiable = entry["userModifiable"] == null || (bool)entry["userModifiable"];
-                        options.HideWhenNoValue = entry["hideWhenNoValue"] != null && (bool)entry["hideWhenNoValue"];
-                        def = group.Definitions.Create(options) as ExternalDefinition;
-                        if (def == null)
-                            throw new ToolFailure("Revit did not create shared parameter definition \"" + name + "\".");
-                        createdDefs++;
-                    }
-                    work.Add(Tuple.Create(entry, def));
-                }
-                catch (Exception ex)
-                {
-                    problems.Add(new JObject { ["name"] = (string)entry["name"], ["reason"] = ex.Message });
-                }
-            }
-            int added = 0, updated = 0, failed = 0;
-            List<string> warnings;
-            InTransaction(doc, "RevitIntelligentChat: bind project parameters", () =>
-            {
-                foreach (var pair in work)
-                {
-                    var entry = pair.Item1; var def = pair.Item2;
                     try
                     {
-                        var bindingText = (string)entry["binding"];
-#if REVIT2025_OR_LATER
-                        var groupId = ResolveGroupTypeId((string)entry["group"]);
-#else
-                        var group = ParseLegacyGroup((string)entry["group"]);
-#endif
-                        var set = revitApp.Create.NewCategorySet();
-                        foreach (var catText in (JArray)entry["categories"])
+                        var name = (string)entry["name"];
+                        ExternalDefinition def = null;
+                        foreach (DefinitionGroup g in defFile.Groups)
                         {
-                            var bic = ParseBuiltInCategory((string)catText, "binding " + (string)entry["name"]);
-                            var cat = FindCategory(doc, bic);
-                            if (cat == null)
-                                throw new ToolFailure("Category " + catText + " is not present in the document.");
-                            set.Insert(cat);
+                            foreach (ExternalDefinition d in g.Definitions)
+                            {
+                                if (string.Equals(d.Name, name, StringComparison.OrdinalIgnoreCase))
+                                {
+                                    def = d;
+                                    break;
+                                }
+                            }
+                            if (def != null) break;
                         }
-                        Binding binding = bindingText == "type"
-                            ? (Binding)new TypeBinding(set)
-                            : (Binding)new InstanceBinding(set);
-#if REVIT2025_OR_LATER
-                        if (doc.ParameterBindings.Contains(def))
+                        if (def == null)
                         {
-                            doc.ParameterBindings.ReInsert(def, binding, groupId);
-                            updated++;
+                            DefinitionGroup group = null;
+                            foreach (DefinitionGroup g in defFile.Groups)
+                                if (string.Equals(g.Name, groupName, StringComparison.OrdinalIgnoreCase)) { group = g; break; }
+                            if (group == null)
+                                group = defFile.Groups.Create(groupName);
+    #if REVIT2022_OR_LATER
+                            ExternalDefinitionCreationOptions options = null;
+                            if (string.Equals((string)entry["parameterType"], "Image", StringComparison.OrdinalIgnoreCase))
+                            {
+                                try
+                                {
+                                    var ptType = Type.GetType("Autodesk.Revit.DB.ParameterType, RevitAPI");
+                                    var ctor = ptType != null ? typeof(ExternalDefinitionCreationOptions).GetConstructor(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance, null, new[] { typeof(string), ptType }, null) : null;
+                                    if (ctor != null)
+                                    {
+                                        var imageValue = Enum.Parse(ptType, "Image");
+                                        options = ctor.Invoke(new object[] { name, imageValue }) as ExternalDefinitionCreationOptions;
+                                    }
+                                }
+                                catch (Exception) { options = null; }
+                            }
+                            if (options == null) options = new ExternalDefinitionCreationOptions(name, ResolveSpecTypeId((string)entry["parameterType"]));
+    #else
+                            var ptype = (ParameterType)Enum.Parse(typeof(ParameterType), (string)entry["parameterType"], true);
+                            var options = new ExternalDefinitionCreationOptions(name, ptype);
+    #endif
+                            Guid guid;
+                            if (entry["guid"] != null && Guid.TryParse((string)entry["guid"], out guid) && guid != Guid.Empty)
+                                options.GUID = guid;
+                            var desc = (string)entry["description"];
+                            if (!string.IsNullOrEmpty(desc)) options.Description = desc;
+                            options.UserModifiable = entry["userModifiable"] == null || (bool)entry["userModifiable"];
+                            options.HideWhenNoValue = entry["hideWhenNoValue"] != null && (bool)entry["hideWhenNoValue"];
+                            def = group.Definitions.Create(options) as ExternalDefinition;
+                            if (def == null)
+                                throw new ToolFailure("Revit did not create shared parameter definition \"" + name + "\".");
+                            createdDefs++;
                         }
-                        else
-                        {
-                            doc.ParameterBindings.Insert(def, binding, groupId);
-                            added++;
-                        }
-#else
-#pragma warning disable CS0618
-                        if (doc.ParameterBindings.Contains(def))
-                        {
-                            doc.ParameterBindings.ReInsert(def, binding, group);
-                            updated++;
-                        }
-                        else
-                        {
-                            doc.ParameterBindings.Insert(def, binding, group);
-                            added++;
-                        }
-#pragma warning restore CS0618
-#endif
+                        work.Add(Tuple.Create(entry, def));
                     }
                     catch (Exception ex)
                     {
-                        failed++;
                         problems.Add(new JObject { ["name"] = (string)entry["name"], ["reason"] = ex.Message });
                     }
                 }
-                return 0;
-            }, out warnings);
-            var result = new JObject
-            {
-                ["applied"] = added + updated > 0,
-                ["parameters"] = (int)((JArray)payload["entries"]).Count,
-                ["createdDefinitions"] = createdDefs,
-                ["addedBindings"] = added,
-                ["updatedBindings"] = updated,
-                ["failed"] = failed,
-                ["sharedParametersFile"] = file,
-            };
-            if (problems.Count > 0) result["problems"] = new JArray(problems.Take(50));
-            AddWarnings(result, warnings);
-            return result;
+                int added = 0, updated = 0, failed = 0;
+                List<string> warnings;
+                InTransaction(doc, "RevitIntelligentChat: bind project parameters", () =>
+                {
+                    foreach (var pair in work)
+                    {
+                        var entry = pair.Item1; var def = pair.Item2;
+                        try
+                        {
+                            var bindingText = (string)entry["binding"];
+    #if REVIT2025_OR_LATER
+                            var groupId = ResolveGroupTypeId((string)entry["group"]);
+    #else
+                            var group = ParseLegacyGroup((string)entry["group"]);
+    #endif
+                            var set = revitApp.Create.NewCategorySet();
+                            foreach (var catText in (JArray)entry["categories"])
+                            {
+                                var bic = ParseBuiltInCategory((string)catText, "binding " + (string)entry["name"]);
+                                var cat = FindCategory(doc, bic);
+                                if (cat == null)
+                                    throw new ToolFailure("Category " + catText + " is not present in the document.");
+                                set.Insert(cat);
+                            }
+                            Binding binding = bindingText == "type"
+                                ? (Binding)new TypeBinding(set)
+                                : (Binding)new InstanceBinding(set);
+    #if REVIT2025_OR_LATER
+                            if (doc.ParameterBindings.Contains(def))
+                            {
+                                doc.ParameterBindings.ReInsert(def, binding, groupId);
+                                updated++;
+                            }
+                            else
+                            {
+                                doc.ParameterBindings.Insert(def, binding, groupId);
+                                added++;
+                            }
+    #else
+    #pragma warning disable CS0618
+                            if (doc.ParameterBindings.Contains(def))
+                            {
+                                doc.ParameterBindings.ReInsert(def, binding, group);
+                                updated++;
+                            }
+                            else
+                            {
+                                doc.ParameterBindings.Insert(def, binding, group);
+                                added++;
+                            }
+    #pragma warning restore CS0618
+    #endif
+                        }
+                        catch (Exception ex)
+                        {
+                            failed++;
+                            problems.Add(new JObject { ["name"] = (string)entry["name"], ["reason"] = ex.Message });
+                        }
+                    }
+                    return 0;
+                }, out warnings);
+                var result = new JObject
+                {
+                    ["applied"] = added + updated > 0,
+                    ["parameters"] = (int)((JArray)payload["entries"]).Count,
+                    ["createdDefinitions"] = createdDefs,
+                    ["addedBindings"] = added,
+                    ["updatedBindings"] = updated,
+                    ["failed"] = failed,
+                    ["sharedParametersFile"] = file,
+                };
+                if (problems.Count > 0) result["problems"] = new JArray(problems.Take(50));
+                AddWarnings(result, warnings);
+                return result;
             }
             finally
             {

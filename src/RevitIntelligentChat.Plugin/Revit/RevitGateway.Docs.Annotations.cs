@@ -1395,9 +1395,19 @@ namespace RevitIntelligentChat.Plugin.Revit
             var ids = new List<long>();
             var problems = new JArray();
             var warnings = new List<string>();
+            TransactionGroup group = null;
+            Action ensureGroup = () =>
+            {
+                if (group == null)
+                {
+                    group = new TransactionGroup(doc, "RevitIntelligentChat: dimensions");
+                    group.Start();
+                }
+            };
+            try
+            {
             foreach (JObject refItem in items.OfType<JObject>().Where(it => it["references"] != null))
             {
-                Transaction refTx = null;
                 try
                 {
                     var view = doc.GetElement(MakeId((long)refItem["viewId"])) as View;
@@ -1416,7 +1426,11 @@ namespace RevitIntelligentChat.Plugin.Revit
                         problems.Add(new JObject { ["reason"] = "fewer than " + minRefs + " valid references: " + string.Join("; ", refProblems.Take(3)) });
                         continue;
                     }
-                    refTx = new Transaction(doc, "RevitIntelligentChat: reference dimension");
+                    ensureGroup();
+                    using (var refTx = new Transaction(doc, "RevitIntelligentChat: reference dimension"))
+                    {
+                        try
+                        {
                     var refFailures = new RevitFailureCollector();
                     var refOptions = refTx.GetFailureHandlingOptions();
                     refOptions.SetFailuresPreprocessor(refFailures);
@@ -1507,13 +1521,20 @@ namespace RevitIntelligentChat.Plugin.Revit
                         continue;
                     }
                     if (createdDim != null) ids.Add(IdValue(createdDim.Id));
+                        }
+                        catch (Exception ex)
+                        {
+                            try { if (refTx.GetStatus() == TransactionStatus.Started) refTx.RollBack(); } catch (Exception) { }
+                            problems.Add(new JObject { ["reason"] = ex.Message });
+                        }
+                    }
                 }
                 catch (Exception ex)
                 {
-                    try { if (refTx != null && refTx.GetStatus() == TransactionStatus.Started) refTx.RollBack(); } catch (Exception) { }
                     problems.Add(new JObject { ["reason"] = ex.Message });
                 }
             }
+            ensureGroup();
             List<string> elemWarnings;
             InTransaction(doc, "RevitIntelligentChat: dimensions", () =>
             {
@@ -1679,6 +1700,21 @@ namespace RevitIntelligentChat.Plugin.Revit
                 return 0;
             }, out elemWarnings);
             warnings.AddRange(elemWarnings);
+            var groupStatus = group.Assimilate();
+            if (groupStatus != TransactionStatus.Committed)
+                throw new ToolFailure("Revit did not apply the dimensions (" + groupStatus + ").");
+            try { group.Dispose(); } catch (Exception) { }
+            group = null;
+            }
+            catch (Exception)
+            {
+                if (group != null)
+                {
+                    try { group.RollBack(); } catch (Exception) { }
+                    try { group.Dispose(); } catch (Exception) { }
+                }
+                throw;
+            }
             var result = new JObject { ["applied"] = ids.Count > 0, ["created"] = ToJArray(ids) };
             if (problems.Count > 0) result["problems"] = new JArray(problems.Take(50));
             AddWarnings(result, warnings);

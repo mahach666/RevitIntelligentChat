@@ -67,6 +67,8 @@ namespace RevitIntelligentChat.Plugin.Revit
                         }
                         catch (Exception)
                         {
+                            // DeleteAllWarnings failed; fall back to deleting only the warnings observed
+                            // in this transaction (the same set the default path handles).
                             foreach (var message in warningMessages)
                             {
                                 try { accessor.DeleteWarning(message); } catch (Exception) { }

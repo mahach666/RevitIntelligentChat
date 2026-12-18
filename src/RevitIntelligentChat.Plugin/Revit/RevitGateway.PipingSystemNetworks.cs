@@ -607,12 +607,24 @@ namespace RevitIntelligentChat.Plugin.Revit
 
         private JObject ApplyAssignPipingSystemNetworks(UIApplication app, JObject payload)
         {
+            _pipingNetworkSoftErrors = new List<string>();
+            try
+            {
+                return ApplyAssignPipingSystemNetworksCore(app, payload);
+            }
+            finally
+            {
+                _pipingNetworkSoftErrors = null;
+            }
+        }
+
+        private JObject ApplyAssignPipingSystemNetworksCore(UIApplication app, JObject payload)
+        {
             var doc = RequireDoc(app);
             var systems = ((payload["systems"] as JArray) ?? new JArray()).Cast<JObject>().ToList();
             var results = new JArray();
             var problems = new JArray();
             var allWarnings = new List<string>();
-            _pipingNetworkSoftErrors = new List<string>();
             var typeByName = new Dictionary<string, ElementId>(StringComparer.Ordinal);
             var typeClassByName = new Dictionary<string, MEPSystemClassification>(StringComparer.Ordinal);
             foreach (var t in new FilteredElementCollector(doc).OfClass(typeof(PipingSystemType)).Cast<PipingSystemType>())
@@ -1004,6 +1016,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                     var groupStatus = group.Assimilate();
                     if (groupStatus != TransactionStatus.Committed)
                         throw new ToolFailure("Revit did not apply the piping network transaction group (" + groupStatus + ").");
+                    try { group.Dispose(); } catch (Exception) { }
                     group = null;
                     // Remove automatic piping systems Revit spawned for components/temp fixtures that could not
                     // stay attached to the target system; their elements return to the unassigned state.
@@ -1112,6 +1125,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                     {
                         try { group.RollBack(); }
                         catch (Exception rbex) { rollbackError = rbex.Message; }
+                        finally { try { group.Dispose(); } catch (Exception) { } }
                     }
                     problems.Add(new JObject
                     {
@@ -1155,7 +1169,6 @@ namespace RevitIntelligentChat.Plugin.Revit
                 catch (Exception ex) { finalStrayResult = new JObject { ["detected"] = finalStrayIds.Count, ["error"] = ex.Message }; }
             }
             var softWarnings = _pipingNetworkSoftErrors;
-            _pipingNetworkSoftErrors = null;
             if (softWarnings != null)
             {
                 foreach (var soft in softWarnings.Take(20))

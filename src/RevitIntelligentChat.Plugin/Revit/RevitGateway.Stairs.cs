@@ -25,6 +25,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             {
                 try
                 {
+                    var warningMessages = new List<FailureMessageAccessor>();
                     foreach (var message in accessor.GetFailureMessages())
                     {
                         try
@@ -33,6 +34,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                             if (message.GetSeverity() == FailureSeverity.Warning)
                             {
                                 if (!Warnings.Contains(text)) Warnings.Add(text);
+                                try { warningMessages.Add(message); } catch (Exception) { }
                             }
                             else
                             {
@@ -47,7 +49,10 @@ namespace RevitIntelligentChat.Plugin.Revit
                         }
                         catch (Exception) { }
                     }
-                    try { accessor.DeleteAllWarnings(); } catch (Exception) { }
+                    foreach (var message in warningMessages)
+                    {
+                        try { accessor.DeleteWarning(message); } catch (Exception) { }
+                    }
                 }
                 catch (Exception) { }
                 return Errors.Count > 0 ? FailureProcessingResult.ProceedWithRollBack : FailureProcessingResult.Continue;

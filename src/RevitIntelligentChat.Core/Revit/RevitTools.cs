@@ -47,6 +47,8 @@ namespace RevitIntelligentChat.Core.Revit
             var entries = new List<ToolEntry>();
             entries.AddRange(ReadEntries());
             entries.AddRange(EditEntries());
+            entries.AddRange(StairEntries());
+            entries.AddRange(ParameterEntries());
             entries.AddRange(FamilyEntries());
             entries.AddRange(DocumentationEntries());
             entries.AddRange(AnalysisEntries());
@@ -175,11 +177,13 @@ namespace RevitIntelligentChat.Core.Revit
         private static IEnumerable<ToolImage> ToToolImages(IList<RevitImage> images) =>
             images.Select(i => new ToolImage(i.MimeType, i.Data, i.Caption)).ToList();
 
-        /// <summary>Tools whose confirmation card cannot be bypassed by “No confirmations” mode: deletion, purging, saving, opening/closing and exporting files.</summary>
+        /// <summary>Tools whose confirmation card cannot be bypassed by “No confirmations” mode: deletion, cleanup, destructive rebuilds, saving, opening/closing, synchronization, export and file writes.</summary>
         private static readonly HashSet<string> AlwaysConfirmed = new HashSet<string>(StringComparer.Ordinal)
         {
             "delete_elements", "delete_cad_imports", "purge_unused", "delete_schedule",
             "save_document", "save_document_as", "open_document", "close_document", "sync_with_central", "export_document",
+            "create_project", "create_family", "export_families", "fix_legacy_takeoff_fittings", "manage_project_parameters",
+            "rebuild_piping_systems", "rebuild_curtain_grids", "rebuild_roof_curtain_grids", "recreate_group_type_definitions",
         };
 
         public static bool AlwaysAsksConfirmation(string tool) => AlwaysConfirmed.Contains(tool);

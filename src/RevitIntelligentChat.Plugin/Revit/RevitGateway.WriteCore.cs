@@ -18,11 +18,18 @@ namespace RevitIntelligentChat.Plugin.Revit
         {
             public readonly List<string> Warnings = new List<string>();
             public readonly List<string> Errors = new List<string>();
+            private readonly bool _deleteAllWarnings;
+
+            public RevitFailureCollector(bool deleteAllWarnings = false)
+            {
+                _deleteAllWarnings = deleteAllWarnings;
+            }
 
             public FailureProcessingResult PreprocessFailures(FailuresAccessor accessor)
             {
                 try
                 {
+                    var warningMessages = new List<FailureMessageAccessor>();
                     foreach (var message in accessor.GetFailureMessages())
                     {
                         try
@@ -30,8 +37,9 @@ namespace RevitIntelligentChat.Plugin.Revit
                             var text = message.GetDescriptionText() ?? "";
                             if (message.GetSeverity() == FailureSeverity.Warning)
                             {
-                                Warnings.Add(text);
-                                accessor.DeleteWarning(message);
+                                if (!Warnings.Contains(text))
+                                    Warnings.Add(text);
+                                try { warningMessages.Add(message); } catch (Exception) { }
                             }
                             else
                             {
@@ -51,6 +59,29 @@ namespace RevitIntelligentChat.Plugin.Revit
                         {
                         }
                     }
+                    if (_deleteAllWarnings)
+                    {
+                        try
+                        {
+                            accessor.DeleteAllWarnings();
+                        }
+                        catch (Exception)
+                        {
+                            // DeleteAllWarnings failed; fall back to deleting only the warnings observed
+                            // in this transaction (the same set the default path handles).
+                            foreach (var message in warningMessages)
+                            {
+                                try { accessor.DeleteWarning(message); } catch (Exception) { }
+                            }
+                        }
+                    }
+                    else
+                    {
+                        foreach (var message in warningMessages)
+                        {
+                            try { accessor.DeleteWarning(message); } catch (Exception) { }
+                        }
+                    }
                 }
                 catch (Exception)
                 {
@@ -59,16 +90,18 @@ namespace RevitIntelligentChat.Plugin.Revit
             }
         }
 
-        /// <summary>Applies a change in a single Revit transaction: warnings are suppressed and returned in the response, errors roll back the transaction.</summary>
-        private static T InTransaction<T>(Document doc, string name, Func<T> body, out List<string> warnings)
+        /// <summary>Applies a change in a single Revit transaction: warnings from the transaction are suppressed and returned in the response, errors roll back the transaction. deleteAllWarnings additionally dismisses warning dialogs for warnings already posted before the transaction (used by MEP flows).</summary>
+        private static T InTransaction<T>(Document doc, string name, Func<T> body, out List<string> warnings, bool deleteAllWarnings = false)
         {
             warnings = new List<string>();
             using (var tx = new Transaction(doc, name))
             {
-                var failures = new RevitFailureCollector();
+                var failures = new RevitFailureCollector(deleteAllWarnings);
                 var options = tx.GetFailureHandlingOptions();
                 options.SetFailuresPreprocessor(failures);
                 try { options.SetForcedModalHandling(false); } catch (Exception) { }
+                try { options.SetClearAfterRollback(true); } catch (Exception) { }
+                try { options.SetDelayedMiniWarnings(false); } catch (Exception) { }
                 tx.SetFailureHandlingOptions(options);
                 tx.Start();
                 try
@@ -98,9 +131,151 @@ namespace RevitIntelligentChat.Plugin.Revit
             }
         }
 
+        private const string PlanDocumentKey = "_targetDocument";
+
+        private static string ProjectUniqueId(Document doc, out string error)
+        {
+            error = null;
+            try
+            {
+                var info = doc?.ProjectInformation;
+                return info?.UniqueId ?? "";
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                return "";
+            }
+        }
+
+        private static JObject DocumentIdentity(Document doc)
+        {
+            var identity = new JObject
+            {
+                ["title"] = doc?.Title ?? "",
+                ["path"] = doc?.PathName ?? "",
+                ["isFamily"] = doc != null && doc.IsFamilyDocument,
+                ["isModified"] = doc != null && doc.IsModified,
+            };
+            var uniqueId = ProjectUniqueId(doc, out var uniqueIdError);
+            if (!string.IsNullOrEmpty(uniqueId))
+                identity["uniqueId"] = uniqueId;
+            if (uniqueIdError != null)
+                identity["uniqueIdError"] = uniqueIdError;
+            return identity;
+        }
+
+        private static bool SameDocument(Document a, Document b)
+        {
+            if (a == null || b == null)
+                return false;
+            if (ReferenceEquals(a, b))
+                return true;
+            string compareError = null;
+            try
+            {
+                if (a.Equals(b))
+                    return true;
+            }
+            catch (Exception ex)
+            {
+                compareError = ex.Message;
+            }
+            if (!string.IsNullOrWhiteSpace(a.PathName) && !string.IsNullOrWhiteSpace(b.PathName))
+            {
+                var samePath = string.Equals(a.PathName, b.PathName, StringComparison.OrdinalIgnoreCase);
+                if (!samePath && !string.IsNullOrEmpty(compareError))
+                    throw new ToolFailure("Could not compare the active document with the plan: " + compareError);
+                return samePath;
+            }
+            if (!string.IsNullOrEmpty(compareError))
+                throw new ToolFailure("Could not compare the active document with the plan: " + compareError);
+            return false;
+        }
+
+        /// <summary>
+        /// Resolves the document recorded in the prepared plan. PathName is matched first, then Title + IsFamilyDocument,
+        /// with ProjectInformation.UniqueId used only to break ties; an ambiguous match is refused.
+        /// </summary>
+        private static Document ResolvePlanDocument(UIApplication app, JObject payload, bool requireActive)
+        {
+            var identity = payload?[PlanDocumentKey] as JObject;
+            if (identity == null)
+                return null;
+            var targetPath = (string)identity["path"] ?? "";
+            var targetTitle = (string)identity["title"] ?? "";
+            var targetUnique = (string)identity["uniqueId"] ?? "";
+            var targetIsFamily = identity["isFamily"] != null && (bool)identity["isFamily"];
+            var docs = new List<Document>();
+            try
+            {
+                foreach (Document d in app.Application.Documents)
+                    if (d != null)
+                        docs.Add(d);
+            }
+            catch (Exception ex)
+            {
+                throw new ToolFailure("Could not inspect open documents against the plan: " + ex.Message);
+            }
+            var matches = new List<Document>();
+            if (!string.IsNullOrEmpty(targetPath))
+            {
+                foreach (var d in docs)
+                    if (string.Equals(d.PathName ?? "", targetPath, StringComparison.OrdinalIgnoreCase))
+                        matches.Add(d);
+            }
+            if (matches.Count == 0)
+            {
+                foreach (var d in docs)
+                    if (string.Equals(d.Title ?? "", targetTitle, StringComparison.OrdinalIgnoreCase) && d.IsFamilyDocument == targetIsFamily)
+                        matches.Add(d);
+            }
+            var uniqueErrors = new List<string>();
+            if (matches.Count > 1 && !string.IsNullOrEmpty(targetUnique))
+            {
+                var uniqueMatches = new List<Document>();
+                foreach (var d in matches)
+                {
+                    var uid = ProjectUniqueId(d, out var uidError);
+                    if (uidError != null) uniqueErrors.Add(uidError);
+                    else if (!string.IsNullOrEmpty(uid) && string.Equals(uid, targetUnique, StringComparison.OrdinalIgnoreCase))
+                        uniqueMatches.Add(d);
+                }
+                if (uniqueMatches.Count > 0)
+                    matches = uniqueMatches;
+            }
+            if (matches.Count == 0)
+            {
+                var detail = uniqueErrors.Count > 0 ? " (" + string.Join("; ", uniqueErrors.Take(2)) + ")" : "";
+                throw new ToolFailure("Active document changed since the plan was shown." + detail);
+            }
+            if (matches.Count > 1)
+                throw new ToolFailure("Several open documents match the plan; refusing to close");
+            var match = matches[0];
+            if (requireActive)
+            {
+                var active = app?.ActiveUIDocument?.Document;
+                if (active == null || !SameDocument(match, active))
+                    throw new ToolFailure("Active document changed since the plan was shown.");
+            }
+            return match;
+        }
+
         private RevitWritePlan PrepareWriteOnUiThread(UIApplication app, string tool, JObject args)
         {
             args = args ?? new JObject();
+            var plan = PrepareWriteOnUiThreadCore(app, tool, args);
+            if (plan != null && plan.Payload != null && plan.Payload[PlanDocumentKey] == null)
+            {
+                var doc = app?.ActiveUIDocument?.Document;
+                if (doc != null)
+                    plan.Payload[PlanDocumentKey] = DocumentIdentity(doc);
+            }
+            return plan;
+        }
+
+        private RevitWritePlan PrepareWriteOnUiThreadCore(UIApplication app, string tool, JObject args)
+        {
             switch (tool)
             {
                 case "set_parameters": return PrepareSetParameters(app, args);
@@ -111,19 +286,39 @@ namespace RevitIntelligentChat.Plugin.Revit
                 case "create_levels": return PrepareCreateLevels(app, args);
                 case "create_grids": return PrepareCreateGrids(app, args);
                 case "create_walls": return PrepareCreateWalls(app, args);
+                case "set_wall_joins": return PrepareSetWallJoins(app, args);
+                case "rebuild_curtain_grids": return PrepareRebuildCurtainGrids(app, args);
+                case "rebuild_roof_curtain_grids": return PrepareRebuildRoofCurtainGrids(app, args);
                 case "create_floors": return PrepareCreateFloors(app, args, false);
+                case "create_roofs": return PrepareCreateRoofs(app, args);
+                case "create_stairs": return PrepareCreateStairs(app, args);
+                case "create_railings": return PrepareCreateRailings(app, args);
+                case "create_stairs_paths": return PrepareCreateStairsPaths(app, args);
+                case "configure_railing_type": return PrepareConfigureRailingType(app, args);
                 case "create_ceilings": return PrepareCreateFloors(app, args, true);
                 case "create_rooms": return PrepareCreateRooms(app, args);
                 case "create_spaces": return PrepareCreateSpaces(app, args);
                 case "create_family_instances": return PrepareCreateFamilyInstances(app, args);
+                case "align_mep_geometry": return PrepareAlignMepGeometry(app, args);
+                case "fix_legacy_takeoff_fittings": return PrepareFixLegacyTakeoffFittings(app, args);
+                case "rebuild_piping_systems": return PrepareRebuildPipingSystems(app, args);
+                case "assign_piping_system_members": return PrepareAssignPipingSystemMembers(app, args);
+                case "assign_piping_system_networks": return PrepareAssignPipingSystemNetworks(app, args);
+                case "orient_family_instances": return PrepareOrientFamilyInstances(app, args);
+                case "mirror_family_instances": return PrepareMirrorFamilyInstances(app, args);
                 case "create_structural_members": return PrepareCreateStructuralMembers(app, args);
                 case "create_material": return PrepareCreateMaterial(app, args);
+                case "manage_host_types": return PrepareManageHostTypes(app, args);
                 case "assign_material": return PrepareAssignMaterial(app, args);
                 case "set_element_phase": return PrepareSetElementPhase(app, args);
                 case "manage_groups": return PrepareManageGroups(app, args);
+                case "manage_assemblies": return PrepareManageAssemblies(app, args);
+                case "recreate_group_type_definitions": return PrepareRecreateGroupTypeDefinitions(app, args);
                 case "manage_join": return PrepareManageJoin(app, args);
                 case "load_family": return PrepareLoadFamily(app, args);
+                case "create_family": return PrepareCreateFamily(app, args);
                 case "manage_family_types": return PrepareManageFamilyTypes(app, args);
+                case "expose_family_parameters": return PrepareExposeFamilyParameters(app, args);
                 case "create_view": return PrepareCreateView(app, args);
                 case "duplicate_view": return PrepareDuplicateView(app, args);
                 case "apply_view_template": return PrepareApplyViewTemplate(app, args);
@@ -138,7 +333,11 @@ namespace RevitIntelligentChat.Plugin.Revit
                 case "tag_elements": return PrepareTagElements(app, args);
                 case "create_text_notes": return PrepareCreateTextNotes(app, args);
                 case "create_detail_lines": return PrepareCreateDetailLines(app, args);
+                case "create_model_lines": return PrepareCreateModelLines(app, args);
                 case "create_filled_regions": return PrepareCreateFilledRegions(app, args);
+                case "create_filled_region_types": return PrepareCreateFilledRegionTypes(app, args);
+                case "create_dimension_types": return PrepareCreateDimensionTypes(app, args);
+                case "create_line_styles": return PrepareCreateLineStyles(app, args);
                 case "create_dimensions": return PrepareCreateDimensions(app, args);
                 case "create_room_elevations": return PrepareCreateRoomElevations(app, args);
                 case "manage_revisions": return PrepareManageRevisions(app, args);
@@ -146,6 +345,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 case "update_sheets": return PrepareUpdateSheets(app, args);
                 case "duplicate_sheets": return PrepareDuplicateSheets(app, args);
                 case "place_views_on_sheet": return PreparePlaceViewsOnSheet(app, args);
+                case "place_schedules_on_sheet": return PreparePlaceSchedulesOnSheet(app, args);
                 case "align_viewports": return PrepareAlignViewports(app, args);
                 case "create_schedule": return PrepareCreateSchedule(app, args);
                 case "modify_schedule": return PrepareModifySchedule(app, args);
@@ -153,8 +353,23 @@ namespace RevitIntelligentChat.Plugin.Revit
                 case "delete_schedule": return PrepareDeleteSchedule(app, args);
                 case "create_mep_runs": return PrepareCreateMepRuns(app, args);
                 case "connect_mep_elements": return PrepareConnectMepElements(app, args);
+                case "manage_mep_connections": return PrepareManageMepConnections(app, args);
+                case "bridge_mep_connectors": return PrepareBridgeMepConnectors(app, args);
+                case "recreate_mep_takeoffs": return PrepareRecreateMepTakeoffs(app, args);
+                case "manage_flex_pipe_types": return PrepareManageFlexPipeTypes(app, args);
+                case "set_mep_routing": return PrepareSetMepRouting(app, args);
+                case "manage_mep_routing": return PrepareManageMepRouting(app, args);
+                case "manage_mep_system_types": return PrepareManageMepSystemTypes(app, args);
+                case "manage_pipe_segments": return PrepareManagePipeSegments(app, args);
+                case "manage_project_parameters": return PrepareManageProjectParameters(app, args);
+                case "manage_warnings": return PrepareManageWarnings(app, args);
+                case "create_pipe_insulations": return PrepareCreatePipeInsulations(app, args);
+                case "connect_mep_by_proximity": return PrepareConnectMepByProximity(app, args);
+                case "export_families": return PrepareExportFamilies(app, args);
                 case "manage_links": return PrepareManageLinks(app, args);
                 case "delete_cad_imports": return PrepareDeleteCadImports(app, args);
+                case "create_project": return PrepareCreateProject(app, args);
+                case "set_project_info": return PrepareSetProjectInfo(app, args);
                 case "open_document": return PrepareOpenDocument(app, args);
                 case "save_document": return PrepareSaveDocument(app, args);
                 case "save_document_as": return PrepareSaveDocumentAs(app, args);
@@ -173,6 +388,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             if (plan == null)
                 throw new ToolFailure("No write plan provided.");
             var payload = plan.Payload ?? new JObject();
+            ResolvePlanDocument(app, payload, tool != "close_document");
             switch (tool)
             {
                 case "set_parameters": return ApplyParameterItems(app, payload);
@@ -183,19 +399,39 @@ namespace RevitIntelligentChat.Plugin.Revit
                 case "create_levels": return ApplyCreateLevels(app, payload);
                 case "create_grids": return ApplyCreateGrids(app, payload);
                 case "create_walls": return ApplyCreateWalls(app, payload);
+                case "set_wall_joins": return ApplySetWallJoins(app, payload);
+                case "rebuild_curtain_grids": return ApplyRebuildCurtainGrids(app, payload);
+                case "rebuild_roof_curtain_grids": return ApplyRebuildRoofCurtainGrids(app, payload);
                 case "create_floors": return ApplyCreateFloors(app, payload);
+                case "create_roofs": return ApplyCreateRoofs(app, payload);
+                case "create_stairs": return ApplyCreateStairs(app, payload);
+                case "create_railings": return ApplyCreateRailings(app, payload);
+                case "create_stairs_paths": return ApplyCreateStairsPaths(app, payload);
+                case "configure_railing_type": return ApplyConfigureRailingType(app, payload);
                 case "create_ceilings": return ApplyCreateFloors(app, payload);
                 case "create_rooms": return ApplyCreateRooms(app, payload);
                 case "create_spaces": return ApplyCreateSpaces(app, payload);
                 case "create_family_instances": return ApplyCreateFamilyInstances(app, payload);
+                case "align_mep_geometry": return ApplyAlignMepGeometry(app, payload);
+                case "fix_legacy_takeoff_fittings": return ApplyFixLegacyTakeoffFittings(app, payload);
+                case "rebuild_piping_systems": return ApplyRebuildPipingSystems(app, payload);
+                case "assign_piping_system_members": return ApplyAssignPipingSystemMembers(app, payload);
+                case "assign_piping_system_networks": return ApplyAssignPipingSystemNetworks(app, payload);
+                case "orient_family_instances": return ApplyOrientFamilyInstances(app, payload);
+                case "mirror_family_instances": return ApplyMirrorFamilyInstances(app, payload);
                 case "create_structural_members": return ApplyCreateStructuralMembers(app, payload);
                 case "create_material": return ApplyCreateMaterial(app, payload);
+                case "manage_host_types": return ApplyManageHostTypes(app, payload);
                 case "assign_material": return ApplyAssignMaterial(app, payload);
                 case "set_element_phase": return ApplySetElementPhase(app, payload);
                 case "manage_groups": return ApplyManageGroups(app, payload);
+                case "manage_assemblies": return ApplyManageAssemblies(app, payload);
+                case "recreate_group_type_definitions": return ApplyRecreateGroupTypeDefinitions(app, payload);
                 case "manage_join": return ApplyManageJoin(app, payload);
                 case "load_family": return ApplyLoadFamily(app, payload);
+                case "create_family": return ApplyCreateFamily(app, payload);
                 case "manage_family_types": return ApplyManageFamilyTypes(app, payload);
+                case "expose_family_parameters": return ApplyExposeFamilyParameters(app, payload);
                 case "create_view": return ApplyCreateView(app, payload);
                 case "duplicate_view": return ApplyDuplicateView(app, payload);
                 case "apply_view_template": return ApplyApplyViewTemplate(app, payload);
@@ -210,7 +446,11 @@ namespace RevitIntelligentChat.Plugin.Revit
                 case "tag_elements": return ApplyTagElements(app, payload);
                 case "create_text_notes": return ApplyCreateTextNotes(app, payload);
                 case "create_detail_lines": return ApplyCreateDetailLines(app, payload);
+                case "create_model_lines": return ApplyCreateModelLines(app, payload);
                 case "create_filled_regions": return ApplyCreateFilledRegions(app, payload);
+                case "create_filled_region_types": return ApplyCreateFilledRegionTypes(app, payload);
+                case "create_dimension_types": return ApplyCreateDimensionTypes(app, payload);
+                case "create_line_styles": return ApplyCreateLineStyles(app, payload);
                 case "create_dimensions": return ApplyCreateDimensions(app, payload);
                 case "create_room_elevations": return ApplyCreateRoomElevations(app, payload);
                 case "manage_revisions": return ApplyManageRevisions(app, payload);
@@ -218,6 +458,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 case "update_sheets": return ApplyUpdateSheets(app, payload);
                 case "duplicate_sheets": return ApplyDuplicateSheets(app, payload);
                 case "place_views_on_sheet": return ApplyPlaceViewsOnSheet(app, payload);
+                case "place_schedules_on_sheet": return ApplyPlaceSchedulesOnSheet(app, payload);
                 case "align_viewports": return ApplyAlignViewports(app, payload);
                 case "create_schedule": return ApplyCreateSchedule(app, payload);
                 case "modify_schedule": return ApplyModifySchedule(app, payload);
@@ -225,8 +466,23 @@ namespace RevitIntelligentChat.Plugin.Revit
                 case "delete_schedule": return ApplyDeleteSchedule(app, payload);
                 case "create_mep_runs": return ApplyCreateMepRuns(app, payload);
                 case "connect_mep_elements": return ApplyConnectMepElements(app, payload);
+                case "manage_mep_connections": return ApplyManageMepConnections(app, payload);
+                case "bridge_mep_connectors": return ApplyBridgeMepConnectors(app, payload);
+                case "recreate_mep_takeoffs": return ApplyRecreateMepTakeoffs(app, payload);
+                case "manage_flex_pipe_types": return ApplyManageFlexPipeTypes(app, payload);
+                case "set_mep_routing": return ApplySetMepRouting(app, payload);
+                case "manage_mep_routing": return ApplyManageMepRouting(app, payload);
+                case "manage_mep_system_types": return ApplyManageMepSystemTypes(app, payload);
+                case "manage_pipe_segments": return ApplyManagePipeSegments(app, payload);
+                case "manage_project_parameters": return ApplyManageProjectParameters(app, payload);
+                case "manage_warnings": return ApplyManageWarnings(app, payload);
+                case "create_pipe_insulations": return ApplyCreatePipeInsulations(app, payload);
+                case "connect_mep_by_proximity": return ApplyConnectMepByProximity(app, payload);
+                case "export_families": return ApplyExportFamilies(app, payload);
                 case "manage_links": return ApplyManageLinks(app, payload);
                 case "delete_cad_imports": return ApplyDeleteCadImports(app, payload);
+                case "create_project": return ApplyCreateProject(app, payload);
+                case "set_project_info": return ApplySetProjectInfo(app, payload);
                 case "open_document": return ApplyOpenDocument(app, payload);
                 case "save_document": return ApplySaveDocument(app, payload);
                 case "save_document_as": return ApplySaveDocumentAs(app, payload);

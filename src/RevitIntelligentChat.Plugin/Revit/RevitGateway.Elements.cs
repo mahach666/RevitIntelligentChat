@@ -80,8 +80,16 @@ namespace RevitIntelligentChat.Plugin.Revit
                 case "starts_with":
                 case "startswith":
                 case "begins_with": return "starts_with";
+                case "not_starts_with":
+                case "notstarts_with":
+                case "not_startswith":
+                case "notbeginswith":
+                case "not_begins_with": return "not_starts_with";
                 case "ends_with":
                 case "endswith": return "ends_with";
+                case "not_ends_with":
+                case "notends_with":
+                case "not_endswith": return "not_ends_with";
                 case ">":
                 case "gt":
                 case "greater": return "gt";

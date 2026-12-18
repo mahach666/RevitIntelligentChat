@@ -19,7 +19,7 @@ namespace RevitIntelligentChat.Core.Revit
             ["Revit model"] = "Модель Revit",
             ["The agent sees and changes the active Revit model on your behalf."] = "Агент видит и изменяет активную модель Revit от вашего имени.",
             ["Writing is on: the agent can change the Revit model. Every change is confirmed with a card; deletion, saving of files and export are always confirmed."] =
-                "Запись включена: агент может менять модель Revit. Каждое изменение подтверждается карточкой; удаление, сохранение файлов и экспорт подтверждаются всегда.",
+                "Запись включена: агент может менять модель Revit. Каждое изменение подтверждается карточкой; удаление, запись файлов, сохранение и экспорт подтверждаются всегда.",
             ["“Read only” mode: the agent has no tools that change the model."] = "Режим «Только чтение»: у агента нет инструментов, меняющих модель.",
             ["Any change to the Revit model happens only after your confirmation."] = "Любое изменение модели Revit выполняется только после вашего подтверждения.",
             ["Revit models where the chat is allowed (names separated by commas; empty: any model)"] = "Модели Revit, где чат разрешён (имена через запятую; пусто: любая модель)",
@@ -43,8 +43,8 @@ namespace RevitIntelligentChat.Core.Revit
             ["Search and inspect elements and their parameters, categories, families and types, levels and grids, views, sheets, schedules, rooms, links and warnings. Read only."] =
                 "Поиск и просмотр элементов и их параметров, категорий, семейств и типов, уровней и осей, видов, листов, таблиц, помещений, связей и предупреждений. Только чтение.",
             ["Change the Revit model: parameters, move, copy, delete, create elements"] = "Изменение модели Revit: параметры, перемещение, копирование, удаление, создание элементов",
-            ["Write tools are visible only when “Ask first” or “No confirmations” is chosen under the input box. Every change is confirmed with a card; deletion and purging are always confirmed. Revit transactions allow Ctrl+Z for the last change."] =
-                "Инструменты записи видны, только когда под полем ввода выбран режим «С подтверждением» или «Без подтверждений». Каждое изменение подтверждается карточкой; удаление и очистка подтверждаются всегда. Отменить последнее изменение можно в Revit сочетанием Ctrl+Z.",
+            ["Write tools are visible only when “Ask first” or “No confirmations” is chosen under the input box. Every change is confirmed with a card; deletion, purging and destructive rebuilds are always confirmed. Revit transactions allow Ctrl+Z for the last change; multi-step tools may need several undo steps."] =
+                "Инструменты записи видны, только когда под полем ввода выбран режим «С подтверждением» или «Без подтверждений». Каждое изменение подтверждается карточкой; удаление, очистка и разрушительные перестроения подтверждаются всегда. Отменить последнее изменение можно в Revit сочетанием Ctrl+Z; для многошаговых инструментов может понадобиться несколько отмен.",
             ["Drawings: views, templates, filters, tags, dimensions, sheets, schedules"] = "Оформление: виды, шаблоны, фильтры, марки, размеры, листы, таблицы",
             ["Create and configure views, view templates and filters, visibility and graphic overrides, annotations, sheets, viewports and schedules. Every change is confirmed with a card."] =
                 "Создание и настройка видов, шаблонов и фильтров вида, видимости и переопределений графики, аннотаций, листов, видовых экранов и таблиц. Каждое изменение подтверждается карточкой.",

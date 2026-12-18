@@ -41,14 +41,48 @@ namespace RevitIntelligentChat.Plugin.Revit
         private JObject ApplyOpenDocument(UIApplication app, JObject payload)
         {
             var path = (string)payload["path"];
-            Document doc;
-            try
+            Document doc = null;
+            Exception activationError = null;
+            if (File.Exists(path))
             {
-                doc = app.Application.OpenDocumentFile(path);
+                try
+                {
+                    var active = app.OpenAndActivateDocument(path);
+                    doc = active?.Document;
+                }
+                catch (Exception ex)
+                {
+                    activationError = ex;
+                }
             }
-            catch (Exception ex)
+            if (doc == null)
             {
-                throw new ToolFailure("Revit could not open " + path + ": " + ex.Message);
+                try
+                {
+                    foreach (Document open in app.Application.Documents)
+                    {
+                        if (string.Equals(open.PathName, path, StringComparison.OrdinalIgnoreCase))
+                        {
+                            doc = open;
+                            break;
+                        }
+                    }
+                }
+                catch (Exception)
+                {
+                }
+            }
+            if (doc == null)
+            {
+                try
+                {
+                    doc = app.Application.OpenDocumentFile(path);
+                }
+                catch (Exception ex)
+                {
+                    var detail = activationError != null ? " (activation failed: " + activationError.Message + ")" : "";
+                    throw new ToolFailure("Revit could not open " + path + ": " + ex.Message + detail);
+                }
             }
             if (doc == null)
                 throw new ToolFailure("Revit did not open document " + path + ".");
@@ -155,17 +189,66 @@ namespace RevitIntelligentChat.Plugin.Revit
                 "Close document: \"" + (doc.Title ?? "") + "\"" + (string.IsNullOrEmpty(doc.PathName) ? "" : " (" + doc.PathName + ")"),
                 saveChanges ? "Changes will be saved before closing." : (doc.IsModified ? "WARNING: unsaved changes will be lost." : "There are no unsaved changes; the document will be closed without saving."),
             };
-            return Plan("Close document \"" + (doc.Title ?? "") + "\"", lines, new JObject { ["document"] = Str(args, "document") ?? "", ["saveChanges"] = saveChanges });
+            return Plan("Close document \"" + (doc.Title ?? "") + "\"", lines, new JObject
+            {
+                ["saveChanges"] = saveChanges,
+                [PlanDocumentKey] = DocumentIdentity(doc),
+            });
         }
 
         private JObject ApplyCloseDocument(UIApplication app, JObject payload)
         {
-            var doc = FindDocument(app, (string)payload["document"]);
+            var doc = ResolvePlanDocument(app, payload, false);
             if (doc == null) throw new ToolFailure("Document not found.");
+            var identity = payload[PlanDocumentKey] as JObject;
+            if (identity != null && identity["isModified"] != null && identity["isModified"].Type != JTokenType.Null)
+            {
+                var expectedModified = (bool)identity["isModified"];
+                if (doc.IsModified != expectedModified)
+                    throw new ToolFailure("The document changed after the plan was shown; close was refused.");
+            }
             var title = doc.Title ?? "";
             var saveChanges = payload["saveChanges"] != null && (bool)payload["saveChanges"];
             if (saveChanges && doc.IsModified)
                 doc.Save(new SaveOptions());
+            var activeDoc = app.ActiveUIDocument?.Document;
+            var isActive = activeDoc != null && (ReferenceEquals(doc, activeDoc) || doc.Equals(activeDoc)
+                || (!string.IsNullOrWhiteSpace(doc.PathName) && string.Equals(doc.PathName, activeDoc.PathName, StringComparison.OrdinalIgnoreCase)));
+            if (isActive)
+            {
+                // Revit does not allow closing the active document directly: switch to another open document first.
+                var candidates = new List<Document>();
+                foreach (Document open in app.Application.Documents)
+                {
+                    var same = open.Equals(doc) || open.Equals(activeDoc)
+                        || (!string.IsNullOrWhiteSpace(open.PathName) && string.Equals(open.PathName, doc.PathName, StringComparison.OrdinalIgnoreCase));
+                    if (!same && !open.IsLinked && !string.IsNullOrWhiteSpace(open.PathName))
+                        candidates.Add(open);
+                }
+                if (candidates.Count == 0)
+                    throw new ToolFailure("Revit cannot close the active document when it is the only open document. Open another document first or close it from the Revit interface.");
+                var switched = false;
+                string lastSwitchError = null;
+                foreach (var other in candidates)
+                {
+                    try
+                    {
+                        app.OpenAndActivateDocument(other.PathName);
+                        var now = app.ActiveUIDocument?.Document;
+                        if (now != null && (now.Equals(other) || string.Equals(now.PathName, other.PathName, StringComparison.OrdinalIgnoreCase)))
+                        {
+                            switched = true;
+                            break;
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        lastSwitchError = ex.Message;
+                    }
+                }
+                if (!switched)
+                    throw new ToolFailure("Revit could not activate another open document to close the active document. Close it from the Revit interface." + (lastSwitchError != null ? " (" + lastSwitchError + ")" : ""));
+            }
             doc.Close(false);
             return new JObject { ["closed"] = true, ["title"] = title };
         }

@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.IO;
 using System.Threading.Tasks;
 using Newtonsoft.Json.Linq;
 using NetIntelligentChat.Core.Tools;
@@ -25,6 +26,44 @@ namespace RevitIntelligentChat.Core.Revit
                     return await WriteAsync("open_document", copy, ct, false).ConfigureAwait(false);
                 });
 
+            yield return WriteTool(g, "create_project",
+                "Create a new project document from a Revit project template (.rte) and save it as an .rvt file at path. template is optional: a full .rte path, a file name in the Revit templates folder, or empty for the default metric template. The file must be in a folder allowed to the chat; with overwrite=true it replaces an existing file. Use open_document to open the created file. Always confirmed with a card.",
+                ToolArgs.Schema(new JObject
+                {
+                    ["path"] = Str("Full path to the new .rvt file"),
+                    ["template"] = Str("Optional project template path or file name; default is the metric default template"),
+                    ["overwrite"] = Bool("Overwrite an existing file (default false)"),
+                    ["dryRun"] = Bool("Show the plan without changing the model"),
+                }, "path"),
+                async (args, ct) =>
+                {
+                    var copy = (JObject)args.DeepClone();
+                    copy["path"] = await AuthorizeWriteFileAsync((string)copy["path"], ct).ConfigureAwait(false);
+                    var template = copy["template"] != null && copy["template"].Type == JTokenType.String ? (string)copy["template"] : null;
+                    var rooted = RevitTemplatePaths.IsRooted(template);
+                    RevitTemplatePaths.ValidateTemplateArgument(template, rooted);
+                    if (!string.IsNullOrWhiteSpace(template) && rooted)
+                        copy["template"] = await AuthorizeReadFileAsync(template, ct).ConfigureAwait(false);
+                    return await WriteAsync("create_project", copy, ct, ToolArgs.Bool(args, "dryRun")).ConfigureAwait(false);
+                });
+
+            yield return GatewayWrite(g, "set_project_info",
+                "Update project information fields shown in title blocks and schedules (fields omitted stay unchanged): name, number, status, clientName, address, author, issueDate, organizationName, organizationDescription, buildingName.",
+                ToolArgs.Schema(new JObject
+                {
+                    ["name"] = Str("Project name"),
+                    ["number"] = Str("Project number"),
+                    ["status"] = Str("Project status"),
+                    ["clientName"] = Str("Client / owner name"),
+                    ["address"] = Str("Project address"),
+                    ["author"] = Str("Author"),
+                    ["issueDate"] = Str("Issue date"),
+                    ["organizationName"] = Str("Organization name"),
+                    ["organizationDescription"] = Str("Organization description"),
+                    ["buildingName"] = Str("Building name"),
+                    ["dryRun"] = Bool("Show the plan without changing the model"),
+                }));
+
             yield return GatewayWrite(g, "save_document",
                 "Save the active Revit document to its file. Always confirmed with a card, even in “No confirmations” mode. Returns the path, time and file size. Do not save without an explicit user request.",
                 ToolArgs.Schema(new JObject()));
@@ -44,7 +83,7 @@ namespace RevitIntelligentChat.Core.Revit
                 });
 
             yield return GatewayWrite(g, "close_document",
-                "Close a Revit document: by default the active one or the specified document (part of name/path). saveChanges=true saves changes before closing; false closes without saving (unsaved changes are lost). Always confirmed with a card.",
+                "Close a Revit document: by default the active one or the specified document (part of name/path). saveChanges=true saves changes before closing; false closes without saving (unsaved changes are lost). Closing the active document switches Revit to another open document first; the last remaining open document cannot be closed. Always confirmed with a card.",
                 ToolArgs.Schema(new JObject
                 {
                     ["document"] = Str("Name or part of the path of the document to close; default active"),

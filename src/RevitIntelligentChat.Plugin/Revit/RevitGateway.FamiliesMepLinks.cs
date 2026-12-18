@@ -25,23 +25,55 @@ namespace RevitIntelligentChat.Plugin.Revit
             var path = RequiredStr(args, "path");
             if (!File.Exists(path))
                 throw new ToolFailure("Family file not found: " + path);
+            var overwriteParameterValues = Bool(args, "overwriteParameterValues", false);
             var lines = new List<string>
             {
                 "Load family from file: " + path,
-                "If a family with the same name is already loaded, Revit may update it or report that the family already exists.",
+                "If a family with the same name is already loaded, Revit updates it; " + (overwriteParameterValues
+                    ? "existing project type parameter values will be overwritten from the file (overwriteParameterValues=true)."
+                    : "existing project type parameter values are kept (set overwriteParameterValues=true to overwrite them)."),
             };
-            return Plan("Load family \"" + Path.GetFileName(path) + "\"", lines, new JObject { ["path"] = path });
+            return Plan("Load family \"" + Path.GetFileName(path) + "\"", lines, new JObject
+            {
+                ["path"] = path,
+                ["overwriteParameterValues"] = overwriteParameterValues,
+            });
+        }
+
+        private sealed class PermissiveFamilyLoadOptions : IFamilyLoadOptions
+        {
+            private readonly bool _overwriteParameterValues;
+
+            public PermissiveFamilyLoadOptions(bool overwriteParameterValues = false)
+            {
+                _overwriteParameterValues = overwriteParameterValues;
+            }
+
+            public bool OnFamilyFound(bool familyInUse, out bool overwriteParameterValues)
+            {
+                overwriteParameterValues = _overwriteParameterValues;
+                return true;
+            }
+
+            public bool OnSharedFamilyFound(Family sharedFamily, bool familyInUse, out FamilySource source, out bool overwriteParameterValues)
+            {
+                source = FamilySource.Project;
+                overwriteParameterValues = _overwriteParameterValues;
+                return true;
+            }
         }
 
         private JObject ApplyLoadFamily(UIApplication app, JObject payload)
         {
             var doc = RequireDoc(app);
             var path = (string)payload["path"];
+            var overwriteParameterValues = payload["overwriteParameterValues"] != null && (bool)payload["overwriteParameterValues"];
             Family family = null;
             List<string> warnings;
             InTransaction(doc, "RevitIntelligentChat: load family", () =>
             {
-                doc.LoadFamily(path, out family);
+                // Permissive options avoid silent LoadFamily failure when a shared/nested family or shared parameter is found.
+                doc.LoadFamily(path, new PermissiveFamilyLoadOptions(overwriteParameterValues), out family);
                 return 0;
             }, out warnings);
             if (family == null)
@@ -159,8 +191,8 @@ namespace RevitIntelligentChat.Plugin.Revit
             foreach (var item in items)
             {
                 var kind = RequiredStr(item, "kind").ToLowerInvariant();
-                if (kind != "duct" && kind != "pipe" && kind != "conduit" && kind != "cabletray")
-                    throw new ToolFailure("kind must be duct, pipe, conduit, or cableTray.");
+                if (kind != "duct" && kind != "pipe" && kind != "flexpipe" && kind != "conduit" && kind != "cabletray")
+                    throw new ToolFailure("kind must be duct, pipe, flexpipe, conduit, or cableTray.");
                 if (item["start"] == null || item["end"] == null) throw new ToolFailure("Each run requires start and end (mm).");
                 var start = ToXyz(item["start"]);
                 var end = ToXyz(item["end"]);
@@ -185,6 +217,43 @@ namespace RevitIntelligentChat.Plugin.Revit
                     entry["systemTypeId"] = IdValue(systemType.Id);
                     if (OptNum(item, "width").HasValue) entry["width"] = OptNum(item, "width").Value;
                     if (OptNum(item, "height").HasValue) entry["height"] = OptNum(item, "height").Value;
+                }
+                else if (kind == "flexpipe")
+                {
+                    var flexTypes = new FilteredElementCollector(doc).OfClass(typeof(Autodesk.Revit.DB.Plumbing.FlexPipeType)).Cast<Autodesk.Revit.DB.Plumbing.FlexPipeType>().ToList();
+                    Autodesk.Revit.DB.Plumbing.FlexPipeType selected = null;
+                    var requestedTypeId = OptLong(item, "typeId");
+                    var requestedTypeName = (Str(item, "typeName") ?? "").Trim();
+                    if (requestedTypeId.HasValue)
+                    {
+                        selected = doc.GetElement(MakeId(requestedTypeId.Value)) as Autodesk.Revit.DB.Plumbing.FlexPipeType;
+                        if (selected == null) throw new ToolFailure("Element " + requestedTypeId.Value + " is not a FlexPipeType.");
+                    }
+                    else if (requestedTypeName.Length > 0)
+                    {
+                        selected = flexTypes.FirstOrDefault(t => string.Equals(t.Name ?? "", requestedTypeName, StringComparison.OrdinalIgnoreCase));
+                        if (selected == null)
+                        {
+                            if (flexTypes.Count == 0) throw new ToolFailure("The project has no FlexPipeType to duplicate for \"" + requestedTypeName + "\".");
+                            entry["createTypeName"] = requestedTypeName;
+                        }
+                    }
+                    else
+                    {
+                        selected = flexTypes.FirstOrDefault();
+                        if (selected == null) throw new ToolFailure("The project has no FlexPipeType.");
+                    }
+                    if (selected != null) entry["typeId"] = IdValue(selected.Id);
+                    type = selected;
+                    var systemType = (Str(item, "systemTypeId") != null || !string.IsNullOrWhiteSpace(Str(item, "systemTypeName")))
+                        ? ResolveType(doc, item, typeof(PipingSystemType), allowDefault: true, typeNameField: "systemTypeName", typeIdField: "systemTypeId", what: "piping system type")
+                        : new FilteredElementCollector(doc).OfClass(typeof(PipingSystemType)).Cast<ElementType>().FirstOrDefault();
+                    if (systemType == null) throw new ToolFailure("The project has no piping system type.");
+                    entry["systemTypeId"] = IdValue(systemType.Id);
+                    var points = item["points"] as JArray;
+                    if (points != null && points.Count >= 2) entry["points"] = points.DeepClone();
+                    else entry["points"] = new JArray(item["start"].DeepClone(), item["end"].DeepClone());
+                    if (OptNum(item, "diameter").HasValue) entry["diameter"] = OptNum(item, "diameter").Value;
                 }
                 else if (kind == "pipe")
                 {
@@ -211,7 +280,8 @@ namespace RevitIntelligentChat.Plugin.Revit
                     if (OptNum(item, "height").HasValue) entry["height"] = OptNum(item, "height").Value;
                 }
                 payloadItems.Add(entry);
-                lines.Add(kind + ": " + (type.Name ?? "") + " on level " + level.Name + ", " + PointJson(start).ToString(Newtonsoft.Json.Formatting.None) + " → " + PointJson(end).ToString(Newtonsoft.Json.Formatting.None) + " mm");
+                var shownType = type != null ? (type.Name ?? "") : ((string)entry["createTypeName"] ?? "");
+                lines.Add(kind + ": " + shownType + " on level " + level.Name + ", " + PointJson(start).ToString(Newtonsoft.Json.Formatting.None) + " -> " + PointJson(end).ToString(Newtonsoft.Json.Formatting.None) + " mm");
             }
             return Plan("Create MEP runs: " + payloadItems.Count, lines.Take(20), new JObject { ["runs"] = payloadItems });
         }
@@ -222,6 +292,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             var items = (payload["runs"] as JArray) ?? new JArray();
             var created = new JArray();
             var problems = new JArray();
+            var createdTypeIds = new Dictionary<string, ElementId>(StringComparer.OrdinalIgnoreCase);
             List<string> warnings;
             InTransaction(doc, "RevitIntelligentChat: create MEP runs", () =>
             {
@@ -233,10 +304,39 @@ namespace RevitIntelligentChat.Plugin.Revit
                         var start = ToXyz(item["start"]);
                         var end = ToXyz(item["end"]);
                         var levelId = MakeId((long)item["levelId"]);
-                        var typeId = MakeId((long)item["typeId"]);
+                        ElementId typeId = item["typeId"] != null ? MakeId((long)item["typeId"]) : ElementId.InvalidElementId;
                         Element element;
                         if (kind == "duct")
                             element = Duct.Create(doc, MakeId((long)item["systemTypeId"]), typeId, levelId, start, end);
+                        else if (kind == "flexpipe")
+                        {
+                            if (item["createTypeName"] != null && typeId == ElementId.InvalidElementId)
+                            {
+                                var createName = (string)item["createTypeName"];
+                                if (!createdTypeIds.TryGetValue(createName, out typeId))
+                                {
+                                    var existingType = new FilteredElementCollector(doc).OfClass(typeof(Autodesk.Revit.DB.Plumbing.FlexPipeType)).Cast<Autodesk.Revit.DB.Plumbing.FlexPipeType>()
+                                        .FirstOrDefault(t => string.Equals(t.Name ?? "", createName, StringComparison.OrdinalIgnoreCase));
+                                    if (existingType != null)
+                                    {
+                                        typeId = existingType.Id;
+                                    }
+                                    else
+                                    {
+                                        var baseType = new FilteredElementCollector(doc).OfClass(typeof(Autodesk.Revit.DB.Plumbing.FlexPipeType)).Cast<Autodesk.Revit.DB.Plumbing.FlexPipeType>().FirstOrDefault();
+                                        if (baseType == null) throw new ToolFailure("No FlexPipeType exists in the document to duplicate.");
+                                        var dup = baseType.Duplicate(createName) as Autodesk.Revit.DB.Plumbing.FlexPipeType;
+                                        if (dup == null) throw new ToolFailure("Revit did not create FlexPipeType \"" + createName + "\".");
+                                        typeId = dup.Id;
+                                    }
+                                    createdTypeIds[createName] = typeId;
+                                }
+                            }
+                            if (typeId == ElementId.InvalidElementId) throw new ToolFailure("Flex pipe type is not specified.");
+                            var pts = new List<XYZ>();
+                            foreach (var token in (JArray)item["points"]) pts.Add(ToXyz(token));
+                            element = Autodesk.Revit.DB.Plumbing.FlexPipe.Create(doc, MakeId((long)item["systemTypeId"]), typeId, levelId, pts);
+                        }
                         else if (kind == "pipe")
                             element = Pipe.Create(doc, MakeId((long)item["systemTypeId"]), typeId, levelId, start, end);
                         else if (kind == "conduit")
@@ -250,7 +350,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                         }
                         if (item["diameter"] != null)
                         {
-                            var bip = kind == "pipe" ? BuiltInParameter.RBS_PIPE_DIAMETER_PARAM : BuiltInParameter.RBS_CONDUIT_DIAMETER_PARAM;
+                            var bip = (kind == "pipe" || kind == "flexpipe") ? BuiltInParameter.RBS_PIPE_DIAMETER_PARAM : BuiltInParameter.RBS_CONDUIT_DIAMETER_PARAM;
                             var p = element.get_Parameter(bip);
                             if (p != null && !p.IsReadOnly)
                                 p.Set(FromMm((double)item["diameter"]));
@@ -323,45 +423,121 @@ namespace RevitIntelligentChat.Plugin.Revit
             var lines = new List<string>();
             foreach (var item in items)
             {
-                var idA = OptLong(item, "elementId");
-                var idB = OptLong(item, "otherElementId");
-                if (!idA.HasValue || !idB.HasValue) throw new ToolFailure("A connection must include elementId and otherElementId.");
-                var a = GetElement(doc, idA.Value);
-                var b = GetElement(doc, idB.Value);
-                var connectorsA = ConnectorsOf(a);
-                var connectorsB = ConnectorsOf(b);
-                if (connectorsA.Count == 0 || connectorsB.Count == 0)
-                    throw new ToolFailure("Element " + (connectorsA.Count == 0 ? idA.Value : idB.Value) + " has no MEP connectors.");
-                Connector ca = null, cb = null;
-                var caId = OptInt(item, "connectorId");
-                var cbId = OptInt(item, "otherConnectorId");
-                if (caId.HasValue) ca = connectorsA.FirstOrDefault(c => c.Id == caId.Value);
-                if (cbId.HasValue) cb = connectorsB.FirstOrDefault(c => c.Id == cbId.Value);
-                if (!caId.HasValue || !cbId.HasValue)
+                var ids = new List<long>();
+                foreach (var key in new[] { "elementId", "otherElementId", "thirdElementId", "fourthElementId" })
                 {
-                    var best = double.MaxValue;
-                    foreach (var x in connectorsA.Where(c => ca == null || c.Id == ca.Id))
+                    var id = OptLong(item, key);
+                    if (id.HasValue) ids.Add(id.Value);
+                }
+                if (ids.Count < 2) throw new ToolFailure("A connection must include elementId and otherElementId.");
+                if (ids.Count > 4) throw new ToolFailure("A connection supports at most four MEP elements.");
+                var elements = ids.Select(id => GetElement(doc, id)).ToList();
+                var connectorLists = elements.Select(ConnectorsOf).ToList();
+                for (var i = 0; i < elements.Count; i++)
+                {
+                    if (connectorLists[i].Count == 0) throw new ToolFailure("Element " + ids[i] + " has no MEP connectors.");
+                }
+                var explicitIds = new List<int?>();
+                foreach (var key in new[] { "connectorId", "otherConnectorId", "thirdConnectorId", "fourthConnectorId" })
+                    explicitIds.Add(OptInt(item, key));
+                while (explicitIds.Count < elements.Count) explicitIds.Add(null);
+
+                var chosen = new Connector[elements.Count];
+                var allExplicit = true;
+                for (var i = 0; i < elements.Count; i++)
+                {
+                    if (explicitIds[i].HasValue)
                     {
-                        foreach (var y in connectorsB.Where(c => cb == null || c.Id == cb.Id))
-                        {
-                            if (x.Domain != y.Domain) continue;
-                            var d = x.Origin.DistanceTo(y.Origin);
-                            if (d < best) { best = d; ca = x; cb = y; }
-                        }
+                        chosen[i] = connectorLists[i].FirstOrDefault(c => c.Id == explicitIds[i].Value);
+                        if (chosen[i] == null) throw new ToolFailure("Connector " + explicitIds[i].Value + " was not found on element " + ids[i] + ".");
+                    }
+                    else
+                    {
+                        allExplicit = false;
                     }
                 }
-                if (ca == null || cb == null)
-                    throw new ToolFailure("No suitable connector pair found for elements " + idA.Value + " and " + idB.Value + ".");
-                payloadItems.Add(new JObject
+                if (!allExplicit)
                 {
-                    ["elementIdA"] = idA.Value,
-                    ["connectorIdA"] = ca.Id,
-                    ["elementIdB"] = idB.Value,
-                    ["connectorIdB"] = cb.Id,
-                });
-                lines.Add(DescribeElement(doc, a) + " (connector " + ca.Id + ", " + ca.Domain + ") ↔ " + DescribeElement(doc, b) + " (connector " + cb.Id + ", " + cb.Domain + ")");
+                    var candidates = connectorLists.Select(list =>
+                    {
+                        var free = list.Where(c => !c.IsConnected).ToList();
+                        return free.Count > 0 ? free : list;
+                    }).ToList();
+                    var explicitDomain = chosen.FirstOrDefault(c => c != null)?.Domain;
+                    if (explicitDomain.HasValue)
+                    {
+                        for (var i = 0; i < candidates.Count; i++)
+                            candidates[i] = candidates[i].Where(c => c.Domain == explicitDomain.Value).ToList();
+                    }
+                    Connector[] best = null;
+                    var bestSpan = double.MaxValue;
+                    void Search(int index, List<Connector> current)
+                    {
+                        if (index == elements.Count)
+                        {
+                            var span = 0.0;
+                            for (var i = 0; i < current.Count; i++)
+                                for (var j = i + 1; j < current.Count; j++)
+                                {
+                                    if (current[i].Domain != current[j].Domain) return;
+                                    span = Math.Max(span, current[i].Origin.DistanceTo(current[j].Origin));
+                                }
+                            if (span < bestSpan)
+                            {
+                                bestSpan = span;
+                                best = current.ToArray();
+                            }
+                            return;
+                        }
+                        if (chosen[index] != null)
+                        {
+                            current.Add(chosen[index]);
+                            Search(index + 1, current);
+                            current.RemoveAt(current.Count - 1);
+                            return;
+                        }
+                        foreach (var c in candidates[index])
+                        {
+                            current.Add(c);
+                            Search(index + 1, current);
+                            current.RemoveAt(current.Count - 1);
+                        }
+                    }
+                    Search(0, new List<Connector>());
+                    if (best == null)
+                        throw new ToolFailure("No matching connector combination found for elements " + string.Join(", ", ids) + ".");
+                    if (bestSpan > FromMm(25))
+                        throw new ToolFailure("Connectors of elements " + string.Join(", ", ids) + " are " + Math.Round(ToMm(bestSpan), 1) + " mm apart; move the pipe/duct ends to a common point before connecting.");
+                    for (var i = 0; i < elements.Count; i++) chosen[i] = best[i];
+                }
+                var fitting = (Str(item, "fitting", "auto") ?? "auto").Trim().ToLowerInvariant();
+                if (fitting != "auto" && fitting != "elbow" && fitting != "union" && fitting != "transition" && fitting != "tee" && fitting != "cross" && fitting != "connect")
+                    throw new ToolFailure("fitting must be auto, elbow, union, transition, tee, cross, or connect.");
+                var payloadItem = new JObject
+                {
+                    ["elementIds"] = ToJArray(ids),
+                    ["connectorIds"] = new JArray(chosen.Select(c => c.Id)),
+                    ["fitting"] = fitting,
+                };
+                payloadItems.Add(payloadItem);
+                lines.Add(string.Join(" + ", elements.Select((e, i) => DescribeElement(doc, e) + " (connector " + chosen[i].Id + ")")).Replace("|", "/") + ", fitting: " + fitting);
             }
             return Plan("Connect MEP elements: " + payloadItems.Count, lines.Take(20), new JObject { ["connections"] = payloadItems });
+        }
+
+        private static bool SameConnectorSize(Connector a, Connector b)
+        {
+            try
+            {
+                if (a.Radius > 0 && b.Radius > 0)
+                    return Math.Abs(a.Radius - b.Radius) < 1e-4;
+                if (a.Width > 0 && b.Width > 0)
+                    return Math.Abs(a.Width - b.Width) < 1e-4 && Math.Abs(a.Height - b.Height) < 1e-4;
+            }
+            catch (Exception)
+            {
+            }
+            return true;
         }
 
         private JObject ApplyConnectMepElements(UIApplication app, JObject payload)
@@ -370,6 +546,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             var items = (payload["connections"] as JArray) ?? new JArray();
             var applied = 0;
             var problems = new JArray();
+            var fittings = new JArray();
             List<string> warnings;
             InTransaction(doc, "RevitIntelligentChat: connect MEP elements", () =>
             {
@@ -377,13 +554,120 @@ namespace RevitIntelligentChat.Plugin.Revit
                 {
                     try
                     {
-                        var a = doc.GetElement(MakeId((long)item["elementIdA"]));
-                        var b = doc.GetElement(MakeId((long)item["elementIdB"]));
-                        var ca = FindConnector(a, (int)item["connectorIdA"]);
-                        var cb = FindConnector(b, (int)item["connectorIdB"]);
-                        if (ca == null || cb == null) { problems.Add(new JObject { ["reason"] = "connector not found" }); continue; }
-                        ca.ConnectTo(cb);
+                        var ids = Ids(item, "elementIds");
+                        var connectorIds = (item["connectorIds"] as JArray)?.Select(t => (int)t).ToList() ?? new List<int>();
+                        if (ids.Count < 2 || ids.Count != connectorIds.Count) { problems.Add(new JObject { ["reason"] = "invalid connection payload" }); continue; }
+                        var elements = ids.Select(id => doc.GetElement(MakeId(id))).ToList();
+                        var connectors = new List<Connector>();
+                        var connectorsValid = true;
+                        for (var i = 0; i < elements.Count; i++)
+                        {
+                            var c = FindConnector(elements[i], connectorIds[i]);
+                            if (c == null) { connectorsValid = false; break; }
+                            connectors.Add(c);
+                        }
+                        if (!connectorsValid) { problems.Add(new JObject { ["reason"] = "connector not found" }); continue; }
+                        var fitting = item["fitting"] != null ? (string)item["fitting"] : "auto";
+                        var allCurves = elements.All(e => e is MEPCurve);
+                        if (!allCurves && connectors.Count > 2)
+                            throw new ToolFailure("Tee/cross fittings require all connected elements to be MEP pipes/ducts.");
+                        Element fittingElement = null;
+                        var autoRequested = fitting == "auto";
+                        if (connectors.Count == 2)
+                        {
+                            Connector ca = connectors[0], cb = connectors[1];
+                            if (fitting == "connect" || !allCurves)
+                            {
+                                if (!ca.IsConnectedTo(cb)) ca.ConnectTo(cb);
+                            }
+                            else
+                            {
+                                if (autoRequested)
+                                {
+                                    var dot = Math.Max(-1.0, Math.Min(1.0, ca.CoordinateSystem.BasisZ.DotProduct(cb.CoordinateSystem.BasisZ)));
+                                    if (dot < -0.92)
+                                        fitting = SameConnectorSize(ca, cb) ? "union" : "transition";
+                                    else if (dot > 0.92)
+                                        fitting = "connect";
+                                    else
+                                        fitting = "elbow";
+                                }
+                                if (fitting == "connect")
+                                {
+                                    if (!ca.IsConnectedTo(cb)) ca.ConnectTo(cb);
+                                }
+                                else
+                                {
+                                    try
+                                    {
+                                        if (fitting == "elbow") fittingElement = doc.Create.NewElbowFitting(ca, cb);
+                                        else if (fitting == "union") fittingElement = doc.Create.NewUnionFitting(ca, cb);
+                                        else if (fitting == "transition") fittingElement = doc.Create.NewTransitionFitting(ca, cb);
+                                        else throw new ToolFailure("A two-element connection supports elbow, union, transition, or connect.");
+                                    }
+                                    catch (Exception) when (autoRequested)
+                                    {
+                                        fittingElement = null;
+                                    }
+                                    if (fittingElement == null)
+                                    {
+                                        if (!autoRequested) throw new ToolFailure("Revit did not create the " + fitting + " fitting (check loaded pipe fitting families and routing preferences).");
+                                        if (!ca.IsConnectedTo(cb)) ca.ConnectTo(cb);
+                                        fitting = "connect";
+                                    }
+                                }
+                            }
+                        }
+                        else if (connectors.Count == 3)
+                        {
+                            if (fitting == "connect")
+                            {
+                                if (!connectors[0].IsConnectedTo(connectors[1])) connectors[0].ConnectTo(connectors[1]);
+                                if (!connectors[0].IsConnectedTo(connectors[2])) connectors[0].ConnectTo(connectors[2]);
+                            }
+                            else
+                            {
+                                try
+                                {
+                                    var dot01 = connectors[0].CoordinateSystem.BasisZ.DotProduct(connectors[1].CoordinateSystem.BasisZ);
+                                    var dot02 = connectors[0].CoordinateSystem.BasisZ.DotProduct(connectors[2].CoordinateSystem.BasisZ);
+                                    var dot12 = connectors[1].CoordinateSystem.BasisZ.DotProduct(connectors[2].CoordinateSystem.BasisZ);
+                                    int m1 = 0, m2 = 1, branch = 2;
+                                    var minDot = dot01;
+                                    if (dot02 < minDot) { minDot = dot02; m1 = 0; m2 = 2; branch = 1; }
+                                    if (dot12 < minDot) { minDot = dot12; m1 = 1; m2 = 2; branch = 0; }
+                                    fittingElement = doc.Create.NewTeeFitting(connectors[m1], connectors[m2], connectors[branch]);
+                                }
+                                catch (Exception) when (autoRequested) { fittingElement = null; }
+                                if (fittingElement == null)
+                                {
+                                    if (!autoRequested) throw new ToolFailure("Revit did not create the tee fitting (check loaded pipe fitting families and routing preferences).");
+                                    for (var i = 1; i < connectors.Count; i++)
+                                    {
+                                        try { if (!connectors[0].IsConnectedTo(connectors[i])) connectors[0].ConnectTo(connectors[i]); } catch (Exception) { }
+                                    }
+                                    fitting = "connect";
+                                }
+                            }
+                        }
+                        else if (connectors.Count == 4)
+                        {
+                            try { fittingElement = doc.Create.NewCrossFitting(connectors[0], connectors[1], connectors[2], connectors[3]); }
+                            catch (Exception) when (autoRequested) { fittingElement = null; }
+                            if (fittingElement == null)
+                            {
+                                if (!autoRequested) throw new ToolFailure("Revit did not create the cross fitting (check loaded pipe fitting families and routing preferences).");
+                                for (var i = 1; i < connectors.Count; i++)
+                                {
+                                    try { if (!connectors[0].IsConnectedTo(connectors[i])) connectors[0].ConnectTo(connectors[i]); } catch (Exception) { }
+                                }
+                                fitting = "connect";
+                            }
+                        }
                         applied++;
+                        var entry = new JObject { ["elementIds"] = ToJArray(ids), ["fitting"] = fitting };
+                        if (fittingElement != null) entry["fittingId"] = IdValue(fittingElement.Id);
+                        fittings.Add(entry);
                     }
                     catch (Exception ex)
                     {
@@ -392,11 +676,13 @@ namespace RevitIntelligentChat.Plugin.Revit
                 }
                 return 0;
             }, out warnings);
-            var result = new JObject { ["applied"] = applied > 0, ["connected"] = applied };
+            var result = new JObject { ["applied"] = applied > 0, ["connected"] = applied, ["fittings"] = fittings };
             if (problems.Count > 0) result["problems"] = new JArray(problems.Take(50));
             AddWarnings(result, warnings);
             return result;
         }
+
+        // set_mep_routing is implemented in RevitGateway.MepRouting.cs
 
         // ---- manage_links / delete_cad_imports ----
 
@@ -419,6 +705,22 @@ namespace RevitIntelligentChat.Plugin.Revit
                     lines.Add("Placement view: \"" + view.Name + "\"");
                 }
                 lines.Insert(0, (action == "linkRevit" ? "Link Revit model: " : action == "linkCad" ? "Link CAD: " : "Import CAD: ") + path);
+                if (action == "linkRevit")
+                {
+                    XYZ origin = null;
+                    if (args["origin"] != null && args["origin"].Type != JTokenType.Null)
+                        origin = ToXyz(args["origin"]);
+                    var rotation = OptNum(args, "rotationDeg");
+                    if (rotation.HasValue && (double.IsNaN(rotation.Value) || double.IsInfinity(rotation.Value)))
+                        throw new ToolFailure("rotationDeg must be a finite number.");
+                    if (origin != null || rotation.HasValue)
+                    {
+                        var o = origin ?? XYZ.Zero;
+                        payload["origin"] = new JArray(ToMm(o.X), ToMm(o.Y), ToMm(o.Z));
+                        payload["rotationDeg"] = rotation ?? 0.0;
+                        lines.Add("Placement: origin " + Round(ToMm(o.X), 3) + "; " + Round(ToMm(o.Y), 3) + "; " + Round(ToMm(o.Z), 3) + " mm; rotation " + Round(rotation ?? 0.0, 4) + "°");
+                    }
+                }
             }
             else if (action == "unload" || action == "reload" || action == "pin" || action == "unpin" || action == "remove")
             {
@@ -452,10 +754,30 @@ namespace RevitIntelligentChat.Plugin.Revit
                         var linkOptions = new RevitLinkOptions(false);
                         var loadResult = RevitLinkType.Create(doc, modelPath, linkOptions);
                         if (loadResult == null || loadResult.ElementId == null || loadResult.ElementId == ElementId.InvalidElementId)
-                            throw new ToolFailure("Revit did not create a Revit link from file " + path + ".");
+                            throw new ToolFailure("Revit did not create a Revit link from file " + path + "." + (loadResult != null ? " Load result: " + loadResult.LoadResult + "." : ""));
                         var instance = RevitLinkInstance.Create(doc, loadResult.ElementId);
                         result["linkTypeId"] = IdValue(loadResult.ElementId);
-                        if (instance != null) result["instanceId"] = IdValue(instance.Id);
+                        if (instance != null)
+                        {
+                            result["instanceId"] = IdValue(instance.Id);
+                            var origin = payload["origin"] != null ? ToXyz(payload["origin"]) : XYZ.Zero;
+                            var rotation = payload["rotationDeg"] != null ? (double)payload["rotationDeg"] : 0.0;
+                            if (origin.GetLength() * 304.8 > 1e-6)
+                                ElementTransformUtils.MoveElement(doc, instance.Id, origin);
+                            if (Math.Abs(rotation) > 1e-9)
+                                ElementTransformUtils.RotateElement(doc, instance.Id, Line.CreateUnbound(origin, XYZ.BasisZ), rotation * Math.PI / 180.0);
+                            if (origin.GetLength() * 304.8 > 1e-6 || Math.Abs(rotation) > 1e-9)
+                            {
+                                doc.Regenerate();
+                                var placed = doc.GetElement(instance.Id) as RevitLinkInstance;
+                                if (placed != null)
+                                {
+                                    var tr = placed.GetTransform();
+                                    result["originMm"] = new JArray(ToMm(tr.Origin.X), ToMm(tr.Origin.Y), ToMm(tr.Origin.Z));
+                                    result["rotationDeg"] = rotation;
+                                }
+                            }
+                        }
                     }
                     else
                     {
@@ -473,20 +795,37 @@ namespace RevitIntelligentChat.Plugin.Revit
             }
             else
             {
+                // RevitLinkType.Reload starts its own operation and is rejected inside a transaction.
+                if (action == "reload")
+                {
+                    foreach (var id in Ids(payload, "elementIds"))
+                    {
+                        var element = doc.GetElement(MakeId(id));
+                        if (element == null) continue;
+                        var type = element as RevitLinkType ?? doc.GetElement(element.GetTypeId()) as RevitLinkType;
+                        if (type == null) continue;
+                        try
+                        {
+                            type.Reload();
+                        }
+                        catch (Exception ex)
+                        {
+                            throw new ToolFailure("Revit could not reload the link: " + ex.Message);
+                        }
+                    }
+                    return result;
+                }
                 InTransaction(doc, "RevitIntelligentChat: manage links", () =>
                 {
                     foreach (var id in Ids(payload, "elementIds"))
                     {
                         var element = doc.GetElement(MakeId(id));
                         if (element == null) continue;
-                        if (action == "unload" || action == "reload")
+                        if (action == "unload")
                         {
                             var type = element as RevitLinkType ?? doc.GetElement(element.GetTypeId()) as RevitLinkType;
                             if (type == null) continue;
-                            if (action == "unload")
-                                type.Unload(null);
-                            else
-                                type.Reload();
+                            type.Unload(null);
                         }
                         else if (action == "pin" || action == "unpin")
                             element.Pinned = action == "pin";

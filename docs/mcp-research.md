@@ -65,21 +65,21 @@ The analysis showed that popular MCP servers are strong in different areas but o
 5. **Quality checks** — `model_health`, `audit_families`, `audit_naming`, `find_duplicates`, `find_untagged`, `parameter_fill_check`, `clash_detection`, `get_quantities`, `analyze_sheet_layout`, `model_statistics`.
 6. **MEP and coordination** — reading systems and connectors, network analysis, finding MEP issues, creating ducts/pipes/trays, connecting, spaces; Revit/CAD links, shared coordinates, import cleanup.
 7. **Document and files** — open/save/synchronize, export PDF/DWG/DXF/IFC/gbXML/images (version-aware), purge unused, worksets (RFC/deletion from 2025).
-8. **Security and predictability** — NetIntelligentChat modes, confirmation cards with specific rows, `AlwaysConfirmed` for destructive and file operations, one transaction per call, collecting `warnings`, re-reading the result, file policy, no arbitrary code/Python execution (unlike Horizun `execute_python` and Delures code execution).
+8. **Security and predictability** — NetIntelligentChat modes, confirmation cards with specific rows, `AlwaysConfirmed` for destructive and file operations, transactional apply with rollback/verification (multi-step tools may use several transactions), collecting `warnings`, re-reading the result, file policy, no arbitrary code/Python execution (unlike Horizun `execute_python` and Delures code execution).
 9. **2020–2027 compatibility** — conditional compilation and workarounds for known API limitations (Room/SpatialElement, `Floor.Create`/`Ceiling.Create`, `IndependentTag`, PDF export, ParameterFilterRuleFactory, ElementId API, Newtonsoft.Json 13.0.1–13.0.3).
 
 ## Final Catalog
 
-112 tools in 8 groups (full list — [tools.md](tools.md)):
+155 tools in 8 groups (full list - [tools.md](tools.md)):
 
-- `read` (29) — context, model, elements, parameters, categories, levels, grids, views, templates, sheets, schedules, materials, rooms/areas/spaces, warnings, worksets, phases, project, keynotes, revisions, view capture, element selection, compound structure layers.
-- `edit` (18) — parameters, modification, transformations, deletion, type change, creation of levels/grids/walls/floors/ceilings/rooms/families/materials/groups/joins, material assignment, phases.
-- `documentation` (30) — views, duplication, templates, view properties, visibility, filters, graphics inspection, filter copying, overrides, coloring, temporary isolation, tags, notes, lines, regions, dimensions, room views, revisions, sheets, viewports, schedules.
-- `families` (5) — list, card, load, types, audit.
-- `analysis` (11) — statistics, health, parameter fill, duplicates, naming, untagged elements, quantities, clashes, geometry, distances, sheet analysis.
-- `mep` (7) — systems, connectors, network analysis, issues, run creation, connection, spaces.
-- `links` (4) — link list, link management, shared coordinates, CAD import deletion.
-- `documents` (8) — open, save, save as, close, synchronize, export, purge, worksets.
+- `read` - context, model, elements, parameters, categories, levels, grids, views, templates, sheets, schedules, materials, rooms/areas/spaces, warnings, worksets, phases, project, keynotes, revisions, view capture, element selection, compound structure layers.
+- `edit` - parameters, modification, transformations, deletion, type change, creation of levels/grids/walls/floors/ceilings/roofs/rooms/families/materials/groups/joins, material assignment, phases.
+- `documentation` - views, duplication, templates, view properties and crop boxes, visibility, filters, graphics inspection, filter copying, overrides, coloring, temporary isolation, tags, notes, lines, regions, dimensions, room views, revisions, sheets, viewports, view and schedule placement, schedules and schedule formatting.
+- `families` - list, card, load, create family, types, audit.
+- `analysis` - statistics, health, parameter fill, duplicates, naming, untagged elements, quantities, clashes, geometry, distances, sheet analysis.
+- `mep` - systems, connectors, network analysis, issues, run creation, connection, routing preferences view/edit (rules, criteria, preferred junction, type duplication), spaces.
+- `links` - link list, link management, shared coordinates, CAD import deletion.
+- `documents` - create project, project information, open, save, save as, close, synchronize, export, purge, worksets.
 
 ## Sources
 

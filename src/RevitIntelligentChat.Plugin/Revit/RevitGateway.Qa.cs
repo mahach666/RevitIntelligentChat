@@ -871,9 +871,9 @@ namespace RevitIntelligentChat.Plugin.Revit
                 ["connectorType"] = connector.ConnectorType.ToString(),
                 ["origin"] = PointJson(connector.Origin),
                 ["isConnected"] = connector.IsConnected,
-                ["flow"] = Math.Round(connector.Flow, 3),
-                ["demand"] = Math.Round(connector.Demand, 3),
             };
+            try { obj["flow"] = Math.Round(connector.Flow, 3); } catch (Exception) { }
+            try { obj["demand"] = Math.Round(connector.Demand, 3); } catch (Exception) { }
             try { obj["direction"] = PointJson(connector.CoordinateSystem?.BasisZ); } catch (Exception) { }
             try { if (connector.Radius > 0) obj["radius_mm"] = Round(ToMm(connector.Radius), 2); } catch (Exception) { }
             try { if (connector.Width > 0) obj["width_mm"] = Round(ToMm(connector.Width), 2); } catch (Exception) { }

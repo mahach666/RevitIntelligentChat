@@ -950,6 +950,82 @@ namespace RevitIntelligentChat.Plugin.Revit
             return true;
         }
 
+        /// <summary>Sets a parameter to the exact raw Revit storage value (Double in internal units, Integer, String) without display-unit conversion.</summary>
+        public static bool TrySetRawParameterValue(Parameter parameter, JToken valueToken, out string before, out string after, out string error)
+        {
+            before = ParameterText(parameter) ?? "";
+            after = before;
+            error = null;
+            if (parameter == null) { error = "Parameter not found."; return false; }
+            if (parameter.IsReadOnly) { error = "parameter is read-only"; return false; }
+            if (valueToken == null || valueToken.Type == JTokenType.Null) { error = "raw value is missing"; return false; }
+            try
+            {
+                switch (parameter.StorageType)
+                {
+                    case StorageType.Double:
+                        {
+                            double value;
+                            if (valueToken.Type == JTokenType.Float || valueToken.Type == JTokenType.Integer)
+                                value = valueToken.Value<double>();
+                            else if (!double.TryParse(valueToken.ToString(), NumberStyles.Float, Invariant, out value))
+                            {
+                                error = "value is not a number for a Double parameter";
+                                return false;
+                            }
+                            if (!parameter.Set(value))
+                            {
+                                error = "Revit rejected the raw value";
+                                return false;
+                            }
+                            // Do not read back immediately: parameters with formula dependents or connector associations may return a cached value
+                            // until the transaction commits. Parameter.Set returning false means Revit rejected the value.
+                            after = value.ToString("G17", Invariant);
+                            return true;
+                        }
+                    case StorageType.Integer:
+                        {
+                            int value;
+                            if (valueToken.Type == JTokenType.Integer)
+                                value = valueToken.Value<int>();
+                            else if (valueToken.Type == JTokenType.Boolean)
+                                value = valueToken.Value<bool>() ? 1 : 0;
+                            else if (!int.TryParse(valueToken.ToString(), NumberStyles.Integer, Invariant, out value))
+                            {
+                                error = "value is not an integer for an Integer parameter";
+                                return false;
+                            }
+                            if (!parameter.Set(value))
+                            {
+                                error = "Revit rejected the raw value";
+                                return false;
+                            }
+                            after = value.ToString(Invariant);
+                            return true;
+                        }
+                    case StorageType.String:
+                        {
+                            var value = valueToken.Type == JTokenType.String ? (string)valueToken : valueToken.ToString(Newtonsoft.Json.Formatting.None);
+                            if (!parameter.Set(value))
+                            {
+                                error = "Revit rejected the raw value";
+                                return false;
+                            }
+                            after = parameter.AsString() ?? "";
+                            return true;
+                        }
+                    default:
+                        error = "raw mode supports Double, Integer and String parameters";
+                        return false;
+                }
+            }
+            catch (Exception ex)
+            {
+                error = "raw value could not be set: " + ex.Message;
+                return false;
+            }
+        }
+
         private static bool TryParseBool(string text, out bool value)
         {
             if (string.Equals(text, "true", StringComparison.OrdinalIgnoreCase) || text == "1" || string.Equals(text, "да", StringComparison.OrdinalIgnoreCase))

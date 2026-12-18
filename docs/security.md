@@ -11,6 +11,7 @@
 | Malicious MCP extension or external engine | An extension server modifies the model without asking | MCP servers run in a separate process; by default every call requires confirmation; the "don't ask" mode for read-only tools is marked by the server itself; for the knowledge base, EzRag with read-only tools is recommended; external engines — only trusted CLIs and their own permissions |
 | A transaction failure leaves the model half-changed | Revit error in the middle of a batch operation | `InTransaction` and `TransactionGroup`: most writes use one transaction, multi-step tools may use several transactions or a group; errors and exceptions roll back; warnings are collected in `warnings`; the result is verified by re-reading where it matters. Write plans are bound to the document they were prepared for and are refused if the active document changed. |
 | Library conflict breaks Revit or other add-ins | A different version of Newtonsoft.Json/System.Net.Http | Build against Newtonsoft.Json 13.0.1 with an internal 13.0.1 resource; compatible calls without removed overloads; `System.Net.Http` 4.0.0.0 for `net48`; the build does not copy third-party libraries to the GAC and does not modify system directories |
+| External MCP endpoint exposed to local processes | Another local program or another user on a shared machine calls read tools or triggers a write card | Off by default; listens on 127.0.0.1 only; foreign Host and browser Origin requests are refused; calls go through the same tool provider, access mode, tool groups and confirmation cards (AlwaysConfirmed tools always show a card); 16 connections, one call at a time; keep it off unless needed |
 
 ## Confirmations and Modes
 
@@ -25,11 +26,13 @@
 - `capture_view` and `get_image` (EzRag) pass images to the model; models without image support receive a text note.
 - External engines (`ExternalEnginesModule`, `nic-bridge.exe` in `bridge\`) launch local CLI agents; they run with the Windows user's permissions. Connect only trusted programs and models.
 - Temporary export files are created only in folders allowed by the file policy.
+- While External MCP is on, data returned by the tools goes to the connected local MCP client and its model. Enable it only for trusted agents and models.
 
 ## Limitations
 
 - The add-in runs in the Revit process without a .NET Framework sandbox and has the same permissions as Revit. Protection against model errors is confirmations and modes, not malicious code isolation: install only trusted assemblies and verify DLL paths.
 - Local MCP servers and EzRag must listen on loopback (`127.0.0.1`/`localhost`); do not expose them to the network. The EzRag key is passed in the `Authorization: Bearer …` header and stored encrypted.
+- The External MCP endpoint has no authentication beyond loopback: any local process (and other users on a shared machine) can reach it while it is enabled. Writes still follow the chat's access mode and confirmation cards, except in No confirmations mode. Keep it off when not needed.
 - Generation of new tools/scripts is not performed: the model can only call the 156 described tools and connected extensions.
 - Revit error reports contain Revit texts and element IDs; they are returned to the model and may end up in the log (up to 200 characters per error in `tool-error`).
 
@@ -39,4 +42,5 @@
 2. Restrict tool groups in the **Access** tab (for example, disable `documents` and `mep` if they are not needed).
 3. Grant the agent only the necessary folders and hosts.
 4. Review MCP extensions and external engines before connecting; for EzRag, use a dedicated key and a local address.
-5. Back up models and verify changes through Revit history (`Ctrl+Z` undoes the last Revit transaction; multi-transaction tools may need several undo steps).
+5. Keep External MCP off unless an external agent needs it; while it is on, any local process can call read tools, so keep Read-only or With confirmation mode and restrict tool groups.
+6. Back up models and verify changes through Revit history (`Ctrl+Z` undoes the last Revit transaction; multi-transaction tools may need several undo steps).

@@ -92,6 +92,19 @@ Once connected, the knowledge base becomes the preferred source: the system prom
 
 Available EzRag tools (with the server prefix, e.g. `ezrag_`): search, read file, list files, get a page/drawing image, and `get_rules`. Images are returned to the model as images. For details, see the EzRag and NetIntelligentChat documentation (`docs/extensibility.md`).
 
+## External MCP
+
+The chat can expose the same Revit tools to other MCP agents (desktop assistants, command-line agents, scripts) through its own MCP server. It is **off by default**.
+
+1. Open **Settings → Extensions → External MCP**.
+2. Tick **Enable the external MCP server**, set the port (1024-65535, default 37500) and click **Save**. The status line shows the live endpoint or the reason the server could not start (for example, the port is busy).
+3. Connect the external MCP client to `http://127.0.0.1:37500/mcp` (Streamable HTTP). The server name is `revit`, and `tools/list` returns the tools available in the chat's current access mode.
+
+- When the setting is saved and enabled, the endpoint starts together with Revit, before the chat panel is opened. The endpoint works on the active Revit document. Opening the chat panel for the first time after startup (or after switching to another document) recreates the host and briefly restarts the endpoint on the same port, so an external client has to reconnect.
+- Calls go through the same tool provider as the chat: in **Read-only** mode write tools are hidden and refused; in **With confirmation** mode a write call opens the confirmation card in the chat panel and the write runs only after you confirm; destructive and file tools keep their always-confirm rule. Tool groups disabled in **Access** are not available either.
+- The endpoint listens on `127.0.0.1` only and refuses foreign `Host` headers and browser cross-origin requests, but **loopback is not authentication**: while it is on, any local process (and any other user on a shared Windows session) can call the read tools, and write tools too if the chat is in **No confirmations** mode. Keep the switch off unless you use an external agent (see [security.md](security.md)).
+- Limits: at most 16 connections at once (the rest get a best-effort 503), one tool call runs at a time (a queued call waits up to 5 seconds and then gets JSON-RPC error `-32002` "busy"), and the endpoint is stateless (GET /mcp returns 405; `tools.listChanged` is `false`). Stopping the server (clearing the setting, changing the port or closing Revit) cancels a pending call and its confirmation card.
+
 ## Revit Version Limitations
 
 - **Revit 2020–2021**: `create_ceilings` returns a clear error (the API of these versions has no `Ceiling.Create` with a profile); `create_floors` works via `NewFloor`. PDF export (`export_document` with `format: "pdf"`) is unavailable — images, DWG, DXF, IFC, gbXML are available.

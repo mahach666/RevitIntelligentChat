@@ -13,7 +13,7 @@ Documentation: https://mahach666.github.io/RevitIntelligentChat/
 ## Features
 
 - Dockable panel on the right in Revit (falls back to a separate window if registration fails), a **Chat with AI** button on the **RevitIntelligentChat** tab. Chat theme and language follow Revit by default.
-- **155 tools** in 8 groups: model reading, editing, documentation, families, analysis, MEP, links, document and files. Full catalog: [docs/tools.md](docs/tools.md).
+- **156 tools** in 8 groups: model reading, editing, documentation, families, analysis, MEP, links, document and files. Full catalog: [docs/tools.md](docs/tools.md).
 - **Project and family authoring**: create projects from Revit templates (`create_project`), set project information/title block fields (`set_project_info`), create custom families from any family template with parameters, formulas and solid/void geometry (`create_family`), place hosted families by `hostId`, control view crop boxes and dimension axes, format schedules (column widths, text styles, grid lines, itemization) and place schedules on sheets (`place_schedules_on_sheet`).
 - Access modes from NetIntelligentChat: "Read-only", "With confirmation" (default on first launch), "No confirmations" (enabled by the user in settings). Deletion, cleanup, destructive rebuilds, open/save/close, synchronization, file writes and export are always confirmed.
 - Large selections are returned as `sN` datasets: the model works with them via `set_view`, `set_transform`, `set_export`, without loading thousands of rows into context.
@@ -26,7 +26,7 @@ Documentation: https://mahach666.github.io/RevitIntelligentChat/
 
 | Path | Purpose |
 |---|---|
-| `src/RevitIntelligentChat.Core` | Core without Revit API: definition of 155 tools, schemas, groups, profile, system prompt, Russian localization, `IRevitGateway` contract |
+| `src/RevitIntelligentChat.Core` | Core without Revit API: definition of 156 tools, schemas, groups, profile, system prompt, Russian localization, `IRevitGateway` contract |
 | `src/RevitIntelligentChat.Plugin` | Revit add-in: entry point, ribbon, panel, chat hosting, UI thread dispatcher, `RevitGateway` implementation |
 | `tests/RevitIntelligentChat.Core.Tests` | 21 unit tests for Core (xUnit, `net10.0`) |
 | `docs/` | Architecture, usage, security, testing, MCP research, and tool catalog |
@@ -85,7 +85,7 @@ Details: [docs/usage.md](docs/usage.md).
 
 - [Architecture](https://mahach666.github.io/RevitIntelligentChat/architecture.html) — architecture, flows, transactions, compatibility with Newtonsoft.Json and Revit versions.
 - [Usage](https://mahach666.github.io/RevitIntelligentChat/usage.html) — installation, setup, operating modes, EzRag knowledge base, troubleshooting.
-- [Tool catalog](https://mahach666.github.io/RevitIntelligentChat/tools.html) - reference for all 155 tools with parameters and descriptions.
+- [Tool catalog](https://mahach666.github.io/RevitIntelligentChat/tools.html) - reference for all 156 tools with parameters and descriptions.
 - [MCP research](https://mahach666.github.io/RevitIntelligentChat/mcp-research.html) — overview of popular Revit MCP servers, decompilation results of NonicaTab PRO, what was borrowed from them, and which gaps were closed.
 - [Security](https://mahach666.github.io/RevitIntelligentChat/security.html) — threat model and safeguards.
 - [Testing](https://mahach666.github.io/RevitIntelligentChat/testing.html) — what and how it was tested, including live runs in Revit 2020–2024 and 2027.

@@ -47,15 +47,34 @@ namespace RevitIntelligentChat.Core.Revit
                     return await WriteAsync("load_family", copy, ct, ToolArgs.Bool(args, "dryRun")).ConfigureAwait(false);
                 });
 
+            yield return ReadTool(g, "get_family_definition",
+                "Read a Revit family file (.rfa) without modifying it and return a full family definition: category and placement type, parameters (types, groups, formulas, shared GUIDs, built-ins), family types and raw parameter values plus element-id value names, reference planes, curves (model, symbolic, detail), geometry forms (extrusions, blends, revolutions, sweeps, swept blends), connectors with associations, nested and profile family definitions, filled regions, texts and other extracted elements. The path must be in a folder allowed to the chat. The returned JSON can be passed to create_family (definition or written to a file for definitionPath) to recreate the family from scratch.",
+                ToolArgs.Schema(new JObject
+                {
+                    ["path"] = Str("Full path to an .rfa file"),
+                    ["includeGeometry"] = Bool("Include geometry and curve data (default true)"),
+                    ["summaryOnly"] = Bool("Return only counts and metadata without geometry (default false)"),
+                }, "path"),
+                async (args, ct) =>
+                {
+                    var copy = (JObject)args.DeepClone();
+                    var path = copy["path"] != null && copy["path"].Type == JTokenType.String ? (string)copy["path"] : null;
+                    if (!string.IsNullOrWhiteSpace(path))
+                        copy["path"] = await AuthorizeReadFileAsync(path, ct).ConfigureAwait(false);
+                    return await ReadFromGateway("get_family_definition", copy, ct).ConfigureAwait(false);
+                });
+
             yield return WriteTool(g, "create_family",
-                "Create a new family (.rfa) from any Revit family template and optionally load it into the active project. Supports type/instance parameters (Text, Number, Integer, Length, Area, Volume, Angle, YesNo) with default values and formulas, a type name, and solid geometry from boxes, cylinders and prism extrusions; set void=true on a shape to cut an opening. template is a .rft path or a name to search in the Revit family templates folder (for example \"Metric Furniture.rft\" or \"Furniture\"; default \"Metric Generic Model.rft\"). The family is saved to path (must be in a folder allowed to the chat); with overwrite=true it replaces an existing file (default false; the plan states when a file will be overwritten), loaded when load=true (default) and the result includes the family id and types. Use load_family for existing .rfa files.",
+                "Create a new family (.rfa) from any Revit family template and optionally load it into the active project. Supports type/instance parameters (Text, Number, Integer, Length, Area, Volume, Angle, YesNo, plus raw spec/group type IDs) with default values and formulas, a type name, and solid geometry from boxes, cylinders and prism extrusions; set void=true on a cut. Also supports full definition-driven recreation from get_family_definition output/JSON file: parameters and formulas, family types and values (including element-id values resolved by name), reference planes, curves, extrusion/blend/revolution/sweep/swept-blend geometry, connectors (with associated parameters; hidden helper faces are used when a connector plane has no model face), nested family instances, profile families and texts. Legacy filled regions, annotation labels, dimension constraints and groups that the family document API cannot recreate are reported through warnings/problems. template is a .rft path or a name to search in the Revit family templates folder (for example \"Metric Furniture.rft\" or \"Furniture\"; default: inferred from the definition category, otherwise \"Metric Generic Model.rft\"). The family is saved to path (must be in a folder allowed to the chat); with overwrite=true it replaces an existing file (default false; the plan states when a file will be overwritten), loaded when load=true (default) and the result includes the family id and types. Use load_family for existing .rfa files.",
                 ToolArgs.Schema(new JObject
                 {
                     ["name"] = Str("Family name"),
                     ["path"] = Str("Full path to the new .rfa file"),
                     ["template"] = Str("Family template name or full path to a .rft file (default Metric Generic Model.rft)"),
+                    ["definition"] = Obj("Full family definition object returned by get_family_definition"),
+                    ["definitionPath"] = Str("Path to a JSON file with a family definition returned by get_family_definition"),
                     ["overwrite"] = Bool("Overwrite an existing file (default false)"),
-                    ["typeName"] = Str("Family type name to set (default: family name)"),
+                    ["typeName"] = Str("Family type name to set (default: family name or definition current type)"),
                     ["load"] = Bool("Load the family into the active project after saving (default true)"),
                     ["parameters"] = Array(Object(new[]
                     {
@@ -88,6 +107,9 @@ namespace RevitIntelligentChat.Core.Revit
                     RevitTemplatePaths.ValidateTemplateArgument(template, rooted);
                     if (!string.IsNullOrWhiteSpace(template) && rooted)
                         copy["template"] = await AuthorizeReadFileAsync(template, ct).ConfigureAwait(false);
+                    var definitionPath = copy["definitionPath"] != null && copy["definitionPath"].Type == JTokenType.String ? (string)copy["definitionPath"] : null;
+                    if (!string.IsNullOrWhiteSpace(definitionPath))
+                        copy["definitionPath"] = await AuthorizeReadFileAsync(definitionPath, ct).ConfigureAwait(false);
                     return await WriteAsync("create_family", copy, ct, ToolArgs.Bool(args, "dryRun")).ConfigureAwait(false);
                 });
 

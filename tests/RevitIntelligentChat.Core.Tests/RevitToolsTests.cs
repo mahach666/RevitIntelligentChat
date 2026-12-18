@@ -102,6 +102,7 @@ namespace RevitIntelligentChat.Core.Tests
             Assert.Contains(tools.AllTools, t => t.Name == "copy_view_filters" && !t.ReadOnly);
             Assert.Contains(tools.AllTools, t => t.Name == "isolate_elements" && !t.ReadOnly);
             Assert.Contains(tools.AllTools, t => t.Name == "create_room_elevations" && !t.ReadOnly);
+            Assert.Contains(tools.AllTools, t => t.Name == "get_family_definition" && t.ReadOnly);
         }
 
         [Fact]
@@ -176,6 +177,13 @@ namespace RevitIntelligentChat.Core.Tests
             Assert.Contains("parameterNames", props("expose_family_parameters"));
             Assert.Contains("proxyPrefix", props("expose_family_parameters"));
             Assert.Contains("shapes", props("create_family"));
+            Assert.Contains("definition", props("create_family"));
+            Assert.Contains("definitionPath", props("create_family"));
+            Assert.True(byName["get_family_definition"].ReadOnly);
+            Assert.Equal(RevitToolGroups.Families, tools.GroupOf("get_family_definition"));
+            Assert.Contains("path", props("get_family_definition"));
+            Assert.Contains("includeGeometry", props("get_family_definition"));
+            Assert.Contains("summaryOnly", props("get_family_definition"));
             Assert.Contains("overwrite", props("create_family"));
             Assert.Contains("overwrite", props("fix_legacy_takeoff_fittings"));
             Assert.Contains("overwriteParameterValues", props("load_family"));

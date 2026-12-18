@@ -133,6 +133,21 @@ namespace RevitIntelligentChat.Plugin.Revit
 
         private const string PlanDocumentKey = "_targetDocument";
 
+        private static string ProjectUniqueId(Document doc, out string error)
+        {
+            error = null;
+            try
+            {
+                var info = doc?.ProjectInformation;
+                return info?.UniqueId ?? "";
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                return "";
+            }
+        }
+
         private static JObject DocumentIdentity(Document doc)
         {
             var identity = new JObject
@@ -140,16 +155,13 @@ namespace RevitIntelligentChat.Plugin.Revit
                 ["title"] = doc?.Title ?? "",
                 ["path"] = doc?.PathName ?? "",
                 ["isFamily"] = doc != null && doc.IsFamilyDocument,
+                ["isModified"] = doc != null && doc.IsModified,
             };
-            try
-            {
-                var info = doc?.ProjectInformation;
-                if (info != null)
-                    identity["uniqueId"] = info.UniqueId ?? "";
-            }
-            catch (Exception)
-            {
-            }
+            var uniqueId = ProjectUniqueId(doc, out var uniqueIdError);
+            if (!string.IsNullOrEmpty(uniqueId))
+                identity["uniqueId"] = uniqueId;
+            if (uniqueIdError != null)
+                identity["uniqueIdError"] = uniqueIdError;
             return identity;
         }
 
@@ -157,20 +169,34 @@ namespace RevitIntelligentChat.Plugin.Revit
         {
             if (a == null || b == null)
                 return false;
+            if (ReferenceEquals(a, b))
+                return true;
+            string compareError = null;
             try
             {
-                if (ReferenceEquals(a, b) || a.Equals(b))
+                if (a.Equals(b))
                     return true;
             }
-            catch (Exception)
+            catch (Exception ex)
             {
+                compareError = ex.Message;
             }
             if (!string.IsNullOrWhiteSpace(a.PathName) && !string.IsNullOrWhiteSpace(b.PathName))
-                return string.Equals(a.PathName, b.PathName, StringComparison.OrdinalIgnoreCase);
+            {
+                var samePath = string.Equals(a.PathName, b.PathName, StringComparison.OrdinalIgnoreCase);
+                if (!samePath && !string.IsNullOrEmpty(compareError))
+                    throw new ToolFailure("Could not compare the active document with the plan: " + compareError);
+                return samePath;
+            }
+            if (!string.IsNullOrEmpty(compareError))
+                throw new ToolFailure("Could not compare the active document with the plan: " + compareError);
             return false;
         }
 
-        /// <summary>Resolves the document recorded in the prepared plan and, unless disabled for close_document, requires it to still be active.</summary>
+        /// <summary>
+        /// Resolves the document recorded in the prepared plan. PathName is matched first, then Title + IsFamilyDocument,
+        /// with ProjectInformation.UniqueId used only to break ties; an ambiguous match is refused.
+        /// </summary>
         private static Document ResolvePlanDocument(UIApplication app, JObject payload, bool requireActive)
         {
             var identity = payload?[PlanDocumentKey] as JObject;
@@ -180,48 +206,52 @@ namespace RevitIntelligentChat.Plugin.Revit
             var targetTitle = (string)identity["title"] ?? "";
             var targetUnique = (string)identity["uniqueId"] ?? "";
             var targetIsFamily = identity["isFamily"] != null && (bool)identity["isFamily"];
-            Document match = null;
+            var docs = new List<Document>();
             try
             {
                 foreach (Document d in app.Application.Documents)
-                {
-                    if (d == null)
-                        continue;
-                    bool same;
-                    if (!string.IsNullOrEmpty(targetUnique))
-                    {
-                        var uid = "";
-                        try
-                        {
-                            var info = d.ProjectInformation;
-                            uid = info?.UniqueId ?? "";
-                        }
-                        catch (Exception)
-                        {
-                        }
-                        if (!string.IsNullOrEmpty(uid))
-                            same = string.Equals(uid, targetUnique, StringComparison.OrdinalIgnoreCase);
-                        else if (!string.IsNullOrEmpty(targetPath))
-                            same = string.Equals(d.PathName ?? "", targetPath, StringComparison.OrdinalIgnoreCase);
-                        else
-                            same = string.Equals(d.Title ?? "", targetTitle, StringComparison.OrdinalIgnoreCase) && d.IsFamilyDocument == targetIsFamily;
-                    }
-                    else if (!string.IsNullOrEmpty(targetPath))
-                        same = string.Equals(d.PathName ?? "", targetPath, StringComparison.OrdinalIgnoreCase);
-                    else
-                        same = string.Equals(d.Title ?? "", targetTitle, StringComparison.OrdinalIgnoreCase) && d.IsFamilyDocument == targetIsFamily;
-                    if (same)
-                    {
-                        match = d;
-                        break;
-                    }
-                }
+                    if (d != null)
+                        docs.Add(d);
             }
-            catch (Exception)
+            catch (Exception ex)
             {
+                throw new ToolFailure("Could not inspect open documents against the plan: " + ex.Message);
             }
-            if (match == null)
-                throw new ToolFailure("Active document changed since the plan was shown.");
+            var matches = new List<Document>();
+            if (!string.IsNullOrEmpty(targetPath))
+            {
+                foreach (var d in docs)
+                    if (string.Equals(d.PathName ?? "", targetPath, StringComparison.OrdinalIgnoreCase))
+                        matches.Add(d);
+            }
+            if (matches.Count == 0)
+            {
+                foreach (var d in docs)
+                    if (string.Equals(d.Title ?? "", targetTitle, StringComparison.OrdinalIgnoreCase) && d.IsFamilyDocument == targetIsFamily)
+                        matches.Add(d);
+            }
+            var uniqueErrors = new List<string>();
+            if (matches.Count > 1 && !string.IsNullOrEmpty(targetUnique))
+            {
+                var uniqueMatches = new List<Document>();
+                foreach (var d in matches)
+                {
+                    var uid = ProjectUniqueId(d, out var uidError);
+                    if (uidError != null) uniqueErrors.Add(uidError);
+                    else if (!string.IsNullOrEmpty(uid) && string.Equals(uid, targetUnique, StringComparison.OrdinalIgnoreCase))
+                        uniqueMatches.Add(d);
+                }
+                if (uniqueMatches.Count > 0)
+                    matches = uniqueMatches;
+            }
+            if (matches.Count == 0)
+            {
+                var detail = uniqueErrors.Count > 0 ? " (" + string.Join("; ", uniqueErrors.Take(2)) + ")" : "";
+                throw new ToolFailure("Active document changed since the plan was shown." + detail);
+            }
+            if (matches.Count > 1)
+                throw new ToolFailure("Several open documents match the plan; refusing to close");
+            var match = matches[0];
             if (requireActive)
             {
                 var active = app?.ActiveUIDocument?.Document;

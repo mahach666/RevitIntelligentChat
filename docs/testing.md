@@ -2,7 +2,7 @@
 
 ## Core Automated Tests
 
-`tests/RevitIntelligentChat.Core.Tests` (xUnit, `net10.0`), **20 tests**, run:
+`tests/RevitIntelligentChat.Core.Tests` (xUnit, `net10.0`), **21 tests**, run:
 
 ```powershell
 dotnet test tests\RevitIntelligentChat.Core.Tests\RevitIntelligentChat.Core.Tests.csproj -c Release
@@ -16,10 +16,10 @@ Covered:
 - confirmation card apply, user decline, `dryRun`, `NothingToDo`;
 - disabled tool groups; all read tools reach the gateway by name;
 - result-set publishing (`sN`), images, dataset expansion for `set_parameters` and bulk write tools;
-- file policy authorization (`AuthorizeReadFileAsync`, `AuthorizeWriteFileAsync`, `AuthorizeWriteFolderAsync`), including output paths for `create_family`, `create_project`, `export_families`, `fix_legacy_takeoff_fittings`, `manage_project_parameters`, and rejection of relative template traversal (`..\outside.rft`, `sub/outside.rft`);
+- file policy authorization (`AuthorizeReadFileAsync`, `AuthorizeWriteFileAsync`, `AuthorizeWriteFolderAsync`), including output paths for `create_family`, `create_project`, `export_families`, `fix_legacy_takeoff_fittings`, `manage_project_parameters`, and rejection of relative template traversal (`..\outside.rft`, `sub/outside.rft`), shared template path policy (`RevitTemplatePaths.IsRooted`/`ContainsTraversalOrSeparator`/`IsUnderRoot`);
 - profile and ribbon label localization (`ru`/`en`).
 
-Last run result: **20/20 passed**.
+Last run result: **21/21 passed**.
 
 ## Build
 
@@ -44,7 +44,7 @@ Run each group on a scratch copy and check that results report `applied`/created
 - annotations/dimensions: `create_text_notes`, `create_detail_lines`, `create_filled_regions`, `create_filled_region_types`, `create_line_styles`, `tag_elements`, `manage_revisions`, `create_dimensions` (element, reference linear/angular/spot modes), `create_dimension_types`, `create_model_lines`, `create_family_instances`;
 - stairs/railings/curtains: `create_stairs`, `create_railings`, `configure_railing_type`, `create_stairs_paths`, `rebuild_curtain_grids`, `rebuild_roof_curtain_grids`;
 - families/project parameters: `create_family` (including `overwrite` refusal/confirmation), `load_family` (with and without `overwriteParameterValues`), `manage_family_types`, `expose_family_parameters`, `manage_project_parameters`, `export_families`;
-- walls/links/MEP: `create_walls` with `join=false`, `set_wall_joins` (dryRun, invalid `ends` rejected, non-walls in `skipped`), `manage_links` transforms, `fix_legacy_takeoff_fittings`, `align_mep_geometry`, `rebuild_piping_systems`, `assign_piping_system_members`, `assign_piping_system_networks`, `manage_pipe_segments`, `create_pipe_insulations`.
+- walls/links/MEP: `create_walls` with `join=false`, `set_wall_joins` (dryRun, invalid `ends` rejected, non-walls in `skipped`), `manage_links` transforms, `fix_legacy_takeoff_fittings` (existing-file refusal/`overwrite`), `align_mep_geometry`, `rebuild_piping_systems`, `assign_piping_system_members`, `assign_piping_system_networks`, `manage_pipe_segments`, `create_pipe_insulations`.
 
 ### Known Revit API Limitations Observed
 

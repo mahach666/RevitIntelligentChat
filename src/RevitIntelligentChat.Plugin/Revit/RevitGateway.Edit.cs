@@ -1128,8 +1128,19 @@ namespace RevitIntelligentChat.Plugin.Revit
                     if (t == null || t.Type == JTokenType.Null)
                         throw new ToolFailure("Wall end index must be 0 or 1.");
                     int e;
-                    if (t.Type == JTokenType.Integer || t.Type == JTokenType.Float)
-                        e = (int)Math.Round(t.Value<double>());
+                    if (t.Type == JTokenType.Integer)
+                    {
+                        var raw = t.Value<long>();
+                        if (raw != 0 && raw != 1) throw new ToolFailure("Wall end index must be 0 or 1.");
+                        e = (int)raw;
+                    }
+                    else if (t.Type == JTokenType.Float)
+                    {
+                        var value = t.Value<double>();
+                        if (double.IsNaN(value) || double.IsInfinity(value) || value != Math.Floor(value) || (value != 0 && value != 1))
+                            throw new ToolFailure("Wall end index must be 0 or 1.");
+                        e = value == 1 ? 1 : 0;
+                    }
                     else if (!int.TryParse(t.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out e))
                         throw new ToolFailure("Wall end index must be 0 or 1.");
                     if (e != 0 && e != 1) throw new ToolFailure("Wall end index must be 0 or 1.");

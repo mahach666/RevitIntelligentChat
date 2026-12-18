@@ -1406,305 +1406,305 @@ namespace RevitIntelligentChat.Plugin.Revit
             };
             try
             {
-            foreach (JObject refItem in items.OfType<JObject>().Where(it => it["references"] != null))
-            {
-                try
-                {
-                    var view = doc.GetElement(MakeId((long)refItem["viewId"])) as View;
-                    if (view == null) { problems.Add(new JObject { ["reason"] = "view not found" }); continue; }
-                    var kind = refItem["kind"] != null ? ((string)refItem["kind"]).ToLowerInvariant() : "linear";
-                    var refList = new List<Reference>();
-                    var refProblems = new List<string>();
-                    foreach (var token in (JArray)refItem["references"])
-                    {
-                        var rr = ParseDimensionReference(doc, (string)token, refProblems);
-                        if (rr != null) refList.Add(rr);
-                    }
-                    var minRefs = kind == "spot" ? 1 : 2;
-                    if (refList.Count < minRefs)
-                    {
-                        problems.Add(new JObject { ["reason"] = "fewer than " + minRefs + " valid references: " + string.Join("; ", refProblems.Take(3)) });
-                        continue;
-                    }
-                    ensureGroup();
-                    using (var refTx = new Transaction(doc, "RevitIntelligentChat: reference dimension"))
-                    {
-                        try
-                        {
-                        var refFailures = new RevitFailureCollector();
-                        var refOptions = refTx.GetFailureHandlingOptions();
-                        refOptions.SetFailuresPreprocessor(refFailures);
-                        try { refOptions.SetForcedModalHandling(false); } catch (Exception) { }
-                        try { refOptions.SetClearAfterRollback(true); } catch (Exception) { }
-                        try { refOptions.SetDelayedMiniWarnings(false); } catch (Exception) { }
-                        refTx.SetFailureHandlingOptions(refOptions);
-                        refTx.Start();
-                        Element createdDim = null;
-                        if (kind == "linear")
-                        {
-                            var refArray = new ReferenceArray();
-                            foreach (var rr in refList) refArray.Append(rr);
-                            var refOrigin = ToXyz(refItem["lineOrigin"]);
-                            var refDirection = ToXyz(refItem["lineDirection"]).Normalize();
-                            var refLine = Line.CreateUnbound(refOrigin, refDirection);
-                            var rdim = doc.Create.NewDimension(view, refLine, refArray);
-                            if (rdim == null) { refTx.RollBack(); problems.Add(new JObject { ["reason"] = "Revit did not create the dimension" }); continue; }
-                            if (refItem["dimensionTypeId"] != null)
-                            {
-                                try
-                                {
-                                    var dt = doc.GetElement(MakeId((long)refItem["dimensionTypeId"])) as DimensionType;
-                                    if (dt != null) rdim.DimensionType = dt;
-                                }
-                                catch (Exception ex) { problems.Add(new JObject { ["what"] = "dimensionType", ["reason"] = ex.Message }); }
-                            }
-                            createdDim = rdim;
-                        }
-                        else if (kind == "angular")
-                        {
-                            var arcObj = (JObject)refItem["arc"];
-                            var center = ToXyz(arcObj["center"]);
-                            var xDir = ToXyz(arcObj["xDir"]).Normalize();
-                            var normal = ToXyz(arcObj["normal"]).Normalize();
-                            var yDir = normal.CrossProduct(xDir).Normalize();
-                            var radius = FromMm(arcObj["radiusMm"].Value<double>());
-                            var startAngle = arcObj["startAngle"].Value<double>();
-                            var endAngle = arcObj["endAngle"].Value<double>();
-                            var arc = Arc.Create(center, radius, startAngle, endAngle, xDir, yDir);
-                            DimensionType dt = null;
-                            if (refItem["dimensionTypeId"] != null)
-                                dt = doc.GetElement(MakeId((long)refItem["dimensionTypeId"])) as DimensionType;
-                            if (dt == null) { refTx.RollBack(); problems.Add(new JObject { ["reason"] = "angular dimensionType not found" }); continue; }
-                            var adim = AngularDimension.Create(doc, view, arc, refList, dt);
-                            if (adim == null) { refTx.RollBack(); problems.Add(new JObject { ["reason"] = "Revit did not create the angular dimension" }); continue; }
-                            createdDim = adim;
-                        }
-                        else if (kind == "spot")
-                        {
-                            var origin = ToXyz(refItem["origin"]);
-                            var bend = refItem["bend"] != null ? ToXyz(refItem["bend"]) : origin;
-                            var end = refItem["end"] != null ? ToXyz(refItem["end"]) : bend;
-                            var refPt = refItem["refPt"] != null ? ToXyz(refItem["refPt"]) : origin;
-                            var hasLeader = refItem["hasLeader"] != null && refItem["hasLeader"].Value<bool>();
-                            var sd = doc.Create.NewSpotElevation(view, refList[0], origin, bend, end, refPt, hasLeader);
-                            if (sd == null) { refTx.RollBack(); problems.Add(new JObject { ["reason"] = "Revit did not create the spot dimension" }); continue; }
-                            if (refItem["dimensionTypeId"] != null)
-                            {
-                                try
-                                {
-                                    var sdt = doc.GetElement(MakeId((long)refItem["dimensionTypeId"])) as SpotDimensionType;
-                                    if (sdt != null) sd.SpotDimensionType = sdt;
-                                }
-                                catch (Exception ex) { problems.Add(new JObject { ["what"] = "spotDimensionType", ["reason"] = ex.Message }); }
-                            }
-    #if REVIT2021_OR_LATER
-                            try { sd.HasLeader = hasLeader; } catch (Exception) { }
-    #endif
-                            if (refItem["leaderEndPosition"] != null && hasLeader)
-                            {
-                                try { sd.LeaderEndPosition = ToXyz(refItem["leaderEndPosition"]); }
-                                catch (Exception ex) { problems.Add(new JObject { ["what"] = "leaderEndPosition", ["reason"] = ex.Message }); }
-                            }
-                            if (refItem["textPosition"] != null)
-                            {
-                                try { sd.TextPosition = ToXyz(refItem["textPosition"]); }
-                                catch (Exception ex) { problems.Add(new JObject { ["what"] = "textPosition", ["reason"] = ex.Message }); }
-                            }
-                            createdDim = sd;
-                        }
-                        var refStatus = refTx.Commit();
-                        warnings.AddRange(refFailures.Warnings.Take(20));
-                        if (refStatus != TransactionStatus.Committed)
-                        {
-                            var reason = refFailures.Errors.Count > 0 ? string.Join("; ", refFailures.Errors.Take(3)) : "transaction rolled back by Revit (" + refStatus + ")";
-                            problems.Add(new JObject { ["reason"] = "Revit did not apply the dimension: " + reason });
-                            continue;
-                        }
-                        if (createdDim != null) ids.Add(IdValue(createdDim.Id));
-                        }
-                        catch (Exception ex)
-                        {
-                            try { if (refTx.GetStatus() == TransactionStatus.Started) refTx.RollBack(); } catch (Exception) { }
-                            problems.Add(new JObject { ["reason"] = ex.Message });
-                        }
-                    }
-                }
-                catch (Exception ex)
-                {
-                    problems.Add(new JObject { ["reason"] = ex.Message });
-                }
-            }
-            ensureGroup();
-            List<string> elemWarnings;
-            InTransaction(doc, "RevitIntelligentChat: dimensions", () =>
-            {
-                foreach (JObject item in items.OfType<JObject>().Where(it => it["references"] == null))
+                foreach (JObject refItem in items.OfType<JObject>().Where(it => it["references"] != null))
                 {
                     try
                     {
-                        var view = doc.GetElement(MakeId((long)item["viewId"])) as View;
+                        var view = doc.GetElement(MakeId((long)refItem["viewId"])) as View;
                         if (view == null) { problems.Add(new JObject { ["reason"] = "view not found" }); continue; }
-                        if (item["references"] != null)
+                        var kind = refItem["kind"] != null ? ((string)refItem["kind"]).ToLowerInvariant() : "linear";
+                        var refList = new List<Reference>();
+                        var refProblems = new List<string>();
+                        foreach (var token in (JArray)refItem["references"])
                         {
-                            var refArray = new ReferenceArray();
-                            var refProblems = new List<string>();
-                            foreach (var token in (JArray)item["references"])
-                            {
-                                var stable = (string)token;
-                                try
-                                {
-                                    var r = Reference.ParseFromStableRepresentation(doc, stable);
-                                    if (r == null) refProblems.Add("null reference for " + stable);
-                                    else
-                                    {
-                                        var refElement = r.ElementId != null && IdValue(r.ElementId) > 0 ? doc.GetElement(r.ElementId) : null;
-                                        if (refElement is Grid || refElement is ReferencePlane)
-                                        {
-                                            try { r = new Reference(refElement); } catch (Exception) { }
-                                        }
-                                        refArray.Append(r);
-                                    }
-                                }
-                                catch (Exception ex) { refProblems.Add(ex.Message); }
-                            }
-                            if (refArray.Size < 2)
-                            {
-                                problems.Add(new JObject { ["reason"] = "fewer than two valid references: " + string.Join("; ", refProblems.Take(3)) });
-                                continue;
-                            }
-                            var refOrigin = ToXyz(item["lineOrigin"]);
-                            var refDirection = ToXyz(item["lineDirection"]).Normalize();
-                            var refLine = Line.CreateUnbound(refOrigin, refDirection);
-                            var rdim = doc.Create.NewDimension(view, refLine, refArray);
-                            if (rdim == null) { problems.Add(new JObject { ["reason"] = "Revit did not create the dimension" }); continue; }
-                            if (item["dimensionTypeId"] != null)
-                            {
-                                try
-                                {
-                                    var dt = doc.GetElement(MakeId((long)item["dimensionTypeId"])) as DimensionType;
-                                    if (dt != null) rdim.DimensionType = dt;
-                                }
-                                catch (Exception ex) { problems.Add(new JObject { ["what"] = "dimensionType", ["reason"] = ex.Message }); }
-                            }
-                            ids.Add(IdValue(rdim.Id));
+                            var rr = ParseDimensionReference(doc, (string)token, refProblems);
+                            if (rr != null) refList.Add(rr);
+                        }
+                        var minRefs = kind == "spot" ? 1 : 2;
+                        if (refList.Count < minRefs)
+                        {
+                            problems.Add(new JObject { ["reason"] = "fewer than " + minRefs + " valid references: " + string.Join("; ", refProblems.Take(3)) });
                             continue;
                         }
-                        var dimElements = new List<Element>();
-                        foreach (var id in Ids(item, "elementIds"))
-                        {
-                            var element = doc.GetElement(MakeId(id));
-                            if (element != null) dimElements.Add(element);
-                        }
-                        if (dimElements.Count < 2)
-                        {
-                            problems.Add(new JObject { ["reason"] = "fewer than two elements were found for the dimension" });
-                            continue;
-                        }
-                        var centers = dimElements.Select(ElementCenter).ToList();
-                        var firstCenter = centers[0];
-                        var lastCenter = centers[centers.Count - 1];
-                        XYZ direction = null;
-                        var axis = item["axis"] != null ? ((string)item["axis"]).Trim().ToLowerInvariant() : "";
-                        if (axis == "x")
-                            direction = view.RightDirection.Normalize();
-                        else if (axis == "y")
-                            direction = view.UpDirection.Normalize();
-                        else if (view is ViewPlan && dimElements.Count == 2)
-                        {
-                            // For two parallel walls dimension the distance across them, not the diagonal between wall centers.
-                            var wallA = dimElements[0] as Wall;
-                            var wallB = dimElements[1] as Wall;
-                            var lineA = wallA != null ? (wallA.Location as LocationCurve)?.Curve as Line : null;
-                            var lineB = wallB != null ? (wallB.Location as LocationCurve)?.Curve as Line : null;
-                            if (lineA != null && lineB != null)
-                            {
-                                var dirA = (lineA.GetEndPoint(1) - lineA.GetEndPoint(0)).Normalize();
-                                var dirB = (lineB.GetEndPoint(1) - lineB.GetEndPoint(0)).Normalize();
-                                if (Math.Abs(dirA.DotProduct(dirB)) > 0.99)
-                                {
-                                    var perp = dirA.CrossProduct(view.UpDirection);
-                                    if (perp.GetLength() > 1e-6)
-                                    {
-                                        perp = perp - view.ViewDirection * perp.DotProduct(view.ViewDirection);
-                                        if (perp.GetLength() > 1e-6)
-                                            direction = perp.Normalize();
-                                    }
-                                }
-                            }
-                        }
-                        if (direction == null)
-                        {
-                            var centerDelta = lastCenter - firstCenter;
-                            if (centerDelta.GetLength() < 1e-6)
-                            {
-                                problems.Add(new JObject { ["reason"] = "elements are at the same point" });
-                                continue;
-                            }
-                            direction = centerDelta.Normalize();
-                        }
-                        var refs = new ReferenceArray();
-                        foreach (var element in dimElements)
-                        {
-                            var reference = GetDimensionReference(element, view, direction);
-                            if (reference == null)
-                            {
-                                problems.Add(new JObject { ["elementId"] = IdValue(element.Id), ["reason"] = "no geometry reference for the dimension" });
-                                continue;
-                            }
-                            refs.Append(reference);
-                        }
-                        if (refs.Size < 2)
-                        {
-                            problems.Add(new JObject { ["reason"] = "fewer than two usable references for the dimension" });
-                            continue;
-                        }
-                        XYZ linePoint;
-                        if (item["linePoint"] != null)
-                            linePoint = ToXyz(item["linePoint"]);
-                        else
-                        {
-                            // Offset the dimension line in the view plane perpendicular to the direction between the elements.
-                            var offsetDir = view.UpDirection - direction * view.UpDirection.DotProduct(direction);
-                            if (offsetDir.GetLength() < 0.1)
-                                offsetDir = view.RightDirection - direction * view.RightDirection.DotProduct(direction);
-                            if (offsetDir.GetLength() < 0.1)
-                                offsetDir = view.UpDirection.CrossProduct(direction);
-                            if (offsetDir.GetLength() < 0.1)
-                                offsetDir = new XYZ(0, 1, 0);
-                            linePoint = (firstCenter + lastCenter) / 2.0 + offsetDir.Normalize() * FromMm(1000);
-                        }
-                        var projected = linePoint - direction * (linePoint.DotProduct(direction));
-                        var startOnLine = projected + direction * (firstCenter.DotProduct(direction));
-                        var endOnLine = projected + direction * (lastCenter.DotProduct(direction));
-                        if (startOnLine.IsAlmostEqualTo(endOnLine)) { problems.Add(new JObject { ["reason"] = "zero-length dimension line" }); continue; }
-                        var dim = doc.Create.NewDimension(view, Line.CreateBound(startOnLine, endOnLine), refs);
-                        if (dim == null) { problems.Add(new JObject { ["reason"] = "Revit did not create the dimension" }); continue; }
-                        if (item["dimensionTypeId"] != null)
+                        ensureGroup();
+                        using (var refTx = new Transaction(doc, "RevitIntelligentChat: reference dimension"))
                         {
                             try
                             {
-                                var dt = doc.GetElement(MakeId((long)item["dimensionTypeId"])) as DimensionType;
-                                if (dt != null) dim.DimensionType = dt;
+                                var refFailures = new RevitFailureCollector();
+                                var refOptions = refTx.GetFailureHandlingOptions();
+                                refOptions.SetFailuresPreprocessor(refFailures);
+                                try { refOptions.SetForcedModalHandling(false); } catch (Exception) { }
+                                try { refOptions.SetClearAfterRollback(true); } catch (Exception) { }
+                                try { refOptions.SetDelayedMiniWarnings(false); } catch (Exception) { }
+                                refTx.SetFailureHandlingOptions(refOptions);
+                                refTx.Start();
+                                Element createdDim = null;
+                                if (kind == "linear")
+                                {
+                                    var refArray = new ReferenceArray();
+                                    foreach (var rr in refList) refArray.Append(rr);
+                                    var refOrigin = ToXyz(refItem["lineOrigin"]);
+                                    var refDirection = ToXyz(refItem["lineDirection"]).Normalize();
+                                    var refLine = Line.CreateUnbound(refOrigin, refDirection);
+                                    var rdim = doc.Create.NewDimension(view, refLine, refArray);
+                                    if (rdim == null) { refTx.RollBack(); problems.Add(new JObject { ["reason"] = "Revit did not create the dimension" }); continue; }
+                                    if (refItem["dimensionTypeId"] != null)
+                                    {
+                                        try
+                                        {
+                                            var dt = doc.GetElement(MakeId((long)refItem["dimensionTypeId"])) as DimensionType;
+                                            if (dt != null) rdim.DimensionType = dt;
+                                        }
+                                        catch (Exception ex) { problems.Add(new JObject { ["what"] = "dimensionType", ["reason"] = ex.Message }); }
+                                    }
+                                    createdDim = rdim;
+                                }
+                                else if (kind == "angular")
+                                {
+                                    var arcObj = (JObject)refItem["arc"];
+                                    var center = ToXyz(arcObj["center"]);
+                                    var xDir = ToXyz(arcObj["xDir"]).Normalize();
+                                    var normal = ToXyz(arcObj["normal"]).Normalize();
+                                    var yDir = normal.CrossProduct(xDir).Normalize();
+                                    var radius = FromMm(arcObj["radiusMm"].Value<double>());
+                                    var startAngle = arcObj["startAngle"].Value<double>();
+                                    var endAngle = arcObj["endAngle"].Value<double>();
+                                    var arc = Arc.Create(center, radius, startAngle, endAngle, xDir, yDir);
+                                    DimensionType dt = null;
+                                    if (refItem["dimensionTypeId"] != null)
+                                        dt = doc.GetElement(MakeId((long)refItem["dimensionTypeId"])) as DimensionType;
+                                    if (dt == null) { refTx.RollBack(); problems.Add(new JObject { ["reason"] = "angular dimensionType not found" }); continue; }
+                                    var adim = AngularDimension.Create(doc, view, arc, refList, dt);
+                                    if (adim == null) { refTx.RollBack(); problems.Add(new JObject { ["reason"] = "Revit did not create the angular dimension" }); continue; }
+                                    createdDim = adim;
+                                }
+                                else if (kind == "spot")
+                                {
+                                    var origin = ToXyz(refItem["origin"]);
+                                    var bend = refItem["bend"] != null ? ToXyz(refItem["bend"]) : origin;
+                                    var end = refItem["end"] != null ? ToXyz(refItem["end"]) : bend;
+                                    var refPt = refItem["refPt"] != null ? ToXyz(refItem["refPt"]) : origin;
+                                    var hasLeader = refItem["hasLeader"] != null && refItem["hasLeader"].Value<bool>();
+                                    var sd = doc.Create.NewSpotElevation(view, refList[0], origin, bend, end, refPt, hasLeader);
+                                    if (sd == null) { refTx.RollBack(); problems.Add(new JObject { ["reason"] = "Revit did not create the spot dimension" }); continue; }
+                                    if (refItem["dimensionTypeId"] != null)
+                                    {
+                                        try
+                                        {
+                                            var sdt = doc.GetElement(MakeId((long)refItem["dimensionTypeId"])) as SpotDimensionType;
+                                            if (sdt != null) sd.SpotDimensionType = sdt;
+                                        }
+                                        catch (Exception ex) { problems.Add(new JObject { ["what"] = "spotDimensionType", ["reason"] = ex.Message }); }
+                                    }
+            #if REVIT2021_OR_LATER
+                                    try { sd.HasLeader = hasLeader; } catch (Exception) { }
+            #endif
+                                    if (refItem["leaderEndPosition"] != null && hasLeader)
+                                    {
+                                        try { sd.LeaderEndPosition = ToXyz(refItem["leaderEndPosition"]); }
+                                        catch (Exception ex) { problems.Add(new JObject { ["what"] = "leaderEndPosition", ["reason"] = ex.Message }); }
+                                    }
+                                    if (refItem["textPosition"] != null)
+                                    {
+                                        try { sd.TextPosition = ToXyz(refItem["textPosition"]); }
+                                        catch (Exception ex) { problems.Add(new JObject { ["what"] = "textPosition", ["reason"] = ex.Message }); }
+                                    }
+                                    createdDim = sd;
+                                }
+                                var refStatus = refTx.Commit();
+                                warnings.AddRange(refFailures.Warnings.Take(20));
+                                if (refStatus != TransactionStatus.Committed)
+                                {
+                                    var reason = refFailures.Errors.Count > 0 ? string.Join("; ", refFailures.Errors.Take(3)) : "transaction rolled back by Revit (" + refStatus + ")";
+                                    problems.Add(new JObject { ["reason"] = "Revit did not apply the dimension: " + reason });
+                                    continue;
+                                }
+                                if (createdDim != null) ids.Add(IdValue(createdDim.Id));
                             }
-                            catch (Exception)
+                            catch (Exception ex)
                             {
+                                try { if (refTx.GetStatus() == TransactionStatus.Started) refTx.RollBack(); } catch (Exception) { }
+                                problems.Add(new JObject { ["reason"] = ex.Message });
                             }
                         }
-                        ids.Add(IdValue(dim.Id));
                     }
                     catch (Exception ex)
                     {
                         problems.Add(new JObject { ["reason"] = ex.Message });
                     }
                 }
-                return 0;
-            }, out elemWarnings);
-            warnings.AddRange(elemWarnings);
-            var groupStatus = group.Assimilate();
-            if (groupStatus != TransactionStatus.Committed)
-                throw new ToolFailure("Revit did not apply the dimensions (" + groupStatus + ").");
-            try { group.Dispose(); } catch (Exception) { }
-            group = null;
+                ensureGroup();
+                List<string> elemWarnings;
+                InTransaction(doc, "RevitIntelligentChat: dimensions", () =>
+                {
+                    foreach (JObject item in items.OfType<JObject>().Where(it => it["references"] == null))
+                    {
+                        try
+                        {
+                            var view = doc.GetElement(MakeId((long)item["viewId"])) as View;
+                            if (view == null) { problems.Add(new JObject { ["reason"] = "view not found" }); continue; }
+                            if (item["references"] != null)
+                            {
+                                var refArray = new ReferenceArray();
+                                var refProblems = new List<string>();
+                                foreach (var token in (JArray)item["references"])
+                                {
+                                    var stable = (string)token;
+                                    try
+                                    {
+                                        var r = Reference.ParseFromStableRepresentation(doc, stable);
+                                        if (r == null) refProblems.Add("null reference for " + stable);
+                                        else
+                                        {
+                                            var refElement = r.ElementId != null && IdValue(r.ElementId) > 0 ? doc.GetElement(r.ElementId) : null;
+                                            if (refElement is Grid || refElement is ReferencePlane)
+                                            {
+                                                try { r = new Reference(refElement); } catch (Exception) { }
+                                            }
+                                            refArray.Append(r);
+                                        }
+                                    }
+                                    catch (Exception ex) { refProblems.Add(ex.Message); }
+                                }
+                                if (refArray.Size < 2)
+                                {
+                                    problems.Add(new JObject { ["reason"] = "fewer than two valid references: " + string.Join("; ", refProblems.Take(3)) });
+                                    continue;
+                                }
+                                var refOrigin = ToXyz(item["lineOrigin"]);
+                                var refDirection = ToXyz(item["lineDirection"]).Normalize();
+                                var refLine = Line.CreateUnbound(refOrigin, refDirection);
+                                var rdim = doc.Create.NewDimension(view, refLine, refArray);
+                                if (rdim == null) { problems.Add(new JObject { ["reason"] = "Revit did not create the dimension" }); continue; }
+                                if (item["dimensionTypeId"] != null)
+                                {
+                                    try
+                                    {
+                                        var dt = doc.GetElement(MakeId((long)item["dimensionTypeId"])) as DimensionType;
+                                        if (dt != null) rdim.DimensionType = dt;
+                                    }
+                                    catch (Exception ex) { problems.Add(new JObject { ["what"] = "dimensionType", ["reason"] = ex.Message }); }
+                                }
+                                ids.Add(IdValue(rdim.Id));
+                                continue;
+                            }
+                            var dimElements = new List<Element>();
+                            foreach (var id in Ids(item, "elementIds"))
+                            {
+                                var element = doc.GetElement(MakeId(id));
+                                if (element != null) dimElements.Add(element);
+                            }
+                            if (dimElements.Count < 2)
+                            {
+                                problems.Add(new JObject { ["reason"] = "fewer than two elements were found for the dimension" });
+                                continue;
+                            }
+                            var centers = dimElements.Select(ElementCenter).ToList();
+                            var firstCenter = centers[0];
+                            var lastCenter = centers[centers.Count - 1];
+                            XYZ direction = null;
+                            var axis = item["axis"] != null ? ((string)item["axis"]).Trim().ToLowerInvariant() : "";
+                            if (axis == "x")
+                                direction = view.RightDirection.Normalize();
+                            else if (axis == "y")
+                                direction = view.UpDirection.Normalize();
+                            else if (view is ViewPlan && dimElements.Count == 2)
+                            {
+                                // For two parallel walls dimension the distance across them, not the diagonal between wall centers.
+                                var wallA = dimElements[0] as Wall;
+                                var wallB = dimElements[1] as Wall;
+                                var lineA = wallA != null ? (wallA.Location as LocationCurve)?.Curve as Line : null;
+                                var lineB = wallB != null ? (wallB.Location as LocationCurve)?.Curve as Line : null;
+                                if (lineA != null && lineB != null)
+                                {
+                                    var dirA = (lineA.GetEndPoint(1) - lineA.GetEndPoint(0)).Normalize();
+                                    var dirB = (lineB.GetEndPoint(1) - lineB.GetEndPoint(0)).Normalize();
+                                    if (Math.Abs(dirA.DotProduct(dirB)) > 0.99)
+                                    {
+                                        var perp = dirA.CrossProduct(view.UpDirection);
+                                        if (perp.GetLength() > 1e-6)
+                                        {
+                                            perp = perp - view.ViewDirection * perp.DotProduct(view.ViewDirection);
+                                            if (perp.GetLength() > 1e-6)
+                                                direction = perp.Normalize();
+                                        }
+                                    }
+                                }
+                            }
+                            if (direction == null)
+                            {
+                                var centerDelta = lastCenter - firstCenter;
+                                if (centerDelta.GetLength() < 1e-6)
+                                {
+                                    problems.Add(new JObject { ["reason"] = "elements are at the same point" });
+                                    continue;
+                                }
+                                direction = centerDelta.Normalize();
+                            }
+                            var refs = new ReferenceArray();
+                            foreach (var element in dimElements)
+                            {
+                                var reference = GetDimensionReference(element, view, direction);
+                                if (reference == null)
+                                {
+                                    problems.Add(new JObject { ["elementId"] = IdValue(element.Id), ["reason"] = "no geometry reference for the dimension" });
+                                    continue;
+                                }
+                                refs.Append(reference);
+                            }
+                            if (refs.Size < 2)
+                            {
+                                problems.Add(new JObject { ["reason"] = "fewer than two usable references for the dimension" });
+                                continue;
+                            }
+                            XYZ linePoint;
+                            if (item["linePoint"] != null)
+                                linePoint = ToXyz(item["linePoint"]);
+                            else
+                            {
+                                // Offset the dimension line in the view plane perpendicular to the direction between the elements.
+                                var offsetDir = view.UpDirection - direction * view.UpDirection.DotProduct(direction);
+                                if (offsetDir.GetLength() < 0.1)
+                                    offsetDir = view.RightDirection - direction * view.RightDirection.DotProduct(direction);
+                                if (offsetDir.GetLength() < 0.1)
+                                    offsetDir = view.UpDirection.CrossProduct(direction);
+                                if (offsetDir.GetLength() < 0.1)
+                                    offsetDir = new XYZ(0, 1, 0);
+                                linePoint = (firstCenter + lastCenter) / 2.0 + offsetDir.Normalize() * FromMm(1000);
+                            }
+                            var projected = linePoint - direction * (linePoint.DotProduct(direction));
+                            var startOnLine = projected + direction * (firstCenter.DotProduct(direction));
+                            var endOnLine = projected + direction * (lastCenter.DotProduct(direction));
+                            if (startOnLine.IsAlmostEqualTo(endOnLine)) { problems.Add(new JObject { ["reason"] = "zero-length dimension line" }); continue; }
+                            var dim = doc.Create.NewDimension(view, Line.CreateBound(startOnLine, endOnLine), refs);
+                            if (dim == null) { problems.Add(new JObject { ["reason"] = "Revit did not create the dimension" }); continue; }
+                            if (item["dimensionTypeId"] != null)
+                            {
+                                try
+                                {
+                                    var dt = doc.GetElement(MakeId((long)item["dimensionTypeId"])) as DimensionType;
+                                    if (dt != null) dim.DimensionType = dt;
+                                }
+                                catch (Exception)
+                                {
+                                }
+                            }
+                            ids.Add(IdValue(dim.Id));
+                        }
+                        catch (Exception ex)
+                        {
+                            problems.Add(new JObject { ["reason"] = ex.Message });
+                        }
+                    }
+                    return 0;
+                }, out elemWarnings);
+                warnings.AddRange(elemWarnings);
+                var groupStatus = group.Assimilate();
+                if (groupStatus != TransactionStatus.Committed)
+                    throw new ToolFailure("Revit did not apply the dimensions (" + groupStatus + ").");
+                try { group.Dispose(); } catch (Exception) { }
+                group = null;
             }
             catch (Exception)
             {

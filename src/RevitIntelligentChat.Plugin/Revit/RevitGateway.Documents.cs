@@ -200,6 +200,13 @@ namespace RevitIntelligentChat.Plugin.Revit
         {
             var doc = ResolvePlanDocument(app, payload, false);
             if (doc == null) throw new ToolFailure("Document not found.");
+            var identity = payload[PlanDocumentKey] as JObject;
+            if (identity != null && identity["isModified"] != null && identity["isModified"].Type != JTokenType.Null)
+            {
+                var expectedModified = (bool)identity["isModified"];
+                if (doc.IsModified != expectedModified)
+                    throw new ToolFailure("The document changed after the plan was shown; close was refused.");
+            }
             var title = doc.Title ?? "";
             var saveChanges = payload["saveChanges"] != null && (bool)payload["saveChanges"];
             if (saveChanges && doc.IsModified)
@@ -221,6 +228,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 if (candidates.Count == 0)
                     throw new ToolFailure("Revit cannot close the active document when it is the only open document. Open another document first or close it from the Revit interface.");
                 var switched = false;
+                string lastSwitchError = null;
                 foreach (var other in candidates)
                 {
                     try
@@ -233,12 +241,13 @@ namespace RevitIntelligentChat.Plugin.Revit
                             break;
                         }
                     }
-                    catch (Exception)
+                    catch (Exception ex)
                     {
+                        lastSwitchError = ex.Message;
                     }
                 }
                 if (!switched)
-                    throw new ToolFailure("Revit could not activate another open document to close the active document. Close it from the Revit interface.");
+                    throw new ToolFailure("Revit could not activate another open document to close the active document. Close it from the Revit interface." + (lastSwitchError != null ? " (" + lastSwitchError + ")" : ""));
             }
             doc.Close(false);
             return new JObject { ["closed"] = true, ["title"] = title };

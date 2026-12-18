@@ -1,7 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
-using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -361,36 +360,6 @@ namespace RevitIntelligentChat.Core.Revit
         }
 
         // ---- file access (shared by tools that read and write files) ----
-
-        /// <summary>
-        /// Validates a template argument before it reaches the gateway. A rooted path is authorized against the file policy by callers;
-        /// an unrooted template must be a plain file name from the Revit templates folder (no directory separators or traversal).
-        /// </summary>
-        private static bool IsRootedTemplatePath(string template)
-        {
-            if (string.IsNullOrWhiteSpace(template))
-                return false;
-            try
-            {
-                return Path.IsPathRooted(template);
-            }
-            catch (Exception)
-            {
-                throw new ToolFailure("template contains invalid path characters.");
-            }
-        }
-
-        private static void ValidateTemplateArgument(string template, bool rooted)
-        {
-            if (string.IsNullOrWhiteSpace(template) || rooted)
-                return;
-            if (template.IndexOf("..", StringComparison.Ordinal) >= 0
-                || template.IndexOf('\\') >= 0
-                || template.IndexOf('/') >= 0
-                || template.IndexOf(':') >= 0
-                || template.IndexOfAny(Path.GetInvalidPathChars()) >= 0)
-                throw new ToolFailure("template must be a file name in the Revit templates folder or a full path to an existing template file.");
-        }
 
         private FolderPolicy RequireFiles() =>
             _filePolicy() ?? throw new ToolFailure("Working with computer files is disabled in the chat settings. Enable “Allow the agent to work with files on this computer” (the “Access” tab, “Files” section) and specify a folder.");

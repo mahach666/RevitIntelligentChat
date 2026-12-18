@@ -177,6 +177,7 @@ namespace RevitIntelligentChat.Core.Tests
             Assert.Contains("proxyPrefix", props("expose_family_parameters"));
             Assert.Contains("shapes", props("create_family"));
             Assert.Contains("overwrite", props("create_family"));
+            Assert.Contains("overwrite", props("fix_legacy_takeoff_fittings"));
             Assert.Contains("overwriteParameterValues", props("load_family"));
             Assert.Contains("overwriteParameterValues", props("fix_legacy_takeoff_fittings"));
             Assert.Contains("dryRun", props("set_wall_joins"));
@@ -390,6 +391,22 @@ namespace RevitIntelligentChat.Core.Tests
                 Assert.True(RevitTools.AlwaysAsksConfirmation(tool.Name), "Description promises always-confirmed but tool is not in AlwaysConfirmed: " + tool.Name);
             foreach (var name in new[] { "create_project", "create_family", "export_families", "fix_legacy_takeoff_fittings", "manage_project_parameters", "rebuild_piping_systems", "rebuild_curtain_grids", "rebuild_roof_curtain_grids", "recreate_group_type_definitions" })
                 Assert.True(RevitTools.AlwaysAsksConfirmation(name), name);
+        }
+
+        [Fact]
+        public void TemplatePathPolicy_RejectsTraversalAndForeignRoots()
+        {
+            Assert.True(RevitTemplatePaths.IsRooted(Path.Combine(Path.GetTempPath(), "x.rft")));
+            Assert.False(RevitTemplatePaths.IsRooted("Metric Generic Model.rft"));
+            Assert.False(RevitTemplatePaths.ContainsTraversalOrSeparator("Metric Generic Model.rft"));
+            Assert.True(RevitTemplatePaths.ContainsTraversalOrSeparator(@"..\outside.rft"));
+            Assert.True(RevitTemplatePaths.ContainsTraversalOrSeparator("sub/outside.rft"));
+            Assert.Throws<ToolFailure>(() => RevitTemplatePaths.ValidateTemplateArgument(@"..\outside.rft", false));
+            var root = Path.Combine(Path.GetTempPath(), "ric-root");
+            var inside = Path.Combine(root, "English", "Metric.rft");
+            var outside = Path.Combine(Path.GetTempPath(), "ric-root2", "Metric.rft");
+            Assert.True(RevitTemplatePaths.IsUnderRoot(inside, root));
+            Assert.False(RevitTemplatePaths.IsUnderRoot(outside, root));
         }
 
         [Fact]

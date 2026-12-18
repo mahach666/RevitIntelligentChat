@@ -26,30 +26,12 @@ namespace RevitIntelligentChat.Plugin.Revit
             return alt;
         }
 
-        private static bool IsPathUnderRoot(string fullPath, string root)
-        {
-            var rootFull = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
-            return fullPath.StartsWith(rootFull, StringComparison.OrdinalIgnoreCase);
-        }
-
-        private static bool IsRootedTemplateInput(string input, string what)
-        {
-            try
-            {
-                return Path.IsPathRooted(input);
-            }
-            catch (Exception)
-            {
-                throw new ToolFailure(what + " contains invalid path characters.");
-            }
-        }
-
         private static string ResolveTemplateFile(string root, string name, string extension)
         {
             if (string.IsNullOrWhiteSpace(name))
                 return null;
             var trimmed = name.Trim();
-            var rooted = IsRootedTemplateInput(trimmed, "Template");
+            var rooted = RevitTemplatePaths.IsRooted(trimmed, "Template");
             if (rooted)
             {
                 if (!string.Equals(Path.GetExtension(trimmed), extension, StringComparison.OrdinalIgnoreCase))
@@ -57,13 +39,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 var fullRooted = Path.GetFullPath(trimmed);
                 return File.Exists(fullRooted) ? fullRooted : null;
             }
-            else
-            {
-                if (trimmed.IndexOf("..", StringComparison.Ordinal) >= 0
-                    || trimmed.IndexOf('\\') >= 0 || trimmed.IndexOf('/') >= 0 || trimmed.IndexOf(':') >= 0
-                    || trimmed.IndexOfAny(Path.GetInvalidPathChars()) >= 0)
-                    throw new ToolFailure("Template must be a file name in the Revit templates folder or a full path to an existing template file.");
-            }
+            RevitTemplatePaths.ValidateTemplateArgument(trimmed, false);
             if (!Directory.Exists(root))
                 return null;
             var searchRoots = new List<string> { Path.Combine(root, "English"), root };
@@ -73,7 +49,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 if (File.Exists(candidate))
                 {
                     var full = Path.GetFullPath(candidate);
-                    if (!IsPathUnderRoot(full, root))
+                    if (!RevitTemplatePaths.IsUnderRoot(full, root))
                         throw new ToolFailure("Template resolved outside the Revit templates folder.");
                     if (!string.Equals(Path.GetExtension(full), extension, StringComparison.OrdinalIgnoreCase))
                         throw new ToolFailure("Template must have the " + extension + " extension: " + full);
@@ -85,7 +61,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             if (exact != null)
             {
                 var full = Path.GetFullPath(exact);
-                if (!IsPathUnderRoot(full, root))
+                if (!RevitTemplatePaths.IsUnderRoot(full, root))
                     throw new ToolFailure("Template resolved outside the Revit templates folder.");
                 return full;
             }

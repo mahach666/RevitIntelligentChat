@@ -33,6 +33,9 @@ namespace RevitIntelligentChat.Plugin.Revit
             var familyFilePath = (Str(args, "familyFilePath", null) ?? "").Trim();
             if (familyFilePath.Length == 0)
                 throw new ToolFailure("familyFilePath is required.");
+            var overwrite = Bool(args, "overwrite", false);
+            if (File.Exists(familyFilePath) && !overwrite)
+                throw new ToolFailure("The file already exists: " + familyFilePath + ". Specify overwrite=true to replace it, or choose a different path.");
             var targetFamilyName = Path.GetFileNameWithoutExtension(familyFilePath).Trim();
             if (targetFamilyName.Length == 0)
                 throw new ToolFailure("familyFilePath must contain a file name.");
@@ -85,6 +88,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 ["sourceFamilyName"] = sourceFamilyName,
                 ["familyFilePath"] = familyFilePath,
                 ["familyName"] = targetFamilyName,
+                ["overwrite"] = overwrite,
                 ["overwriteParameterValues"] = Bool(args, "overwriteParameterValues", false),
                 ["items"] = payloadItems,
             });
@@ -96,6 +100,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             var sourceFamilyName = (string)payload["sourceFamilyName"] ?? "";
             var familyFilePath = (string)payload["familyFilePath"];
             var targetFamilyName = (string)payload["familyName"] ?? Path.GetFileNameWithoutExtension(familyFilePath);
+            var overwrite = payload["overwrite"] != null && (bool)payload["overwrite"];
             var overwriteParameterValues = payload["overwriteParameterValues"] != null && (bool)payload["overwriteParameterValues"];
             var items = ((payload["items"] as JArray) ?? new JArray()).Cast<JObject>().ToList();
             var specs = new Dictionary<string, LegacyTakeoffSpec>(StringComparer.Ordinal);
@@ -184,7 +189,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                         return 0;
                     }, out fwarnings);
                     foreach (var w in fwarnings.Take(20)) if (warnings.Count < 50 && !warnings.Contains(w)) warnings.Add(w);
-                    fdoc.SaveAs(familyFilePath, new SaveAsOptions { OverwriteExistingFile = true });
+                    fdoc.SaveAs(familyFilePath, new SaveAsOptions { OverwriteExistingFile = overwrite });
                     createdFile = true;
                     fdoc.Close(false);
                 }

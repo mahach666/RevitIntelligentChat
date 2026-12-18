@@ -28,7 +28,7 @@ Documentation: https://mahach666.github.io/RevitIntelligentChat/
 |---|---|
 | `src/RevitIntelligentChat.Core` | Core without Revit API: definition of 155 tools, schemas, groups, profile, system prompt, Russian localization, `IRevitGateway` contract |
 | `src/RevitIntelligentChat.Plugin` | Revit add-in: entry point, ribbon, panel, chat hosting, UI thread dispatcher, `RevitGateway` implementation |
-| `tests/RevitIntelligentChat.Core.Tests` | 20 unit tests for Core (xUnit, `net10.0`) |
+| `tests/RevitIntelligentChat.Core.Tests` | 21 unit tests for Core (xUnit, `net10.0`) |
 | `docs/` | Architecture, usage, security, testing, MCP research, and tool catalog |
 
 ## Build

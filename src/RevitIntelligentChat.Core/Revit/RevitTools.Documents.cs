@@ -40,8 +40,8 @@ namespace RevitIntelligentChat.Core.Revit
                     var copy = (JObject)args.DeepClone();
                     copy["path"] = await AuthorizeWriteFileAsync((string)copy["path"], ct).ConfigureAwait(false);
                     var template = copy["template"] != null && copy["template"].Type == JTokenType.String ? (string)copy["template"] : null;
-                    var rooted = IsRootedTemplatePath(template);
-                    ValidateTemplateArgument(template, rooted);
+                    var rooted = RevitTemplatePaths.IsRooted(template);
+                    RevitTemplatePaths.ValidateTemplateArgument(template, rooted);
                     if (!string.IsNullOrWhiteSpace(template) && rooted)
                         copy["template"] = await AuthorizeReadFileAsync(template, ct).ConfigureAwait(false);
                     return await WriteAsync("create_project", copy, ct, ToolArgs.Bool(args, "dryRun")).ConfigureAwait(false);

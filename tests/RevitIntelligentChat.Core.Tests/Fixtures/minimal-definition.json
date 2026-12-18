@@ -1,0 +1,22 @@
+﻿{
+  "format": 1,
+  "familyName": "TestFamily",
+  "categoryId": -2000151,
+  "placementType": "OneLevelBased",
+  "currentType": "Standard",
+  "parameters": [
+    { "name": "Width", "spec": "autodesk.spec.aec:length-1.0.0", "storage": "Double", "isInstance": false, "formula": "" }
+  ],
+  "types": [
+    { "name": "Standard", "values": { "Width": 1000.0 } }
+  ],
+  "referencePlanes": [],
+  "curves": [],
+  "forms": [],
+  "connectors": [],
+  "nestedInstances": [],
+  "filledRegions": [],
+  "texts": [],
+  "nestedFamilies": [],
+  "profileFamilies": []
+}

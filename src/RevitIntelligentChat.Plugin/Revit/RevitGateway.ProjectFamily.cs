@@ -3,6 +3,9 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
 using Newtonsoft.Json.Linq;
@@ -223,7 +226,7 @@ namespace RevitIntelligentChat.Plugin.Revit
 
         private static string ResolveFamilyTemplatePath(UIApplication app, string template)
         {
-            var root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Autodesk", "RVT " + (app.Application.VersionNumber ?? ""), "Family Templates");
+            var root = FamilyTemplatesRoot(app);
             var name = string.IsNullOrWhiteSpace(template) ? "Metric Generic Model.rft" : template.Trim();
             var path = ResolveTemplateFile(root, name, ".rft");
             if (path == null)
@@ -241,17 +244,71 @@ namespace RevitIntelligentChat.Plugin.Revit
             var overwrite = Bool(args, "overwrite", false);
             if (File.Exists(path) && !overwrite)
                 throw new ToolFailure("The file already exists: " + path + ". Specify overwrite=true to replace it, or choose a different path.");
-            var template = ResolveFamilyTemplatePath(app, Str(args, "template"));
+            JObject definition = null;
+            var definitionPathToken = args["definitionPath"];
+            if (definitionPathToken != null && definitionPathToken.Type != JTokenType.Null && definitionPathToken.Type != JTokenType.String)
+                throw new ToolFailure("Family definition path field \"definitionPath\" must be a string.");
+            var definitionPath = Str(args, "definitionPath");
+            var definitionFromFile = false;
+            if (!string.IsNullOrWhiteSpace(definitionPath))
+            {
+                definitionPath = Path.GetFullPath(definitionPath);
+                var pathError = RevitFamilyDefinitionLimits.ValidateDefinitionFile(definitionPath);
+                if (pathError != null) throw new ToolFailure(pathError);
+                try { definition = JObject.Parse(File.ReadAllText(definitionPath, Encoding.UTF8)); }
+                catch (Exception ex) { throw new ToolFailure("Could not read family definition " + definitionPath + ": " + ex.Message); }
+                var defError = RevitFamilyDefinitionLimits.ValidateDefinition(definition, true);
+                if (defError != null) throw new ToolFailure(defError);
+                definitionFromFile = true;
+            }
+            else if (args["definition"] != null && args["definition"].Type != JTokenType.Null)
+            {
+                var inlineDefinition = args["definition"] as JObject;
+                if (inlineDefinition == null)
+                    throw new ToolFailure("Family definition field \"definition\" must be a JSON object returned by get_family_definition.");
+                definition = (JObject)inlineDefinition.DeepClone();
+                var defError = RevitFamilyDefinitionLimits.ValidateDefinition(definition, false);
+                if (defError != null) throw new ToolFailure(defError);
+            }
+            var explicitTemplate = Str(args, "template");
+            string template;
+            string templateNotice = null;
+            if (!string.IsNullOrWhiteSpace(explicitTemplate))
+                template = ResolveFamilyTemplatePath(app, explicitTemplate);
+            else if (definition != null)
+                template = ResolveTemplateForDefinition(app, definition, out templateNotice);
+            else
+                template = ResolveFamilyTemplatePath(app, null);
             var parameters = Objects(args, "parameters").ToList();
             var shapes = Objects(args, "shapes").ToList();
             var lines = new List<string>
             {
                 "Create family <" + name + "> from template: " + template,
                 "Save to: " + path + (overwrite ? " (overwriting the existing file)" : ""),
-                "Parameters: " + parameters.Count + ", shapes: " + shapes.Count,
-                Bool(args, "load", true) ? "Load into the active project: yes" : "Load into the active project: no",
             };
-            return Plan("Create family <" + name + ">", lines, new JObject
+            if (definition != null)
+            {
+                var defParams = definition["parameters"] as JArray;
+                var defTypes = definition["types"] as JArray;
+                var defForms = definition["forms"] as JArray;
+                var defCurves = definition["curves"] as JArray;
+                var defRefs = definition["referencePlanes"] as JArray;
+                var defConn = definition["connectors"] as JArray;
+                lines.Add("Recreate from definition: " + (defTypes != null ? defTypes.Count : 0) + " type(s), "
+                    + (defParams != null ? defParams.Count : 0) + " parameter(s), "
+                    + (defRefs != null ? defRefs.Count : 0) + " reference plane(s), "
+                    + (defCurves != null ? defCurves.Count : 0) + " curve(s), "
+                    + (defForms != null ? defForms.Count : 0) + " form(s), "
+                    + (defConn != null ? defConn.Count : 0) + " connector(s)");
+            }
+            else
+            {
+                lines.Add("Parameters: " + parameters.Count + ", shapes: " + shapes.Count);
+            }
+            if (!string.IsNullOrWhiteSpace(templateNotice)) lines.Add(templateNotice);
+            if (definition != null) lines.Add("Strict mode: " + (Bool(args, "strict", false) ? "fail and do not save on any reported problem" : "off"));
+            lines.Add(Bool(args, "load", true) ? "Load into the active project: yes" : "Load into the active project: no");
+            var payload = new JObject
             {
                 ["name"] = name,
                 ["path"] = path,
@@ -259,9 +316,110 @@ namespace RevitIntelligentChat.Plugin.Revit
                 ["overwrite"] = overwrite,
                 ["typeName"] = Str(args, "typeName") ?? name,
                 ["load"] = Bool(args, "load", true),
+                ["strict"] = Bool(args, "strict", false),
                 ["parameters"] = new JArray(parameters.Select(p => p.DeepClone())),
                 ["shapes"] = new JArray(shapes.Select(s => s.DeepClone())),
-            });
+            };
+            if (!string.IsNullOrWhiteSpace(templateNotice)) payload["templateNotice"] = templateNotice;
+            if (definition != null)
+            {
+                if (definitionFromFile) payload["definitionPath"] = definitionPath;
+                else payload["definition"] = definition;
+            }
+            return Plan("Create family <" + name + ">", lines, payload);
+        }
+
+        private static string FamilyTemplatesRoot(UIApplication app)
+        {
+            try
+            {
+                var configured = app.Application.FamilyTemplatePath;
+                if (!string.IsNullOrWhiteSpace(configured) && Directory.Exists(configured))
+                    return configured;
+            }
+            catch (Exception) { }
+            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Autodesk", "RVT " + (app.Application.VersionNumber ?? ""), "Family Templates");
+        }
+
+        private static string ResolveFamilyTemplateFromMap(UIApplication app, string relative)
+        {
+            if (string.IsNullOrWhiteSpace(relative)) return null;
+            var root = FamilyTemplatesRoot(app);
+            if (!Directory.Exists(root)) return null;
+            var candidates = new List<string>();
+            try
+            {
+                candidates.Add(Path.GetFullPath(Path.Combine(root, relative)));
+                foreach (var languageDir in Directory.GetDirectories(root))
+                    candidates.Add(Path.GetFullPath(Path.Combine(languageDir, relative)));
+                var englishDir = Path.Combine(root, "English");
+                if (Directory.Exists(englishDir))
+                    candidates.Add(Path.GetFullPath(Path.Combine(englishDir, relative)));
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+            foreach (var candidate in candidates)
+            {
+                if (RevitTemplatePaths.IsUnderRoot(candidate, root) && File.Exists(candidate))
+                    return candidate;
+            }
+            var byName = ResolveTemplateFile(root, Path.GetFileName(relative), ".rft");
+            if (byName != null) return byName;
+            return null;
+        }
+
+        private static string ResolveGenericTemplateForPlacement(UIApplication app, string placement)
+        {
+            var relative = RevitFamilyTemplateCatalog.GetGenericForPlacement(placement);
+            return ResolveFamilyTemplateFromMap(app, relative)
+                ?? ResolveFamilyTemplateFromMap(app, RevitFamilyTemplateCatalog.GetGenericForPlacement(""));
+        }
+
+        private static string ResolveTemplateForDefinition(UIApplication app, JObject definition, out string notice, bool allowGeneric = true)
+        {
+            notice = null;
+            long categoryId = 0;
+            var categoryToken = definition != null ? definition["categoryId"] : null;
+            if (categoryToken != null && categoryToken.Type == JTokenType.Integer)
+                long.TryParse(categoryToken.ToString(), out categoryId);
+            var placement = definition != null ? ((string)definition["placementType"] ?? "") : "";
+            string relative;
+            if (categoryId != 0 && RevitFamilyTemplateCatalog.TryGetExact(categoryId, placement, out relative))
+            {
+                var exact = ResolveFamilyTemplateFromMap(app, relative);
+                if (exact != null) return exact;
+                notice = "Template note: exact template for category " + categoryId + " / " + placement + " was not found; searching fallbacks.";
+            }
+            if (categoryId != 0)
+            {
+                foreach (var same in RevitFamilyTemplateCatalog.GetSameCategory(categoryId))
+                {
+                    var sameCategory = ResolveFamilyTemplateFromMap(app, same);
+                    if (sameCategory != null)
+                    {
+                        notice = "Template note: no exact template for category " + categoryId + " / " + placement + "; using same-category template " + Path.GetFileName(sameCategory) + " (placement may differ).";
+                        return sameCategory;
+                    }
+                }
+            }
+            if (allowGeneric)
+            {
+                var generic = ResolveGenericTemplateForPlacement(app, placement);
+                if (generic != null)
+                {
+                    notice = "Template note: category template not found; using generic placement template " + Path.GetFileName(generic) + " (category will be adjusted if allowed).";
+                    return generic;
+                }
+            }
+            return ResolveFamilyTemplatePath(app, null);
+        }
+
+        private static string ResolveTemplateForDefinition(UIApplication app, JObject definition)
+        {
+            string notice;
+            return ResolveTemplateForDefinition(app, definition, out notice);
         }
 
 #if REVIT2022_OR_LATER
@@ -454,7 +612,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             return count;
         }
 
-        private JObject ApplyCreateFamily(UIApplication app, JObject payload)
+        private JObject ApplyCreateFamily(UIApplication app, JObject payload, CancellationToken ct = default)
         {
             var projectDoc = RequireDoc(app);
             var path = (string)payload["path"];
@@ -462,51 +620,81 @@ namespace RevitIntelligentChat.Plugin.Revit
             var name = (string)payload["name"];
             var typeName = Str(payload, "typeName") ?? name;
             var load = payload["load"] == null || (bool)payload["load"];
+            var definition = payload["definition"] as JObject;
+            var definitionPath = Str(payload, "definitionPath");
+            if (definition == null && !string.IsNullOrWhiteSpace(definitionPath))
+            {
+                definitionPath = Path.GetFullPath(definitionPath);
+                var pathError = RevitFamilyDefinitionLimits.ValidateDefinitionFile(definitionPath);
+                if (pathError != null) throw new ToolFailure(pathError);
+                try { definition = JObject.Parse(File.ReadAllText(definitionPath, Encoding.UTF8)); }
+                catch (Exception ex) { throw new ToolFailure("Could not read family definition " + definitionPath + ": " + ex.Message); }
+                var defError = RevitFamilyDefinitionLimits.ValidateDefinition(definition, true);
+                if (defError != null) throw new ToolFailure(defError);
+            }
+            var strict = payload["strict"] != null && payload["strict"].Type != JTokenType.Null && payload["strict"].Value<bool>();
+            var templateNotice = Str(payload, "templateNotice");
             Document familyDoc = null;
             List<string> warnings = new List<string>();
+            var definitionWarnings = new List<string>();
+            var definitionProblems = new List<string>();
+            JObject definitionSummary = null;
             try
             {
+                if (!string.IsNullOrWhiteSpace(templateNotice)) warnings.Add(templateNotice);
                 familyDoc = app.Application.NewFamilyDocument(template);
                 if (familyDoc == null)
                     throw new ToolFailure("Revit did not create a family document from template " + template + ".");
                 var overwrite = payload["overwrite"] != null && (bool)payload["overwrite"];
                 var shapeCount = 0;
-                InTransaction(familyDoc, "RevitIntelligentChat: create family", () =>
+                if (definition != null)
                 {
-                    var manager = familyDoc.FamilyManager;
-                    if (manager.CurrentType == null)
-                        manager.NewType(string.IsNullOrWhiteSpace(typeName) ? name : typeName);
-                    else if (!string.IsNullOrWhiteSpace(typeName) && !string.Equals(manager.CurrentType.Name, typeName, StringComparison.Ordinal))
+                    ct.ThrowIfCancellationRequested();
+                    definitionSummary = ApplyFamilyDefinition(app, projectDoc, familyDoc, definition, payload, definitionWarnings, definitionProblems, 0, ct);
+                    if (definitionSummary["formsCreated"] != null) shapeCount = (int)definitionSummary["formsCreated"];
+                    if (strict && definitionProblems.Count > 0)
+                        throw new ToolFailure("Strict mode: family recreation reported " + definitionProblems.Count + " problem(s); the family was not saved. First problems: " + string.Join(" | ", definitionProblems.Take(5)));
+                }
+                else
+                {
+                    InTransaction(familyDoc, "RevitIntelligentChat: create family", () =>
                     {
-                        try { manager.RenameCurrentType(typeName); }
-                        catch (Exception)
+                        var manager = familyDoc.FamilyManager;
+                        if (manager.CurrentType == null)
+                            manager.NewType(string.IsNullOrWhiteSpace(typeName) ? name : typeName);
+                        else if (!string.IsNullOrWhiteSpace(typeName) && !string.Equals(manager.CurrentType.Name, typeName, StringComparison.Ordinal))
                         {
-                            // The template may already use this type name or forbid renaming: keep the existing type name.
+                            try { manager.RenameCurrentType(typeName); }
+                            catch (Exception)
+                            {
+                                // The template may already use this type name or forbid renaming: keep the existing type name.
+                            }
                         }
-                    }
-                    var added = new List<KeyValuePair<FamilyParameter, JObject>>();
-                    foreach (var item in Objects(payload, "parameters"))
-                    {
-                        var parameterName = RequiredStr(item, "name");
-                        var parameterType = Str(item, "type", "Text") ?? "Text";
-                        var instance = Bool(item, "instance", false);
+                        var added = new List<KeyValuePair<FamilyParameter, JObject>>();
+                        foreach (var item in Objects(payload, "parameters"))
+                        {
+                            var parameterName = RequiredStr(item, "name");
+                            var parameterType = Str(item, "type", "Text") ?? "Text";
+                            var instance = Bool(item, "instance", false);
 #if REVIT2022_OR_LATER
-                        var parameter = manager.AddParameter(parameterName, GroupTypeId.Data, FamilySpecTypeId(parameterType), instance);
+                            var parameter = manager.AddParameter(parameterName, GroupTypeId.Data, FamilySpecTypeId(parameterType), instance);
 #else
-                        var parameter = manager.AddParameter(parameterName, BuiltInParameterGroup.PG_DATA, FamilyParameterType(parameterType), instance);
+                            var parameter = manager.AddParameter(parameterName, BuiltInParameterGroup.PG_DATA, FamilyParameterType(parameterType), instance);
 #endif
-                        SetFamilyParameterValue(manager, parameter, parameterType, item["value"], parameterName);
-                        added.Add(new KeyValuePair<FamilyParameter, JObject>(parameter, item));
-                    }
-                    foreach (var pair in added)
-                    {
-                        var formula = Str(pair.Value, "formula");
-                        if (!string.IsNullOrWhiteSpace(formula))
-                            manager.SetFormula(pair.Key, formula);
-                    }
-                    shapeCount = AddFamilyShapes(familyDoc, Objects(payload, "shapes"));
-                    return 0;
-                }, out warnings);
+                            SetFamilyParameterValue(manager, parameter, parameterType, item["value"], parameterName);
+                            added.Add(new KeyValuePair<FamilyParameter, JObject>(parameter, item));
+                        }
+                        foreach (var pair in added)
+                        {
+                            var formula = Str(pair.Value, "formula");
+                            if (!string.IsNullOrWhiteSpace(formula))
+                                manager.SetFormula(pair.Key, formula);
+                        }
+                        shapeCount = AddFamilyShapes(familyDoc, Objects(payload, "shapes"));
+                        return 0;
+                    }, out warnings);
+                }
+                ct.ThrowIfCancellationRequested();
                 var options = new SaveAsOptions { OverwriteExistingFile = overwrite };
                 familyDoc.SaveAs(path, options);
                 familyDoc.Close(false);
@@ -519,8 +707,10 @@ namespace RevitIntelligentChat.Plugin.Revit
                     ["shapes"] = shapeCount,
                     ["loaded"] = false,
                 };
+                if (definitionSummary != null) result["definitionSummary"] = definitionSummary;
                 if (load)
                 {
+                    ct.ThrowIfCancellationRequested();
                     Family family = null;
                     var loadWarnings = new List<string>();
                     InTransaction(projectDoc, "RevitIntelligentChat: load created family", () =>
@@ -549,7 +739,20 @@ namespace RevitIntelligentChat.Plugin.Revit
                     result["familyName"] = family.Name ?? "";
                     result["types"] = types;
                 }
-                AddWarnings(result, warnings);
+                var allWarnings = new List<string>(warnings);
+                allWarnings.AddRange(definitionWarnings);
+                if (definition != null)
+                {
+                    var complete = definitionProblems.Count == 0;
+                    result["complete"] = complete;
+                    result["status"] = complete ? "complete" : "partial";
+                    result["problemCount"] = definitionProblems.Count;
+                    result["warningCount"] = allWarnings.Count;
+                    if (definitionProblems.Count > 100) result["problemsTruncated"] = definitionProblems.Count - 100;
+                    if (definitionProblems.Count > 0) result["problems"] = new JArray(definitionProblems.Take(100));
+                }
+                if (allWarnings.Count > 50) result["warningsTruncated"] = allWarnings.Count - 50;
+                AddWarnings(result, allWarnings.Take(50).ToList());
                 return result;
             }
             catch (Exception ex)
@@ -558,8 +761,8 @@ namespace RevitIntelligentChat.Plugin.Revit
                 {
                     try { familyDoc.Close(false); } catch (Exception) { }
                 }
-                if (ex is ToolFailure)
-                    throw;
+                if (ex is ToolFailure) throw;
+                if (ex is OperationCanceledException) throw;
                 throw new ToolFailure("Revit could not create family " + name + ": " + ex.Message);
             }
         }

@@ -17,4 +17,8 @@
     <ProjectReference Include="..\..\src\RevitIntelligentChat.Core\RevitIntelligentChat.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <None Update="Fixtures\**\*.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

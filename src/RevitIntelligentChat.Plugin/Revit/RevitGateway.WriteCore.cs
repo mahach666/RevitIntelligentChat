@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Threading;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.DB.Architecture;
 using Autodesk.Revit.UI;
@@ -383,7 +384,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             }
         }
 
-        private JObject ApplyWriteOnUiThread(UIApplication app, string tool, RevitWritePlan plan)
+        private JObject ApplyWriteOnUiThread(UIApplication app, string tool, RevitWritePlan plan, CancellationToken ct)
         {
             if (plan == null)
                 throw new ToolFailure("No write plan provided.");
@@ -429,7 +430,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 case "recreate_group_type_definitions": return ApplyRecreateGroupTypeDefinitions(app, payload);
                 case "manage_join": return ApplyManageJoin(app, payload);
                 case "load_family": return ApplyLoadFamily(app, payload);
-                case "create_family": return ApplyCreateFamily(app, payload);
+                case "create_family": return ApplyCreateFamily(app, payload, ct);
                 case "manage_family_types": return ApplyManageFamilyTypes(app, payload);
                 case "expose_family_parameters": return ApplyExposeFamilyParameters(app, payload);
                 case "create_view": return ApplyCreateView(app, payload);

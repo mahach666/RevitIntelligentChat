@@ -47,22 +47,42 @@ namespace RevitIntelligentChat.Core.Revit
                     return await WriteAsync("load_family", copy, ct, ToolArgs.Bool(args, "dryRun")).ConfigureAwait(false);
                 });
 
+            yield return ReadTool(g, "get_family_definition",
+                "Read a .rfa family into a declarative JSON definition (parameters, types, reference planes, curves, forms, connectors, nested/profile families, filled regions, texts). The file is not modified; an open document is read from memory (sourceIsOpenInRevit/unsavedChanges). Output is bounded (time, nesting, curves/forms per family, section items, serialized size); truncated results include reasons and counts. Use summaryOnly or includeGeometry=false for large families. Path must be allowed. Details: docs/tools.md.",
+                ToolArgs.Schema(new JObject
+                {
+                    ["path"] = Str("Full path to an .rfa file"),
+                    ["includeGeometry"] = Bool("Include geometry and curve data (default true)"),
+                    ["summaryOnly"] = Bool("Return only counts and metadata without geometry (default false)"),
+                }, "path"),
+                async (args, ct) =>
+                {
+                    var copy = (JObject)args.DeepClone();
+                    var path = copy["path"] != null && copy["path"].Type == JTokenType.String ? (string)copy["path"] : null;
+                    if (!string.IsNullOrWhiteSpace(path))
+                        copy["path"] = await AuthorizeReadFileAsync(path, ct).ConfigureAwait(false);
+                    return await ReadFromGateway("get_family_definition", copy, ct).ConfigureAwait(false);
+                });
+
             yield return WriteTool(g, "create_family",
-                "Create a new family (.rfa) from any Revit family template and optionally load it into the active project. Supports type/instance parameters (Text, Number, Integer, Length, Area, Volume, Angle, YesNo) with default values and formulas, a type name, and solid geometry from boxes, cylinders and prism extrusions; set void=true on a shape to cut an opening. template is a .rft path or a name to search in the Revit family templates folder (for example \"Metric Furniture.rft\" or \"Furniture\"; default \"Metric Generic Model.rft\"). The family is saved to path (must be in a folder allowed to the chat); with overwrite=true it replaces an existing file (default false; the plan states when a file will be overwritten), loaded when load=true (default) and the result includes the family id and types. Use load_family for existing .rfa files.",
+                "Create a new .rfa family from a template and optionally load it into the project. Basic mode supports parameters/formulas and box/cylinder/prism shapes. Definition mode (definition or definitionPath JSON from get_family_definition) recreates parameters, types, reference planes, curves, forms, connectors, nested/profile families, filled regions and texts; API-limited items are reported in problems/warnings, and complete/status/problemCount/warningCount report the outcome. strict=true fails without saving when any problem is reported. Inline definitions are limited to 1.5 MB; .json definition files to 8 MB. Template is inferred from category/placement or passed by name/path. Path must be allowed; overwrite=true replaces an existing file (the plan states it); load=true (default) loads into the project. Always confirmed with a card. Details: docs/tools.md.",
                 ToolArgs.Schema(new JObject
                 {
                     ["name"] = Str("Family name"),
                     ["path"] = Str("Full path to the new .rfa file"),
                     ["template"] = Str("Family template name or full path to a .rft file (default Metric Generic Model.rft)"),
+                    ["definition"] = Obj("Full family definition object returned by get_family_definition"),
+                    ["definitionPath"] = Str("Path to a JSON file with a family definition returned by get_family_definition"),
+                    ["strict"] = Bool("Definition mode: fail and do not save when any problem is reported (default false)"),
                     ["overwrite"] = Bool("Overwrite an existing file (default false)"),
-                    ["typeName"] = Str("Family type name to set (default: family name)"),
+                    ["typeName"] = Str("Family type name to set (default: family name or definition current type)"),
                     ["load"] = Bool("Load the family into the active project after saving (default true)"),
                     ["parameters"] = Array(Object(new[]
                     {
                         P("name", Str("Parameter name")),
                         P("type", Enum("Parameter type", "Text", "Number", "Integer", "Length", "Area", "Volume", "Angle", "YesNo")),
                         P("instance", Bool("True for an instance parameter, false for a type parameter (default false)")),
-                        P("value", Str("Default value: Length in mm, Area in m², Volume in m³, Angle in degrees; numbers or text")),
+                        P("value", Str("Default value: Length in mm, Area in m?, Volume in m?, Angle in degrees; numbers or text")),
                         P("formula", Str("Optional Revit formula")),
                     }, "name", "type"), "Family parameters"),
                     ["shapes"] = Array(Object(new[]
@@ -82,12 +102,34 @@ namespace RevitIntelligentChat.Core.Revit
                 async (args, ct) =>
                 {
                     var copy = (JObject)args.DeepClone();
+                    if (copy["definition"] != null && copy["definition"].Type != JTokenType.Null)
+                    {
+                        var inlineDefinition = copy["definition"] as JObject;
+                        if (inlineDefinition == null)
+                            throw new ToolFailure("Family definition field \"definition\" must be a JSON object returned by get_family_definition.");
+                        var inlineError = RevitFamilyDefinitionLimits.ValidateDefinition(inlineDefinition, false);
+                        if (inlineError != null) throw new ToolFailure(inlineError);
+                    }
                     copy["path"] = await AuthorizeWriteFileAsync((string)copy["path"], ct).ConfigureAwait(false);
                     var template = copy["template"] != null && copy["template"].Type == JTokenType.String ? (string)copy["template"] : null;
                     var rooted = RevitTemplatePaths.IsRooted(template);
                     RevitTemplatePaths.ValidateTemplateArgument(template, rooted);
                     if (!string.IsNullOrWhiteSpace(template) && rooted)
                         copy["template"] = await AuthorizeReadFileAsync(template, ct).ConfigureAwait(false);
+                    var definitionPathToken = copy["definitionPath"];
+                    if (definitionPathToken != null && definitionPathToken.Type != JTokenType.Null)
+                    {
+                        if (definitionPathToken.Type != JTokenType.String)
+                            throw new ToolFailure("Family definition path field \"definitionPath\" must be a string.");
+                        var definitionPath = (string)definitionPathToken;
+                        if (!string.IsNullOrWhiteSpace(definitionPath))
+                        {
+                            definitionPath = await AuthorizeReadFileAsync(definitionPath, ct).ConfigureAwait(false);
+                            var pathError = RevitFamilyDefinitionLimits.ValidateDefinitionFile(definitionPath);
+                            if (pathError != null) throw new ToolFailure(pathError);
+                            copy["definitionPath"] = definitionPath;
+                        }
+                    }
                     return await WriteAsync("create_family", copy, ct, ToolArgs.Bool(args, "dryRun")).ConfigureAwait(false);
                 });
 

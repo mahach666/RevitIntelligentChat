@@ -739,12 +739,16 @@ namespace RevitIntelligentChat.Plugin.Revit
                             if (donorConn == null) throw new ToolFailure("Donor branch pipe " + IdValue(donor.Id) + " has no connectors.");
                             var donorConnId = donorConn.Id;
                             var delta = branchOrigin - donorConn.Origin;
-                            var idsBefore = new HashSet<long>(new FilteredElementCollector(doc).WhereElementIsNotElementType().ToElementIds().Select(IdValue));
+                            HashSet<long> idsBefore;
+                            using (var collector = new FilteredElementCollector(doc))
+                                idsBefore = new HashSet<long>(collector.WhereElementIsNotElementType().ToElementIds().Select(IdValue));
                             var copied = ElementTransformUtils.CopyElement(doc, donor.Id, delta);
                             if (copied == null || copied.Count == 0) throw new ToolFailure("Revit did not copy the donor branch pipe.");
                             var tmpId = IdValue(copied.First());
                             doc.Regenerate();
-                            var companionIds = new FilteredElementCollector(doc).WhereElementIsNotElementType().ToElementIds().Select(IdValue).Where(id => id != tmpId && !idsBefore.Contains(id)).ToList();
+                            List<long> companionIds;
+                            using (var collector = new FilteredElementCollector(doc))
+                                companionIds = collector.WhereElementIsNotElementType().ToElementIds().Select(IdValue).Where(id => id != tmpId && !idsBefore.Contains(id)).ToList();
                             foreach (var cid in companionIds)
                             {
                                 try

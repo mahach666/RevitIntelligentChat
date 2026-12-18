@@ -78,11 +78,14 @@ namespace RevitIntelligentChat.Plugin.Revit
             if (items.Count > 15) lines.Add("... and " + (items.Count - 15) + " more fittings");
             lines.Insert(0, "Create/use family \"" + targetFamilyName + "\" at " + familyFilePath + " with " + specs.Count + " fixed takeoff type(s)");
             lines.Insert(1, "Switch " + items.Count + " existing takeoff fitting(s) by ChangeTypeId, preserving trunk tap and branch connections");
+            if (File.Exists(familyFilePath))
+                lines.Add("WARNING: existing file will be overwritten when the fixed family is saved: " + familyFilePath);
             return Plan("Fix legacy takeoff fittings: " + items.Count, lines, new JObject
             {
                 ["sourceFamilyName"] = sourceFamilyName,
                 ["familyFilePath"] = familyFilePath,
                 ["familyName"] = targetFamilyName,
+                ["overwriteParameterValues"] = Bool(args, "overwriteParameterValues", false),
                 ["items"] = payloadItems,
             });
         }
@@ -93,6 +96,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             var sourceFamilyName = (string)payload["sourceFamilyName"] ?? "";
             var familyFilePath = (string)payload["familyFilePath"];
             var targetFamilyName = (string)payload["familyName"] ?? Path.GetFileNameWithoutExtension(familyFilePath);
+            var overwriteParameterValues = payload["overwriteParameterValues"] != null && (bool)payload["overwriteParameterValues"];
             var items = ((payload["items"] as JArray) ?? new JArray()).Cast<JObject>().ToList();
             var specs = new Dictionary<string, LegacyTakeoffSpec>(StringComparer.Ordinal);
             foreach (var item in items)
@@ -192,7 +196,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 Family loaded = null;
                 InTransaction(doc, "RevitIntelligentChat: load fixed takeoff family", () =>
                 {
-                    doc.LoadFamily(familyFilePath, new PermissiveFamilyLoadOptions(), out loaded);
+                    doc.LoadFamily(familyFilePath, new PermissiveFamilyLoadOptions(overwriteParameterValues), out loaded);
                     return 0;
                 }, out lwarnings);
                 foreach (var w in lwarnings.Take(20)) if (warnings.Count < 50 && !warnings.Contains(w)) warnings.Add(w);

@@ -24,7 +24,7 @@ namespace RevitIntelligentChat.Core.Revit
                 ToolArgs.Schema(new JObject
                 {
                     ["action"] = Enum("Operation", "bind", "unbind"),
-                    ["sharedParametersFile"] = Str("Path to the shared parameters file (.txt); created if missing"),
+                    ["sharedParametersFile"] = Str("Path to the shared parameters file (.txt); required for action=bind, created if missing"),
                     ["groupName"] = Str("Definition group in the shared parameter file (default RevitIntelligentChat)"),
                     ["parameters"] = Array(Object(new[]
                     {
@@ -44,9 +44,18 @@ namespace RevitIntelligentChat.Core.Revit
                 async (args, ct) =>
                 {
                     var copy = (JObject)args.DeepClone();
-                    var action = args["action"] != null ? args["action"].ToString().Trim().ToLowerInvariant() : "bind";
-                    if (action != "unbind")
-                        copy["sharedParametersFile"] = await AuthorizeWriteFileAsync((string)copy["sharedParametersFile"], ct).ConfigureAwait(false);
+                    var action = args["action"] != null ? args["action"].ToString().Trim().ToLowerInvariant() : "";
+                    if (action.Length == 0)
+                        throw new ToolFailure("Argument \"action\" is not specified.");
+                    if (action != "bind" && action != "unbind")
+                        throw new ToolFailure("action must be bind or unbind.");
+                    if (action == "bind")
+                    {
+                        var file = copy["sharedParametersFile"] != null && copy["sharedParametersFile"].Type != JTokenType.Null ? copy["sharedParametersFile"].ToString() : null;
+                        if (string.IsNullOrWhiteSpace(file))
+                            throw new ToolFailure("sharedParametersFile is required for action=bind.");
+                        copy["sharedParametersFile"] = await AuthorizeWriteFileAsync(file, ct).ConfigureAwait(false);
+                    }
                     return await WriteAsync("manage_project_parameters", copy, ct, ToolArgs.Bool(args, "dryRun")).ConfigureAwait(false);
                 });
         }

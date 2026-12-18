@@ -28,7 +28,7 @@ namespace RevitIntelligentChat.Core.Revit
             ToolServerName = "revit",
             AutomationPrefix = "RevitChat",
             SecretEnvironmentPrefixes = new string[0],
-            // “No confirmations” is available only if the user explicitly enabled it in settings; deletion, purging, saving and export still use a card.
+            // “No confirmations” is available only if the user explicitly enabled it in settings; deletion, purging, saving, file writes and export still use a card.
             OfferUnattendedWrites = true,
             ToolGroups = RevitToolGroups.Declared,
             SystemPrompt = RevitPrompt.System,
@@ -43,7 +43,7 @@ namespace RevitIntelligentChat.Core.Revit
                 ContextFallback = "Revit model",
                 AccessHostName = "Revit",
                 AccessHostLine = "The agent sees and changes the active Revit model on your behalf.",
-                WriteOnNotice = "Writing is on: the agent can change the Revit model. Every change is confirmed with a card; deletion, saving of files and export are always confirmed.",
+                WriteOnNotice = "Writing is on: the agent can change the Revit model. Every change is confirmed with a card; deletion, file writes, saving of files and export are always confirmed.",
                 WriteOffNotice = "“Read only” mode: the agent has no tools that change the model.",
                 WriteConfirmationNote = "Any change to the Revit model happens only after your confirmation.",
                 AllowedContextLabel = "Revit models where the chat is allowed (names separated by commas; empty: any model)",

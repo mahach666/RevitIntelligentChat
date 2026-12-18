@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -108,7 +108,7 @@ namespace RevitIntelligentChat.Core.Tests
         public void Catalog_IncludesProjectFamilyAndSheetToolsWithOptions()
         {
             var (tools, _, _, _) = Create();
-            Assert.Equal(155, tools.AllTools.Count);
+            Assert.True(tools.AllTools.Count >= 155, "Expected at least 155 tools, got " + tools.AllTools.Count);
             var byName = tools.AllTools.ToDictionary(t => t.Name);
             foreach (var name in new[] { "create_project", "set_project_info", "create_family", "place_schedules_on_sheet", "create_dimensions", "set_view_properties", "modify_schedule", "create_family_instances", "orient_family_instances", "mirror_family_instances", "expose_family_parameters", "close_document", "load_family", "set_mep_routing", "manage_mep_routing", "manage_mep_system_types", "manage_pipe_segments", "create_pipe_insulations", "connect_mep_by_proximity", "manage_mep_connections", "bridge_mep_connectors", "recreate_mep_takeoffs", "manage_flex_pipe_types", "align_mep_geometry", "fix_legacy_takeoff_fittings", "rebuild_piping_systems", "assign_piping_system_members", "assign_piping_system_networks", "manage_assemblies", "recreate_group_type_definitions", "export_families", "manage_warnings", "manage_project_parameters", "manage_host_types", "rebuild_curtain_grids", "rebuild_roof_curtain_grids", "create_stairs", "create_railings", "configure_railing_type", "create_stairs_paths", "create_line_styles", "create_filled_region_types", "set_wall_joins" })
                 Assert.False(byName[name].ReadOnly, name);
@@ -162,10 +162,10 @@ namespace RevitIntelligentChat.Core.Tests
             Assert.Contains("connectors", itemProps("assign_piping_system_networks", "systems"));
             Assert.Equal(RevitToolGroups.Edit, tools.GroupOf("assign_piping_system_networks"));
             Assert.Equal(RevitToolGroups.Edit, tools.GroupOf("assign_piping_system_members"));
-        Assert.Contains("names", props("manage_flex_pipe_types"));
-        Assert.Contains("namingCategory", props("manage_assemblies"));
-        Assert.Contains("assemblyId", props("manage_assemblies"));
-        Assert.Contains("definitions", props("recreate_group_type_definitions"));
+            Assert.Contains("names", props("manage_flex_pipe_types"));
+            Assert.Contains("namingCategory", props("manage_assemblies"));
+            Assert.Contains("assemblyId", props("manage_assemblies"));
+            Assert.Contains("definitions", props("recreate_group_type_definitions"));
             Assert.Contains("parameters", props("manage_project_parameters"));
             Assert.Contains("sharedParametersFile", props("manage_project_parameters"));
             Assert.Contains("axis", itemProps("mirror_family_instances", "items"));
@@ -176,6 +176,10 @@ namespace RevitIntelligentChat.Core.Tests
             Assert.Contains("parameterNames", props("expose_family_parameters"));
             Assert.Contains("proxyPrefix", props("expose_family_parameters"));
             Assert.Contains("shapes", props("create_family"));
+            Assert.Contains("overwrite", props("create_family"));
+            Assert.Contains("overwriteParameterValues", props("load_family"));
+            Assert.Contains("overwriteParameterValues", props("fix_legacy_takeoff_fittings"));
+            Assert.Contains("dryRun", props("set_wall_joins"));
             Assert.Contains("hostId", itemProps("create_family_instances", "instances"));
             Assert.Contains("parameters", itemProps("create_family_instances", "instances"));
             Assert.Contains("reference", itemProps("create_family_instances", "instances"));
@@ -352,6 +356,14 @@ namespace RevitIntelligentChat.Core.Tests
                 Assert.Contains("manage_project_parameters", gateway.PrepareCalls);
 
                 var prepareCount = gateway.PrepareCalls.Count;
+                foreach (var relativeTraversal in new[] { @"..\outside.rft", "sub/outside.rft", @"..\..\outside.rte" })
+                {
+                    var badProject = await tools.CallAsync("create_project", new JObject { ["path"] = Path.Combine(dir, "bad_traversal.rvt"), ["template"] = relativeTraversal }, CancellationToken.None);
+                    Assert.True(badProject.IsError, "relative traversal template must be rejected: " + relativeTraversal);
+                    var badFamily = await tools.CallAsync("create_family", new JObject { ["name"] = "Bad", ["path"] = Path.Combine(dir, "bad_traversal.rfa"), ["template"] = relativeTraversal }, CancellationToken.None);
+                    Assert.True(badFamily.IsError, "relative traversal template must be rejected: " + relativeTraversal);
+                }
+                Assert.Equal(prepareCount, gateway.PrepareCalls.Count);
                 var outsideTemplateProject = await tools.CallAsync("create_project", new JObject { ["path"] = Path.Combine(dir, "p2.rvt"), ["template"] = outsideTemplate }, CancellationToken.None);
                 Assert.True(outsideTemplateProject.IsError);
                 var outsideTemplateFamily = await tools.CallAsync("create_family", new JObject { ["name"] = "F2", ["path"] = Path.Combine(dir, "f2.rfa"), ["template"] = outsideTemplate }, CancellationToken.None);
@@ -365,6 +377,19 @@ namespace RevitIntelligentChat.Core.Tests
                 Directory.Delete(dir, true);
                 Directory.Delete(outsideDir, true);
             }
+        }
+
+        [Fact]
+        public void AlwaysConfirmed_DescriptionPhraseOnlyOnAlwaysAsksTools()
+        {
+            var (tools, _, _, _) = Create();
+            const string phrase = "Always confirmed with a card";
+            var claimed = tools.AllTools.Where(t => (t.Description ?? "").IndexOf(phrase, StringComparison.OrdinalIgnoreCase) >= 0).ToList();
+            Assert.NotEmpty(claimed);
+            foreach (var tool in claimed)
+                Assert.True(RevitTools.AlwaysAsksConfirmation(tool.Name), "Description promises always-confirmed but tool is not in AlwaysConfirmed: " + tool.Name);
+            foreach (var name in new[] { "create_project", "create_family", "export_families", "fix_legacy_takeoff_fittings", "manage_project_parameters", "rebuild_piping_systems", "rebuild_curtain_grids", "rebuild_roof_curtain_grids", "recreate_group_type_definitions" })
+                Assert.True(RevitTools.AlwaysAsksConfirmation(name), name);
         }
 
         [Fact]

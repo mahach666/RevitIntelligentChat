@@ -37,7 +37,7 @@ namespace RevitIntelligentChat.Core.Revit
             new ChatToolGroup(Read, Loc.K("Read the Revit model: elements, parameters, views, sheets, schedules"),
                 Loc.K("Search and inspect elements and their parameters, categories, families and types, levels and grids, views, sheets, schedules, rooms, links and warnings. Read only."), true),
             new ChatToolGroup(Edit, Loc.K("Change the Revit model: parameters, move, copy, delete, create elements"),
-                Loc.K("Write tools are visible only when “Ask first” or “No confirmations” is chosen under the input box. Every change is confirmed with a card; deletion and purging are always confirmed. Revit transactions allow Ctrl+Z for the last change."), true),
+                Loc.K("Write tools are visible only when “Ask first” or “No confirmations” is chosen under the input box. Every change is confirmed with a card; deletion, purging and destructive rebuilds are always confirmed. Revit transactions allow Ctrl+Z for the last change; multi-step tools may need several undo steps."), true),
             new ChatToolGroup(Documentation, Loc.K("Drawings: views, templates, filters, tags, dimensions, sheets, schedules"),
                 Loc.K("Create and configure views, view templates and filters, visibility and graphic overrides, annotations, sheets, viewports and schedules. Every change is confirmed with a card."), true),
             new ChatToolGroup(Families, Loc.K("Families and types: load, duplicate, rename, audit"),

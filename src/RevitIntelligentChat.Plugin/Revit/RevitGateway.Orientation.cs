@@ -92,15 +92,20 @@ namespace RevitIntelligentChat.Plugin.Revit
                 if (item["basisX"] != null && item["basisY"] != null && item["basisZ"] != null)
                 {
                     var bx = NormalizeVector(ToXyz(item["basisX"]));
-                    var by = NormalizeVector(ToXyz(item["basisY"]));
-                    var bz = NormalizeVector(ToXyz(item["basisZ"]));
-                    if (bx == null || by == null || bz == null)
+                    var byRaw = NormalizeVector(ToXyz(item["basisY"]));
+                    var bzRaw = NormalizeVector(ToXyz(item["basisZ"]));
+                    if (bx == null || byRaw == null || bzRaw == null)
                         throw new ToolFailure("Basis vectors must be non-zero.");
-                    if (Math.Abs(bx.DotProduct(by)) > 0.01 || Math.Abs(bx.DotProduct(bz)) > 0.01 || Math.Abs(by.DotProduct(bz)) > 0.01)
+                    if (Math.Abs(bx.DotProduct(byRaw)) > 1e-3 || Math.Abs(bx.DotProduct(bzRaw)) > 1e-3 || Math.Abs(byRaw.DotProduct(bzRaw)) > 1e-3)
                         throw new ToolFailure("Basis vectors must be mutually perpendicular.");
-                    var det = bx.X * (by.Y * bz.Z - by.Z * bz.Y) - bx.Y * (by.X * bz.Z - by.Z * bz.X) + bx.Z * (by.X * bz.Y - by.Y * bz.X);
-                    if (det < 0.9)
+                    var handed = bx.DotProduct(byRaw.CrossProduct(bzRaw));
+                    if (handed < 0.999)
                         throw new ToolFailure("Basis vectors must form a right-handed frame.");
+                    // Gram-Schmidt removes small rounding error so the matrix is an exact rotation frame.
+                    var by = NormalizeVector(byRaw - bx * bx.DotProduct(byRaw));
+                    if (by == null)
+                        throw new ToolFailure("Basis vectors must be mutually perpendicular.");
+                    var bz = bx.CrossProduct(by);
                     entry["basisX"] = PointJson(bx);
                     entry["basisY"] = PointJson(by);
                     entry["basisZ"] = PointJson(bz);
@@ -109,7 +114,10 @@ namespace RevitIntelligentChat.Plugin.Revit
                 }
                 else if (item["rotationDeg"] != null)
                 {
-                    var deg = (double)item["rotationDeg"];
+                    var degOpt = OptNum(item, "rotationDeg");
+                    if (!degOpt.HasValue)
+                        throw new ToolFailure("rotationDeg must be a number.");
+                    var deg = degOpt.Value;
                     var rad = deg * Math.PI / 180.0;
                     entry["basisX"] = PointJson(new XYZ(Math.Cos(rad), Math.Sin(rad), 0));
                     entry["basisY"] = PointJson(new XYZ(-Math.Sin(rad), Math.Cos(rad), 0));
@@ -255,10 +263,19 @@ namespace RevitIntelligentChat.Plugin.Revit
                 try { options.SetDelayedMiniWarnings(false); } catch (Exception) { }
                 tx.SetFailureHandlingOptions(options);
                 tx.Start();
+                var bodyFailed = false;
                 try { body(); }
-                catch (Exception ex) { col.Errors.Add("EX: " + ex.Message); }
-                try { status = tx.GetStatus() == TransactionStatus.Started ? tx.Commit() : tx.GetStatus(); }
-                catch (Exception ex) { col.Errors.Add("COMMIT: " + ex.Message); status = tx.GetStatus(); }
+                catch (Exception ex) { col.Errors.Add("EX: " + ex.Message); bodyFailed = true; }
+                if (bodyFailed)
+                {
+                    try { if (tx.GetStatus() == TransactionStatus.Started) tx.RollBack(); } catch (Exception) { }
+                    status = TransactionStatus.RolledBack;
+                }
+                else
+                {
+                    try { status = tx.GetStatus() == TransactionStatus.Started ? tx.Commit() : tx.GetStatus(); }
+                    catch (Exception ex) { col.Errors.Add("COMMIT: " + ex.Message); status = tx.GetStatus(); }
+                }
                 if (tx.GetStatus() == TransactionStatus.Started || tx.GetStatus() == TransactionStatus.Pending)
                 {
                     try { tx.RollBack(); } catch (Exception) { }
@@ -327,7 +344,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 {
                     var match = FindParameter(doc, fi0, prop.Name);
                     var p = match != null ? match.Parameter : null;
-                    if (p == null || p.IsReadOnly || match.Owner != fi0)
+                    if (p == null || p.IsReadOnly || match.Owner == null || match.Owner.Id != fi0.Id)
                     {
                         problems.Add(new JObject { ["elementId"] = id, ["reason"] = "temporary parameter \"" + prop.Name + "\" was not found as a writable instance parameter" });
                         missing = true; break;
@@ -384,6 +401,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 }
             }
             work = work.Where(w => w.Item3 == null).ToList();
+            var failedElements = new HashSet<long>();
             Action<int, int> processRange = null;
             processRange = (lo, hi) =>
             {
@@ -391,6 +409,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 var col = new RevitFailureCollector();
                 var added = 0;
                 var lastError = "";
+                var bodyFailed = false;
                 var status = TransactionStatus.Uninitialized;
                 using (var tx = new Transaction(doc, "RevitIntelligentChat: mirror family instances"))
                 {
@@ -406,27 +425,55 @@ namespace RevitIntelligentChat.Plugin.Revit
                         for (var k = lo; k < hi; k++)
                         {
                             var id = work[k].Item1;
-                            var fi = doc.GetElement(MakeId(id)) as FamilyInstance;
-                            if (fi == null) { lastError = "FamilyInstance no longer exists"; continue; }
-                            var normal = work[k].Item2;
-                            var plane = Plane.CreateByNormalAndOrigin(normal, fi.GetTransform().Origin);
-                            ElementTransformUtils.MirrorElements(doc, new List<ElementId> { fi.Id }, plane, false);
-                            added++;
+                            if (failedElements.Contains(id))
+                                continue;
+                            try
+                            {
+                                var fi = doc.GetElement(MakeId(id)) as FamilyInstance;
+                                if (fi == null)
+                                {
+                                    lastError = "FamilyInstance no longer exists";
+                                    failedElements.Add(id);
+                                    if (problems.Count < 200)
+                                        problems.Add(new JObject { ["elementId"] = id, ["reason"] = lastError });
+                                    continue;
+                                }
+                                var normal = work[k].Item2;
+                                var plane = Plane.CreateByNormalAndOrigin(normal, fi.GetTransform().Origin);
+                                ElementTransformUtils.MirrorElements(doc, new List<ElementId> { fi.Id }, plane, false);
+                                added++;
+                            }
+                            catch (Exception ex)
+                            {
+                                lastError = ex.Message;
+                                failedElements.Add(id);
+                                if (problems.Count < 200)
+                                    problems.Add(new JObject { ["elementId"] = id, ["reason"] = "mirror rejected by Revit: " + ex.Message });
+                            }
                         }
                     }
                     catch (Exception ex)
                     {
                         lastError = ex.Message;
                         col.Errors.Add("EX: " + ex.Message);
+                        bodyFailed = true;
                     }
-                    try
+                    if (bodyFailed)
                     {
-                        status = tx.GetStatus() == TransactionStatus.Started ? tx.Commit() : tx.GetStatus();
+                        try { if (tx.GetStatus() == TransactionStatus.Started) tx.RollBack(); } catch (Exception) { }
+                        status = TransactionStatus.RolledBack;
                     }
-                    catch (Exception ex)
+                    else
                     {
-                        col.Errors.Add("COMMIT: " + ex.Message);
-                        status = tx.GetStatus();
+                        try
+                        {
+                            status = tx.GetStatus() == TransactionStatus.Started ? tx.Commit() : tx.GetStatus();
+                        }
+                        catch (Exception ex)
+                        {
+                            col.Errors.Add("COMMIT: " + ex.Message);
+                            status = tx.GetStatus();
+                        }
                     }
                     if (tx.GetStatus() == TransactionStatus.Started || tx.GetStatus() == TransactionStatus.Pending)
                     {
@@ -443,10 +490,11 @@ namespace RevitIntelligentChat.Plugin.Revit
                 }
                 if (hi - lo <= 1)
                 {
-                    if (problems.Count < 200)
+                    if (problems.Count < 200 && !failedElements.Contains(work[lo].Item1))
                     {
                         var reason = col.Errors.Count > 0 ? string.Join("; ", col.Errors.Take(2)) : (lastError.Length > 0 ? lastError : "transaction rolled back (" + status + ")");
                         problems.Add(new JObject { ["elementId"] = work[lo].Item1, ["reason"] = "mirror rejected by Revit: " + reason });
+                        failedElements.Add(work[lo].Item1);
                     }
                     return;
                 }

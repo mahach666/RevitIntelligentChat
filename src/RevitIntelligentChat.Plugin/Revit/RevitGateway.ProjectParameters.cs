@@ -251,7 +251,7 @@ namespace RevitIntelligentChat.Plugin.Revit
         private RevitWritePlan PrepareManageProjectParameters(UIApplication app, JObject args)
         {
             var doc = RequireDoc(app);
-            var action = (RequiredStr(args, "action") ?? "bind").ToLowerInvariant();
+            var action = RequiredStr(args, "action").ToLowerInvariant();
             if (action == "unbind")
             {
                 var names = Strings(args, "names").Select(n => (n ?? "").Trim()).Where(n => n.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
@@ -269,8 +269,6 @@ namespace RevitIntelligentChat.Plugin.Revit
             if (action != "bind")
                 throw new ToolFailure("action must be bind or unbind.");
             var file = RequiredStr(args, "sharedParametersFile");
-            if (string.IsNullOrWhiteSpace(file))
-                throw new ToolFailure("sharedParametersFile is required.");
             file = Path.GetFullPath(file);
             var groupName = Str(args, "groupName", "RevitIntelligentChat");
             var specs = Objects(args, "parameters").ToList();

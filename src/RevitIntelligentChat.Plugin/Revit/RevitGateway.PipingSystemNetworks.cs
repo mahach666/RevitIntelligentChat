@@ -21,10 +21,7 @@ namespace RevitIntelligentChat.Plugin.Revit
         {
             var list = _pipingNetworkSoftErrors;
             if (list == null)
-            {
-                list = new List<string>();
-                _pipingNetworkSoftErrors = list;
-            }
+                return; // soft errors are collected only during ApplyAssignPipingSystemNetworks
             var message = ex == null ? "unknown error" : ex.GetType().Name + ": " + ex.Message;
             if (!list.Contains(message) && list.Count < 50) list.Add(message);
         }
@@ -625,6 +622,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             var results = new JArray();
             var problems = new JArray();
             var allWarnings = new List<string>();
+            var allComponentElementIds = new HashSet<long>();
             var typeByName = new Dictionary<string, ElementId>(StringComparer.Ordinal);
             var typeClassByName = new Dictionary<string, MEPSystemClassification>(StringComparer.Ordinal);
             foreach (var t in new FilteredElementCollector(doc).OfClass(typeof(PipingSystemType)).Cast<PipingSystemType>())
@@ -687,7 +685,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                             if (me == null) throw new ToolFailure("Member element " + mid + " was not found.");
                             foreach (var c in PipingNetworkPipingConnectors(me))
                             {
-                                if (connectorKeys.Count > 0 && !connectorKeys.Contains(mid + ":" + c.Id) && !memberIds.Contains(mid)) continue;
+                                if (connectorKeys.Count > 0 && !connectorKeys.Contains(mid + ":" + c.Id)) continue;
                                 MEPSystem ms = null;
                                 try { ms = c.MEPSystem; } catch (Exception ex) { SoftCatch(ex); }
                                 if (ms != null && !string.Equals(ms.Name, name, StringComparison.Ordinal))
@@ -711,11 +709,13 @@ namespace RevitIntelligentChat.Plugin.Revit
                         var blockedComponents = plannedComponents.Where(c => c.HasBoundary).ToList();
                         if (components.Count == 0)
                             throw new ToolFailure("Every requested network component has connected piping boundary connection(s) to elements outside the group (" + boundaryPairs.Count + " boundary pair(s)). Revit propagates a PipingSystem through physically connected networks and restoring the connections after creation merges the systems; include the connected elements in the same system or leave this mixed legacy network as a shell. First: " + (boundaryPairs.Count > 0 ? boundaryPairs[0].ToString(Newtonsoft.Json.Formatting.None) : "(none)"));
+                        var blockedBoundaryPairs = new JArray();
                         if (blockedComponents.Count > 0)
-                        if (components.Count == 0) throw new ToolFailure("No network components were found for system \"" + name + "\".");
-                        for (int ci = 0; ci < components.Count; ci++)
                         {
-                            var cp = components[ci];
+                            var blockedElementSet = new HashSet<long>(blockedComponents.SelectMany(c => c.ComponentElements));
+                            foreach (JObject bp in boundaryPairs.Cast<JObject>())
+                                if (blockedElementSet.Contains((long)bp["elementId"]))
+                                    blockedBoundaryPairs.Add(bp.DeepClone());
                         }
                         step = "fixtureSymbol";
                         FamilySymbol symbol;
@@ -956,6 +956,12 @@ namespace RevitIntelligentChat.Plugin.Revit
                             ["brokenPairs"] = brokenPairs,
                             ["oldSystemIds"] = oldIds,
                             ["componentElements"] = new JArray(components.SelectMany(c => c.ComponentElements).Distinct().Cast<object>().ToArray()),
+                            ["blockedComponents"] = new JArray(blockedComponents.Select(c => (object)new JObject
+                            {
+                                ["elementIds"] = ToJArray(c.ComponentElements),
+                                ["memberElementIds"] = ToJArray(c.MemberElements),
+                            }).ToArray()),
+                            ["blockedBoundaryPairs"] = blockedBoundaryPairs,
                         };
                         return result;
                     }, out var tx1Warnings, deleteAllWarnings: true);
@@ -966,6 +972,13 @@ namespace RevitIntelligentChat.Plugin.Revit
                     var tempLinksList = ((JArray)tx1["tempLinks"]).Cast<JObject>().ToList();
                     var brokenPairsList = ((JArray)tx1["brokenPairs"]).Cast<JObject>().ToList();
                     var componentElementIds = ((JArray)tx1["componentElements"]).Select(t => (long)t).ToList();
+                    var tx1Blocked = (tx1["blockedComponents"] as JArray) ?? new JArray();
+                    if (tx1Blocked.Count > 0)
+                    {
+                        var blockedText = "System \"" + name + "\": skipped " + tx1Blocked.Count + " network component(s) with connected piping boundaries outside the group (elements: "
+                            + string.Join(", ", tx1Blocked.Cast<JObject>().SelectMany(c => (c["elementIds"] as JArray) ?? new JArray()).Take(20)) + "); see blockedComponents/blockedBoundaryPairs.";
+                        if (!allWarnings.Contains(blockedText)) allWarnings.Add(blockedText);
+                    }
                     // Transaction 2: remove temporary fixtures/reference planes and restore temporarily broken original pairs.
                     step = "cleanup";
                     var tx2 = InTransaction(doc, "RevitIntelligentChat: finalize piping network system " + name, () =>
@@ -1018,43 +1031,86 @@ namespace RevitIntelligentChat.Plugin.Revit
                         throw new ToolFailure("Revit did not apply the piping network transaction group (" + groupStatus + ").");
                     try { group.Dispose(); } catch (Exception) { }
                     group = null;
-                    // Remove automatic piping systems Revit spawned for components/temp fixtures that could not
-                    // stay attached to the target system; their elements return to the unassigned state.
+                    allComponentElementIds.UnionWith(componentElementIds);
+                    // Remove only automatic stray systems that are empty or contain only this call's component elements;
+                    // systems with other content are left untouched.
                     step = "removeStraySystems";
                     var strayIds = new List<long>();
+                    var straySkippedIds = new List<long>();
+                    var componentElementSet = new HashSet<long>(componentElementIds);
                     foreach (var ps in new FilteredElementCollector(doc).OfClass(typeof(PipingSystem)).Cast<PipingSystem>())
                     {
                         var sid = IdValue(ps.Id);
-                        if (!existingSystemIds.Contains(sid) && sid != createdSystemId) strayIds.Add(sid);
+                        if (existingSystemIds.Contains(sid) || sid == createdSystemId) continue;
+                        var safe = false;
+                        try
+                        {
+                            var elements = new List<long>();
+                            foreach (Element element in ps.Elements)
+                                if (element != null) elements.Add(IdValue(element.Id));
+                            safe = elements.Count == 0 || elements.All(componentElementSet.Contains);
+                        }
+                        catch (Exception ex) { SoftCatch(ex); }
+                        if (safe) strayIds.Add(sid);
+                        else straySkippedIds.Add(sid);
                     }
                     JObject strayResult = null;
-                    if (strayIds.Count > 0)
+                    if (strayIds.Count > 0 || straySkippedIds.Count > 0)
                     {
                         try
                         {
                             strayResult = InTransaction(doc, "RevitIntelligentChat: remove stray piping systems", () =>
                             {
-                                int removed = 0;
+                                var deletedStrayIds = new List<long>();
                                 foreach (var sid in strayIds)
                                 {
                                     var sp = doc.GetElement(MakeId(sid));
                                     if (sp == null) continue;
-                                    try { doc.Delete(sp.Id); removed++; } catch (Exception ex) { SoftCatch(ex); }
+                                    try { doc.Delete(sp.Id); deletedStrayIds.Add(sid); } catch (Exception ex) { SoftCatch(ex); }
                                 }
-                                return new JObject { ["detected"] = strayIds.Count, ["removed"] = removed, ["ids"] = new JArray(strayIds.Cast<object>().ToArray()) };
+                                return new JObject
+                                {
+                                    ["detected"] = strayIds.Count + straySkippedIds.Count,
+                                    ["removed"] = deletedStrayIds.Count,
+                                    ["ids"] = ToJArray(deletedStrayIds),
+                                    ["skipped"] = ToJArray(straySkippedIds),
+                                };
                             }, out var tx3Warnings, deleteAllWarnings: true);
                             allWarnings.AddRange(tx3Warnings ?? new List<string>());
                         }
-                        catch (Exception ex) { strayResult = new JObject { ["detected"] = strayIds.Count, ["error"] = ex.Message }; }
+                        catch (Exception ex)
+                        {
+                            strayResult = new JObject
+                            {
+                                ["detected"] = strayIds.Count + straySkippedIds.Count,
+                                ["removed"] = 0,
+                                ["ids"] = new JArray(),
+                                ["skipped"] = ToJArray(straySkippedIds),
+                                ["error"] = ex.Message,
+                            };
+                        }
                     }
                     // Verify after all transactions have committed.
                     step = "verify";
                     var finalSys = doc.GetElement(MakeId(createdSystemId)) as PipingSystem;
                     var result = new JObject { ["name"] = name };
-                    if (strayResult != null) result["straySystems"] = new JObject { ["detected"] = strayResult["detected"], ["removed"] = strayResult["removed"], ["error"] = strayResult["error"] };
+                    if (strayResult != null)
+                    {
+                        var straySummary = new JObject
+                        {
+                            ["detected"] = strayResult["detected"],
+                            ["removed"] = strayResult["removed"],
+                            ["ids"] = strayResult["ids"] ?? new JArray(),
+                            ["skipped"] = strayResult["skipped"] ?? new JArray(),
+                        };
+                        if (strayResult["error"] != null) straySummary["error"] = strayResult["error"];
+                        result["straySystems"] = straySummary;
+                    }
                     result["components"] = tx1["components"];
                     result["requestedElements"] = memberIds.Count;
                     result["oldSystemIds"] = tx1["oldSystemIds"];
+                    result["blockedComponents"] = tx1["blockedComponents"] ?? new JArray();
+                    result["blockedBoundaryPairs"] = tx1["blockedBoundaryPairs"] ?? new JArray();
                     result["cleanup"] = tx2;
                     if (finalSys == null)
                     {
@@ -1143,30 +1199,58 @@ namespace RevitIntelligentChat.Plugin.Revit
                 createdTargetIds.Add((long)rg["systemId"]);
             }
             var finalStrayIds = new List<long>();
+            var finalSkippedIds = new List<long>();
             foreach (var ps in new FilteredElementCollector(doc).OfClass(typeof(PipingSystem)).Cast<PipingSystem>())
             {
                 var sid = IdValue(ps.Id);
-                if (!baselineSystemIds.Contains(sid) && !createdTargetIds.Contains(sid)) finalStrayIds.Add(sid);
+                if (baselineSystemIds.Contains(sid) || createdTargetIds.Contains(sid)) continue;
+                var safe = false;
+                try
+                {
+                    var elements = new List<long>();
+                    foreach (Element element in ps.Elements)
+                        if (element != null) elements.Add(IdValue(element.Id));
+                    safe = elements.Count == 0 || elements.All(allComponentElementIds.Contains);
+                }
+                catch (Exception ex) { SoftCatch(ex); }
+                if (safe) finalStrayIds.Add(sid);
+                else finalSkippedIds.Add(sid);
             }
             JObject finalStrayResult = null;
-            if (finalStrayIds.Count > 0)
+            if (finalStrayIds.Count > 0 || finalSkippedIds.Count > 0)
             {
                 try
                 {
                     finalStrayResult = InTransaction(doc, "RevitIntelligentChat: final stray piping system cleanup", () =>
                     {
-                        int removed = 0;
+                        var deletedFinalIds = new List<long>();
                         foreach (var sid in finalStrayIds)
                         {
                             var sp = doc.GetElement(MakeId(sid));
                             if (sp == null) continue;
-                            try { doc.Delete(sp.Id); removed++; } catch (Exception ex) { SoftCatch(ex); }
+                            try { doc.Delete(sp.Id); deletedFinalIds.Add(sid); } catch (Exception ex) { SoftCatch(ex); }
                         }
-                        return new JObject { ["detected"] = finalStrayIds.Count, ["removed"] = removed };
+                        return new JObject
+                        {
+                            ["detected"] = finalStrayIds.Count + finalSkippedIds.Count,
+                            ["removed"] = deletedFinalIds.Count,
+                            ["ids"] = ToJArray(deletedFinalIds),
+                            ["skipped"] = ToJArray(finalSkippedIds),
+                        };
                     }, out var fsWarnings, deleteAllWarnings: true);
                     allWarnings.AddRange(fsWarnings ?? new List<string>());
                 }
-                catch (Exception ex) { finalStrayResult = new JObject { ["detected"] = finalStrayIds.Count, ["error"] = ex.Message }; }
+                catch (Exception ex)
+                {
+                    finalStrayResult = new JObject
+                    {
+                        ["detected"] = finalStrayIds.Count + finalSkippedIds.Count,
+                        ["removed"] = 0,
+                        ["ids"] = new JArray(),
+                        ["skipped"] = ToJArray(finalSkippedIds),
+                        ["error"] = ex.Message,
+                    };
+                }
             }
             var softWarnings = _pipingNetworkSoftErrors;
             if (softWarnings != null)

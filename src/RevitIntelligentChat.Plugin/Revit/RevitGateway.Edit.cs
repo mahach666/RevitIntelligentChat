@@ -506,6 +506,9 @@ namespace RevitIntelligentChat.Plugin.Revit
                 throw new ToolFailure("None of the specified elements were found.");
             var lines = new List<string> { "Elements to delete: " + elements.Count };
             lines.AddRange(DescribeElements(doc, elements, 8));
+            var activeView = doc.ActiveView;
+            if (elements.Any(e => e is Level) || (activeView != null && elements.Any(e => e.Id == activeView.Id)))
+                lines.Add("Deleting the active level or active view switches Revit to another available view before deleting.");
             lines.Add("Along with the elements, Revit may delete dependent tags, dimensions, and hosted elements.");
             var payload = new JObject { ["elementIds"] = ToJArray(elements.Select(e => IdValue(e.Id))) };
             return Plan("Delete elements: " + elements.Count, lines, payload);
@@ -518,21 +521,30 @@ namespace RevitIntelligentChat.Plugin.Revit
             var deleted = new List<ElementId>();
             var problems = new JArray();
             var warnings = new List<string>();
+            var previousView = doc.ActiveView;
             var levelIdSet = new HashSet<long>(ids.Where(id => doc.GetElement(id) is Level).Select(IdValue));
-            if (levelIdSet.Count > 0 && app.ActiveUIDocument != null && doc.ActiveView != null)
+            var deletingActiveView = previousView != null && ids.Any(id => id == previousView.Id);
+            if (app.ActiveUIDocument != null && (deletingActiveView || levelIdSet.Count > 0))
             {
-                View active = doc.ActiveView;
                 Level activeLevel = null;
-                try { activeLevel = active.GenLevel; } catch (Exception) { }
-                if (activeLevel != null && levelIdSet.Contains(IdValue(activeLevel.Id)))
+                try { activeLevel = previousView != null ? previousView.GenLevel : null; } catch (Exception) { }
+                if (deletingActiveView || (activeLevel != null && levelIdSet.Contains(IdValue(activeLevel.Id))))
                 {
-                    var safe = new FilteredElementCollector(doc).OfClass(typeof(View3D)).Cast<View3D>()
-                        .FirstOrDefault(v => !v.IsTemplate)
-                        ?? new FilteredElementCollector(doc).OfClass(typeof(View)).Cast<View>()
-                            .FirstOrDefault(v => !v.IsTemplate && (v.GenLevel == null || !levelIdSet.Contains(IdValue(v.GenLevel.Id))));
+                    View safe = null;
+                    try
+                    {
+                        safe = new FilteredElementCollector(doc).OfClass(typeof(View3D)).Cast<View3D>()
+                            .FirstOrDefault(v => !v.IsTemplate && !ids.Any(id => IdValue(id) == IdValue(v.Id)));
+                        if (safe == null)
+                            safe = new FilteredElementCollector(doc).OfClass(typeof(View)).Cast<View>()
+                                .FirstOrDefault(v => !v.IsTemplate && !ids.Any(id => IdValue(id) == IdValue(v.Id)) && (v.GenLevel == null || !levelIdSet.Contains(IdValue(v.GenLevel.Id))));
+                    }
+                    catch (Exception)
+                    {
+                    }
                     if (safe != null)
                     {
-                        try { app.ActiveUIDocument.ActiveView = safe; } catch (Exception) { }
+                        try { app.ActiveUIDocument.ActiveView = safe; } catch (Exception ex) { warnings.Add("Could not switch away from the active view: " + ex.Message); }
                     }
                 }
             }
@@ -564,26 +576,46 @@ namespace RevitIntelligentChat.Plugin.Revit
                 // delete each element in its own transaction so independent deletions succeed and failures are reported per id.
                 foreach (var id in ids)
                 {
-                    var tx = new Transaction(doc, "RevitIntelligentChat: delete element");
-                    try
+                    using (var tx = new Transaction(doc, "RevitIntelligentChat: delete element"))
                     {
-                        var opt = tx.GetFailureHandlingOptions();
-                        opt.SetFailuresPreprocessor(new WarningClearPreprocessor());
-                        try { opt.SetForcedModalHandling(false); } catch (Exception) { }
-                        try { opt.SetClearAfterRollback(true); } catch (Exception) { }
-                        tx.SetFailureHandlingOptions(opt);
-                        tx.Start();
-                        var single = doc.Delete(id);
-                        if (single != null) deleted.AddRange(single);
-                        var status = tx.Commit();
-                        if (status != TransactionStatus.Committed)
-                            problems.Add(new JObject { ["elementId"] = IdValue(id), ["reason"] = "transaction status " + status });
+                        try
+                        {
+                            var opt = tx.GetFailureHandlingOptions();
+                            opt.SetFailuresPreprocessor(new WarningClearPreprocessor());
+                            try { opt.SetForcedModalHandling(false); } catch (Exception) { }
+                            try { opt.SetClearAfterRollback(true); } catch (Exception) { }
+                            tx.SetFailureHandlingOptions(opt);
+                            tx.Start();
+                            var single = doc.Delete(id);
+                            if (single != null) deleted.AddRange(single);
+                            var status = tx.Commit();
+                            if (status != TransactionStatus.Committed)
+                                problems.Add(new JObject { ["elementId"] = IdValue(id), ["reason"] = "transaction status " + status });
+                        }
+                        catch (Exception ex)
+                        {
+                            try { if (tx.GetStatus() == TransactionStatus.Started) tx.RollBack(); } catch (Exception) { }
+                            problems.Add(new JObject { ["elementId"] = IdValue(id), ["reason"] = ex.Message });
+                        }
                     }
-                    catch (Exception ex)
-                    {
-                        try { if (tx.GetStatus() == TransactionStatus.Started) tx.RollBack(); } catch (Exception) { }
-                        problems.Add(new JObject { ["elementId"] = IdValue(id), ["reason"] = ex.Message });
-                    }
+                }
+            }
+            if (previousView != null && app.ActiveUIDocument != null && previousView.IsValidObject)
+            {
+                var viewDeleted = deleted.Any(d => IdValue(d) == IdValue(previousView.Id));
+                var levelDeleted = false;
+                try
+                {
+                    var previousLevel = previousView.GenLevel;
+                    if (previousLevel != null)
+                        levelDeleted = deleted.Any(d => IdValue(d) == IdValue(previousLevel.Id));
+                }
+                catch (Exception)
+                {
+                }
+                if (!viewDeleted && !levelDeleted)
+                {
+                    try { app.ActiveUIDocument.ActiveView = previousView; } catch (Exception) { }
                 }
             }
             var result = new JObject
@@ -1088,24 +1120,32 @@ namespace RevitIntelligentChat.Plugin.Revit
             var action = (RequiredStr(args, "action") ?? "").Trim().ToLowerInvariant();
             if (action != "disallow" && action != "allow") throw new ToolFailure("action must be disallow or allow.");
             var ids = RequiredIds(args);
-            var elements = ResolveElements(doc, ids, false);
-            var wallIds = new List<long>();
             var ends = new List<int>();
             if (args["ends"] is JArray endsArr)
             {
                 foreach (var t in endsArr)
                 {
+                    if (t == null || t.Type == JTokenType.Null)
+                        throw new ToolFailure("Wall end index must be 0 or 1.");
                     int e;
-                    try { e = (int)t; } catch (Exception) { continue; }
+                    if (t.Type == JTokenType.Integer || t.Type == JTokenType.Float)
+                        e = (int)Math.Round(t.Value<double>());
+                    else if (!int.TryParse(t.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out e))
+                        throw new ToolFailure("Wall end index must be 0 or 1.");
                     if (e != 0 && e != 1) throw new ToolFailure("Wall end index must be 0 or 1.");
                     if (!ends.Contains(e)) ends.Add(e);
                 }
             }
             if (ends.Count == 0) { ends.Add(0); ends.Add(1); }
-            foreach (var el in elements)
+            var wallIds = new List<long>();
+            var skipped = new JArray();
+            foreach (var id in ids)
             {
-                var wall = el as Wall;
-                if (wall != null) wallIds.Add(IdValue(wall.Id));
+                var element = doc.GetElement(MakeId(id));
+                if (element is Wall wall)
+                    wallIds.Add(IdValue(wall.Id));
+                else
+                    skipped.Add(id);
             }
             if (wallIds.Count == 0) throw new ToolFailure("No walls were found among elementIds.");
             var payload = new JObject
@@ -1113,12 +1153,15 @@ namespace RevitIntelligentChat.Plugin.Revit
                 ["action"] = action,
                 ["wallIds"] = ToJArray(wallIds),
                 ["ends"] = ToJArray(ends.Select(x => (long)x)),
+                ["skipped"] = skipped,
             };
             var lines = new List<string>
             {
                 (action == "disallow" ? "Disallow" : "Allow") + " automatic end joins on " + wallIds.Count + " wall(s), ends: " + string.Join(", ", ends),
                 "Walls: " + string.Join(", ", wallIds.Take(10)) + (wallIds.Count > 10 ? " ..." : ""),
             };
+            if (skipped.Count > 0)
+                lines.Add("Skipped non-wall or missing element(s): " + string.Join(", ", skipped.Take(10)) + (skipped.Count > 10 ? " ..." : ""));
             return Plan("Wall end joins: " + action + " " + wallIds.Count, lines, payload);
         }
 
@@ -1154,7 +1197,13 @@ namespace RevitIntelligentChat.Plugin.Revit
                 }
                 return 0;
             }, out warnings);
-            var result = new JObject { ["applied"] = count > 0, ["action"] = action, ["changed"] = count };
+            var result = new JObject
+            {
+                ["applied"] = count > 0,
+                ["action"] = action,
+                ["changed"] = count,
+                ["skipped"] = payload["skipped"] != null ? payload["skipped"].DeepClone() : new JArray(),
+            };
             if (problems.Count > 0) result["problems"] = new JArray(problems.Take(50));
             AddWarnings(result, warnings);
             return result;
@@ -2939,6 +2988,11 @@ namespace RevitIntelligentChat.Plugin.Revit
             return instance;
         }
 
+        private static readonly HashSet<long> CenterLineCategoryIds = new HashSet<long>(
+            Enum.GetValues(typeof(BuiltInCategory)).Cast<BuiltInCategory>()
+                .Where(c => c.ToString().IndexOf("CenterLine", StringComparison.Ordinal) >= 0)
+                .Select(c => (long)c));
+
         private JObject ApplyRecreateGroupTypeDefinitions(UIApplication app, JObject payload)
         {
             var doc = RequireDoc(app);
@@ -2950,8 +3004,11 @@ namespace RevitIntelligentChat.Plugin.Revit
             {
                 var name = (string)def["name"] ?? "";
                 var replace = def["replaceExisting"] != null && (bool)def["replaceExisting"];
+                TransactionGroup group = null;
                 try
                 {
+                    group = new TransactionGroup(doc, "RevitIntelligentChat: recreate GroupType " + name);
+                    group.Start();
                     var existing = new FilteredElementCollector(doc).OfClass(typeof(GroupType)).Cast<GroupType>()
                         .FirstOrDefault(t => string.Equals(t.Name, name, StringComparison.OrdinalIgnoreCase));
                     if (existing != null)
@@ -2977,7 +3034,15 @@ namespace RevitIntelligentChat.Plugin.Revit
                     InTransaction(doc, "RevitIntelligentChat: recreate GroupType " + name, () =>
                     {
                         var items = ((JArray)def["items"]).Cast<JObject>().ToList();
-                        long maxIdBefore = new FilteredElementCollector(doc).WhereElementIsNotElementType().Cast<Element>().Select(e => IdValue(e.Id)).DefaultIfEmpty(0L).Max();
+                        long maxIdBefore = 0;
+                        using (var collector = new FilteredElementCollector(doc))
+                        {
+                            foreach (var eid in collector.WhereElementIsNotElementType().ToElementIds())
+                            {
+                                var idValue = IdValue(eid);
+                                if (idValue > maxIdBefore) maxIdBefore = idValue;
+                            }
+                        }
                         var systemTypeId = new FilteredElementCollector(doc).OfClass(typeof(PipingSystemType)).Cast<ElementType>().FirstOrDefault()?.Id;
                         var keyToId = new Dictionary<long, ElementId>();
                         var groupMemberIds = new List<ElementId>();
@@ -2988,7 +3053,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                             if (kind == "insulation") continue;
                             var typeId = MakeId((long)it["typeId"]);
                             var levelText = it["level"] != null ? (string)it["level"] : "";
-                            var level = ResolveLevel(doc, string.IsNullOrWhiteSpace(levelText) ? "Этаж 13" : levelText, true);
+                            var level = string.IsNullOrWhiteSpace(levelText) ? DefaultLevel(doc) : ResolveLevel(doc, levelText, true);
                             if (kind == "family")
                             {
                                 var symbol = doc.GetElement(typeId) as FamilySymbol;
@@ -3056,21 +3121,21 @@ namespace RevitIntelligentChat.Plugin.Revit
                             {
                                 doc.Regenerate();
                                 var newCl = new FilteredElementCollector(doc).WhereElementIsNotElementType().Cast<Element>()
-                                    .Where(e => IdValue(e.Id) > maxIdBefore && e.Category != null && (e.Category.Name ?? "").IndexOf("Center", StringComparison.OrdinalIgnoreCase) >= 0).ToList();
+                                    .Where(e => IdValue(e.Id) > maxIdBefore && e.Category != null && CenterLineCategoryIds.Contains(IdValue(e.Category.Id))).ToList();
                                 int totalCl = newCl.Count;
                                 if (totalCl > desiredCl)
                                 {
                                     int remove = totalCl - desiredCl;
-                                    var fittingCl = newCl.Where(e => IdValue(e.Category.Id) == -2008072L).ToList();
-                                    var otherCl = newCl.Where(e => IdValue(e.Category.Id) != -2008072L).ToList();
+                                    var fittingCl = newCl.Where(e => IdValue(e.Category.Id) == (long)BuiltInCategory.OST_PipeFittingCenterLine).ToList();
+                                    var otherCl = newCl.Where(e => IdValue(e.Category.Id) != (long)BuiltInCategory.OST_PipeFittingCenterLine).ToList();
                                     foreach (var cl in fittingCl)
                                     {
                                         if (remove <= 0) break;
-                                        try { doc.Delete(cl.Id); remove--; } catch (Exception) { }
+                                        try { doc.Delete(cl.Id); remove--; } catch (Exception ex) { problems.Add(new JObject { ["name"] = name, ["elementId"] = IdValue(cl.Id), ["reason"] = "center line delete failed: " + ex.Message }); }
                                     }
                                     for (int i = otherCl.Count - 1; i >= 0 && remove > 0; i--)
                                     {
-                                        try { doc.Delete(otherCl[i].Id); remove--; } catch (Exception) { }
+                                        try { doc.Delete(otherCl[i].Id); remove--; } catch (Exception ex) { problems.Add(new JObject { ["name"] = name, ["elementId"] = IdValue(otherCl[i].Id), ["reason"] = "center line delete failed: " + ex.Message }); }
                                     }
                                     doc.Regenerate();
                                 }
@@ -3118,6 +3183,11 @@ namespace RevitIntelligentChat.Plugin.Revit
                     var gtCheck = doc.GetElement(MakeId(groupTypeId)) as GroupType;
                     if (gtCheck == null || gtCheck.Groups.Size != 0)
                         throw new ToolFailure("GroupType \"" + name + "\" was not kept unplaced after removing temporary members.");
+                    var groupStatus = group.Assimilate();
+                    if (groupStatus != TransactionStatus.Committed)
+                        throw new ToolFailure("Revit did not apply the GroupType transaction group (" + groupStatus + ").");
+                    try { group.Dispose(); } catch (Exception) { }
+                    group = null;
                     var entry = new JObject
                     {
                         ["name"] = name,
@@ -3133,7 +3203,17 @@ namespace RevitIntelligentChat.Plugin.Revit
                 }
                 catch (Exception ex)
                 {
-                    problems.Add(new JObject { ["name"] = name, ["reason"] = ex.Message });
+                    if (group != null)
+                    {
+                        string rollbackError = null;
+                        try { group.RollBack(); } catch (Exception rbex) { rollbackError = rbex.Message; }
+                        finally { try { group.Dispose(); } catch (Exception) { } }
+                        problems.Add(new JObject { ["name"] = name, ["reason"] = ex.Message + (rollbackError != null ? "; transaction group rollback failed: " + rollbackError : "") });
+                    }
+                    else
+                    {
+                        problems.Add(new JObject { ["name"] = name, ["reason"] = ex.Message });
+                    }
                 }
             }
             var result = new JObject

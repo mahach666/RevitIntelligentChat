@@ -131,9 +131,121 @@ namespace RevitIntelligentChat.Plugin.Revit
             }
         }
 
+        private const string PlanDocumentKey = "_targetDocument";
+
+        private static JObject DocumentIdentity(Document doc)
+        {
+            var identity = new JObject
+            {
+                ["title"] = doc?.Title ?? "",
+                ["path"] = doc?.PathName ?? "",
+                ["isFamily"] = doc != null && doc.IsFamilyDocument,
+            };
+            try
+            {
+                var info = doc?.ProjectInformation;
+                if (info != null)
+                    identity["uniqueId"] = info.UniqueId ?? "";
+            }
+            catch (Exception)
+            {
+            }
+            return identity;
+        }
+
+        private static bool SameDocument(Document a, Document b)
+        {
+            if (a == null || b == null)
+                return false;
+            try
+            {
+                if (ReferenceEquals(a, b) || a.Equals(b))
+                    return true;
+            }
+            catch (Exception)
+            {
+            }
+            if (!string.IsNullOrWhiteSpace(a.PathName) && !string.IsNullOrWhiteSpace(b.PathName))
+                return string.Equals(a.PathName, b.PathName, StringComparison.OrdinalIgnoreCase);
+            return false;
+        }
+
+        /// <summary>Resolves the document recorded in the prepared plan and, unless disabled for close_document, requires it to still be active.</summary>
+        private static Document ResolvePlanDocument(UIApplication app, JObject payload, bool requireActive)
+        {
+            var identity = payload?[PlanDocumentKey] as JObject;
+            if (identity == null)
+                return null;
+            var targetPath = (string)identity["path"] ?? "";
+            var targetTitle = (string)identity["title"] ?? "";
+            var targetUnique = (string)identity["uniqueId"] ?? "";
+            var targetIsFamily = identity["isFamily"] != null && (bool)identity["isFamily"];
+            Document match = null;
+            try
+            {
+                foreach (Document d in app.Application.Documents)
+                {
+                    if (d == null)
+                        continue;
+                    bool same;
+                    if (!string.IsNullOrEmpty(targetUnique))
+                    {
+                        var uid = "";
+                        try
+                        {
+                            var info = d.ProjectInformation;
+                            uid = info?.UniqueId ?? "";
+                        }
+                        catch (Exception)
+                        {
+                        }
+                        if (!string.IsNullOrEmpty(uid))
+                            same = string.Equals(uid, targetUnique, StringComparison.OrdinalIgnoreCase);
+                        else if (!string.IsNullOrEmpty(targetPath))
+                            same = string.Equals(d.PathName ?? "", targetPath, StringComparison.OrdinalIgnoreCase);
+                        else
+                            same = string.Equals(d.Title ?? "", targetTitle, StringComparison.OrdinalIgnoreCase) && d.IsFamilyDocument == targetIsFamily;
+                    }
+                    else if (!string.IsNullOrEmpty(targetPath))
+                        same = string.Equals(d.PathName ?? "", targetPath, StringComparison.OrdinalIgnoreCase);
+                    else
+                        same = string.Equals(d.Title ?? "", targetTitle, StringComparison.OrdinalIgnoreCase) && d.IsFamilyDocument == targetIsFamily;
+                    if (same)
+                    {
+                        match = d;
+                        break;
+                    }
+                }
+            }
+            catch (Exception)
+            {
+            }
+            if (match == null)
+                throw new ToolFailure("Active document changed since the plan was shown.");
+            if (requireActive)
+            {
+                var active = app?.ActiveUIDocument?.Document;
+                if (active == null || !SameDocument(match, active))
+                    throw new ToolFailure("Active document changed since the plan was shown.");
+            }
+            return match;
+        }
+
         private RevitWritePlan PrepareWriteOnUiThread(UIApplication app, string tool, JObject args)
         {
             args = args ?? new JObject();
+            var plan = PrepareWriteOnUiThreadCore(app, tool, args);
+            if (plan != null && plan.Payload != null && plan.Payload[PlanDocumentKey] == null)
+            {
+                var doc = app?.ActiveUIDocument?.Document;
+                if (doc != null)
+                    plan.Payload[PlanDocumentKey] = DocumentIdentity(doc);
+            }
+            return plan;
+        }
+
+        private RevitWritePlan PrepareWriteOnUiThreadCore(UIApplication app, string tool, JObject args)
+        {
             switch (tool)
             {
                 case "set_parameters": return PrepareSetParameters(app, args);
@@ -246,6 +358,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             if (plan == null)
                 throw new ToolFailure("No write plan provided.");
             var payload = plan.Payload ?? new JObject();
+            ResolvePlanDocument(app, payload, tool != "close_document");
             switch (tool)
             {
                 case "set_parameters": return ApplyParameterItems(app, payload);

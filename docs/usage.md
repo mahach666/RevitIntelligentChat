@@ -52,11 +52,11 @@ Toggle below the input field (cycles, `Shift+Tab`):
 |---|---|
 | Read-only | Read tools only; write tools are hidden and rejected even if the model calls them |
 | With confirmation | All groups; every change requires card confirmation |
-| No confirmations | No cards for regular changes; can only be enabled by the user in **Settings → General** and is not remembered between sessions. Deletion, cleanup, open/save/close, synchronization, and export are always confirmed |
+| No confirmations | No cards for regular changes; can only be enabled by the user in **Settings → General** and is not remembered between sessions. Deletion, cleanup, destructive rebuilds, open/save/close, synchronization, file writes and export are always confirmed |
 
 The confirmation card shows what will change and to what extent (for example, the list of elements, before/after values, sheets, and export paths). Declining returns a message to the model that the operation was rejected.
 
-After the Revit transaction is applied, it can be undone with the usual `Ctrl+Z` (one transaction per tool call).
+After the Revit transaction is applied, it can be undone with the usual `Ctrl+Z`. Most tools apply in one transaction; multi-step tools (for example family, MEP and group workflows) may use several transactions or a transaction group, so undo may require several `Ctrl+Z` steps. Write plans are bound to the document they were prepared for and are refused if the active document changed.
 
 ## Tool Groups
 

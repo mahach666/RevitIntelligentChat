@@ -40,13 +40,15 @@ namespace RevitIntelligentChat.Core.Revit
                     var copy = (JObject)args.DeepClone();
                     copy["path"] = await AuthorizeWriteFileAsync((string)copy["path"], ct).ConfigureAwait(false);
                     var template = copy["template"] != null && copy["template"].Type == JTokenType.String ? (string)copy["template"] : null;
-                    if (!string.IsNullOrWhiteSpace(template) && Path.IsPathRooted(template))
+                    var rooted = IsRootedTemplatePath(template);
+                    ValidateTemplateArgument(template, rooted);
+                    if (!string.IsNullOrWhiteSpace(template) && rooted)
                         copy["template"] = await AuthorizeReadFileAsync(template, ct).ConfigureAwait(false);
                     return await WriteAsync("create_project", copy, ct, ToolArgs.Bool(args, "dryRun")).ConfigureAwait(false);
                 });
 
             yield return GatewayWrite(g, "set_project_info",
-                "Update project information fields shown in title blocks and schedules (fields omitted stay unchanged): name, number, status, clientName, address, author, issueDate, organizationName, organizationDescription, buildingName. Always confirmed with a card.",
+                "Update project information fields shown in title blocks and schedules (fields omitted stay unchanged): name, number, status, clientName, address, author, issueDate, organizationName, organizationDescription, buildingName.",
                 ToolArgs.Schema(new JObject
                 {
                     ["name"] = Str("Project name"),

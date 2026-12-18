@@ -26,30 +26,70 @@ namespace RevitIntelligentChat.Plugin.Revit
             return alt;
         }
 
+        private static bool IsPathUnderRoot(string fullPath, string root)
+        {
+            var rootFull = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            return fullPath.StartsWith(rootFull, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static bool IsRootedTemplateInput(string input, string what)
+        {
+            try
+            {
+                return Path.IsPathRooted(input);
+            }
+            catch (Exception)
+            {
+                throw new ToolFailure(what + " contains invalid path characters.");
+            }
+        }
+
         private static string ResolveTemplateFile(string root, string name, string extension)
         {
             if (string.IsNullOrWhiteSpace(name))
                 return null;
-            if (Path.IsPathRooted(name))
+            var trimmed = name.Trim();
+            var rooted = IsRootedTemplateInput(trimmed, "Template");
+            if (rooted)
             {
-                var full = Path.GetFullPath(name);
-                if (File.Exists(full))
-                    return full;
+                if (!string.Equals(Path.GetExtension(trimmed), extension, StringComparison.OrdinalIgnoreCase))
+                    throw new ToolFailure("Template must have the " + extension + " extension: " + trimmed);
+                var fullRooted = Path.GetFullPath(trimmed);
+                return File.Exists(fullRooted) ? fullRooted : null;
+            }
+            else
+            {
+                if (trimmed.IndexOf("..", StringComparison.Ordinal) >= 0
+                    || trimmed.IndexOf('\\') >= 0 || trimmed.IndexOf('/') >= 0 || trimmed.IndexOf(':') >= 0
+                    || trimmed.IndexOfAny(Path.GetInvalidPathChars()) >= 0)
+                    throw new ToolFailure("Template must be a file name in the Revit templates folder or a full path to an existing template file.");
             }
             if (!Directory.Exists(root))
                 return null;
             var searchRoots = new List<string> { Path.Combine(root, "English"), root };
             foreach (var dir in searchRoots)
             {
-                var candidate = Path.Combine(dir, name);
+                var candidate = Path.Combine(dir, trimmed);
                 if (File.Exists(candidate))
-                    return Path.GetFullPath(candidate);
+                {
+                    var full = Path.GetFullPath(candidate);
+                    if (!IsPathUnderRoot(full, root))
+                        throw new ToolFailure("Template resolved outside the Revit templates folder.");
+                    if (!string.Equals(Path.GetExtension(full), extension, StringComparison.OrdinalIgnoreCase))
+                        throw new ToolFailure("Template must have the " + extension + " extension: " + full);
+                    return full;
+                }
             }
             var files = Directory.GetFiles(root, "*" + extension, SearchOption.AllDirectories);
-            var exact = files.FirstOrDefault(f => string.Equals(Path.GetFileName(f), name, StringComparison.OrdinalIgnoreCase));
+            var exact = files.FirstOrDefault(f => string.Equals(Path.GetFileName(f), trimmed, StringComparison.OrdinalIgnoreCase));
             if (exact != null)
-                return Path.GetFullPath(exact);
-            var partial = files.Where(f => Path.GetFileName(f).IndexOf(name, StringComparison.OrdinalIgnoreCase) >= 0).ToList();
+            {
+                var full = Path.GetFullPath(exact);
+                if (!IsPathUnderRoot(full, root))
+                    throw new ToolFailure("Template resolved outside the Revit templates folder.");
+                return full;
+            }
+            var partial = files.Where(f => Path.GetFileName(f).IndexOf(trimmed, StringComparison.OrdinalIgnoreCase) >= 0).ToList();
             if (partial.Count == 1)
                 return Path.GetFullPath(partial[0]);
             if (partial.Count > 1)
@@ -222,13 +262,16 @@ namespace RevitIntelligentChat.Plugin.Revit
             var path = Path.GetFullPath(RequiredStr(args, "path"));
             if (!path.EndsWith(".rfa", StringComparison.OrdinalIgnoreCase))
                 throw new ToolFailure("The family path must end with .rfa.");
+            var overwrite = Bool(args, "overwrite", false);
+            if (File.Exists(path) && !overwrite)
+                throw new ToolFailure("The file already exists: " + path + ". Specify overwrite=true to replace it, or choose a different path.");
             var template = ResolveFamilyTemplatePath(app, Str(args, "template"));
             var parameters = Objects(args, "parameters").ToList();
             var shapes = Objects(args, "shapes").ToList();
             var lines = new List<string>
             {
                 "Create family <" + name + "> from template: " + template,
-                "Save to: " + path,
+                "Save to: " + path + (overwrite ? " (overwriting the existing file)" : ""),
                 "Parameters: " + parameters.Count + ", shapes: " + shapes.Count,
                 Bool(args, "load", true) ? "Load into the active project: yes" : "Load into the active project: no",
             };
@@ -237,6 +280,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 ["name"] = name,
                 ["path"] = path,
                 ["template"] = template,
+                ["overwrite"] = overwrite,
                 ["typeName"] = Str(args, "typeName") ?? name,
                 ["load"] = Bool(args, "load", true),
                 ["parameters"] = new JArray(parameters.Select(p => p.DeepClone())),
@@ -367,7 +411,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             array.Append(curves);
         }
 
-        private static string AddFamilyShapes(Document familyDoc, IEnumerable<JObject> shapes)
+        private static int AddFamilyShapes(Document familyDoc, IEnumerable<JObject> shapes)
         {
             var count = 0;
             foreach (var shape in shapes)
@@ -431,7 +475,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 familyDoc.FamilyCreate.NewExtrusion(isSolid, profileArray, sketchPlane, height);
                 count++;
             }
-            return count.ToString(CultureInfo.InvariantCulture);
+            return count;
         }
 
         private JObject ApplyCreateFamily(UIApplication app, JObject payload)
@@ -449,7 +493,8 @@ namespace RevitIntelligentChat.Plugin.Revit
                 familyDoc = app.Application.NewFamilyDocument(template);
                 if (familyDoc == null)
                     throw new ToolFailure("Revit did not create a family document from template " + template + ".");
-                var shapeCount = "0";
+                var overwrite = payload["overwrite"] != null && (bool)payload["overwrite"];
+                var shapeCount = 0;
                 InTransaction(familyDoc, "RevitIntelligentChat: create family", () =>
                 {
                     var manager = familyDoc.FamilyManager;
@@ -486,7 +531,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                     shapeCount = AddFamilyShapes(familyDoc, Objects(payload, "shapes"));
                     return 0;
                 }, out warnings);
-                var options = new SaveAsOptions { OverwriteExistingFile = true };
+                var options = new SaveAsOptions { OverwriteExistingFile = overwrite };
                 familyDoc.SaveAs(path, options);
                 familyDoc.Close(false);
                 familyDoc = null;
@@ -495,7 +540,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                     ["applied"] = true,
                     ["path"] = path,
                     ["name"] = name,
-                    ["shapes"] = int.Parse(shapeCount, CultureInfo.InvariantCulture),
+                    ["shapes"] = shapeCount,
                     ["loaded"] = false,
                 };
                 if (load)

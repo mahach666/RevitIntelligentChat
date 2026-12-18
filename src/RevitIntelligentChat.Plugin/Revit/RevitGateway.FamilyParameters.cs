@@ -86,7 +86,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             var lines = new List<string>
             {
                 "For connector elements (Radius/Width/Height/Diameter/Angle), add editable instance proxy parameter " + prefix + "<name>, copy per-type defaults and bind the original parameter with a formula.",
-                "Reload modified families into the project so the proxies can be written with set_parameters.",
+                "Reload modified families into the project so the proxies can be written with set_parameters; reloading overwrites existing project type parameter values from the edited family (overwriteParameterValues=true).",
             };
             foreach (var f in families.Take(20))
                 lines.Add(f.Name + (parameterNames.Count > 0 ? " (" + string.Join(", ", parameterNames.Take(6)) + ")" : ""));
@@ -166,6 +166,9 @@ namespace RevitIntelligentChat.Plugin.Revit
                     int localPatched = 0, localExisting = 0;
                     InTransaction(fdoc, "RevitIntelligentChat: expose family parameters", () =>
                     {
+                        var previousType = fm.CurrentType;
+                        try
+                        {
                         var existingByName = new Dictionary<string, FamilyParameter>(StringComparer.OrdinalIgnoreCase);
                         foreach (FamilyParameter fp in fm.Parameters)
                         {
@@ -243,24 +246,27 @@ namespace RevitIntelligentChat.Plugin.Revit
                         if (patchErrors.Count > 0)
                             throw new ToolFailure(string.Join("; ", patchErrors.Take(5)));
                         return 0;
+                        }
+                        finally
+                        {
+                            if (previousType != null)
+                            {
+                                try { fm.CurrentType = previousType; } catch (Exception) { }
+                            }
+                        }
                     }, out var patchWarnings);
                     foreach (var w in patchWarnings) if (warnings.Count < 20 && !warnings.Contains(w)) warnings.Add(w);
                     if (changed)
                     {
-                        InTransaction(fdoc, "RevitIntelligentChat: reload exposed family", () =>
+                        // FamilyDocument.LoadFamily loads into the project document; the destination document must not have an open transaction.
+                        var loaded = fdoc.LoadFamily(doc, new PermissiveFamilyLoadOptions(true));
+                        if (loaded == null)
                         {
-                            // FamilyDocument.LoadFamily loads into the project; the destination document must not have an open transaction.
-                            var loaded = fdoc.LoadFamily(doc, new PermissiveFamilyLoadOptions());
-                            if (loaded == null)
-                            {
-                                var existing = new FilteredElementCollector(doc).OfClass(typeof(Family)).Cast<Family>()
-                                    .FirstOrDefault(f => string.Equals(f.Name, familyName, StringComparison.OrdinalIgnoreCase));
-                                if (existing == null) throw new ToolFailure("Revit did not reload family \"" + familyName + "\".");
-                            }
-                            return 0;
-                        }, out var reloadWarnings);
+                            var existing = new FilteredElementCollector(doc).OfClass(typeof(Family)).Cast<Family>()
+                                .FirstOrDefault(f => string.Equals(f.Name, familyName, StringComparison.OrdinalIgnoreCase));
+                            if (existing == null) throw new ToolFailure("Revit did not reload family \"" + familyName + "\".");
+                        }
                         patchedParameters += localPatched;
-                        foreach (var w in reloadWarnings) if (warnings.Count < 20 && !warnings.Contains(w)) warnings.Add(w);
                         patchedFamilies++;
                     }
                     else
@@ -268,8 +274,15 @@ namespace RevitIntelligentChat.Plugin.Revit
                         existingParameters += localExisting;
                         existingFamilies++;
                     }
-                    try { fdoc.Close(false); } catch (Exception) { }
-                    fdoc = null;
+                    try
+                    {
+                        fdoc.Close(false);
+                        fdoc = null;
+                    }
+                    catch (Exception ex)
+                    {
+                        if (warnings.Count < 20) warnings.Add("Could not close family \"" + familyName + "\": " + ex.Message);
+                    }
                     if (famMap.Count > 0)
                         mapping[familyName] = famMap;
                 }

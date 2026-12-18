@@ -41,25 +41,48 @@ namespace RevitIntelligentChat.Plugin.Revit
         private JObject ApplyOpenDocument(UIApplication app, JObject payload)
         {
             var path = (string)payload["path"];
-            Document doc;
-            try
+            Document doc = null;
+            Exception activationError = null;
+            if (File.Exists(path))
             {
-                if (File.Exists(path) && app.Application.Documents.Cast<Document>().Any(d => string.Equals(d.PathName, path, StringComparison.OrdinalIgnoreCase)))
+                try
                 {
                     var active = app.OpenAndActivateDocument(path);
-                    doc = active?.Document ?? app.Application.Documents.Cast<Document>().First(d => string.Equals(d.PathName, path, StringComparison.OrdinalIgnoreCase));
+                    doc = active?.Document;
                 }
-                else
+                catch (Exception ex)
                 {
-                    var opened = app.OpenAndActivateDocument(path);
-                    doc = opened?.Document;
-                    if (doc == null)
-                        doc = app.Application.OpenDocumentFile(path);
+                    activationError = ex;
                 }
             }
-            catch (Exception ex)
+            if (doc == null)
             {
-                throw new ToolFailure("Revit could not open " + path + ": " + ex.Message);
+                try
+                {
+                    foreach (Document open in app.Application.Documents)
+                    {
+                        if (string.Equals(open.PathName, path, StringComparison.OrdinalIgnoreCase))
+                        {
+                            doc = open;
+                            break;
+                        }
+                    }
+                }
+                catch (Exception)
+                {
+                }
+            }
+            if (doc == null)
+            {
+                try
+                {
+                    doc = app.Application.OpenDocumentFile(path);
+                }
+                catch (Exception ex)
+                {
+                    var detail = activationError != null ? " (activation failed: " + activationError.Message + ")" : "";
+                    throw new ToolFailure("Revit could not open " + path + ": " + ex.Message + detail);
+                }
             }
             if (doc == null)
                 throw new ToolFailure("Revit did not open document " + path + ".");
@@ -166,12 +189,16 @@ namespace RevitIntelligentChat.Plugin.Revit
                 "Close document: \"" + (doc.Title ?? "") + "\"" + (string.IsNullOrEmpty(doc.PathName) ? "" : " (" + doc.PathName + ")"),
                 saveChanges ? "Changes will be saved before closing." : (doc.IsModified ? "WARNING: unsaved changes will be lost." : "There are no unsaved changes; the document will be closed without saving."),
             };
-            return Plan("Close document \"" + (doc.Title ?? "") + "\"", lines, new JObject { ["document"] = Str(args, "document") ?? "", ["saveChanges"] = saveChanges });
+            return Plan("Close document \"" + (doc.Title ?? "") + "\"", lines, new JObject
+            {
+                ["saveChanges"] = saveChanges,
+                [PlanDocumentKey] = DocumentIdentity(doc),
+            });
         }
 
         private JObject ApplyCloseDocument(UIApplication app, JObject payload)
         {
-            var doc = FindDocument(app, (string)payload["document"]);
+            var doc = ResolvePlanDocument(app, payload, false);
             if (doc == null) throw new ToolFailure("Document not found.");
             var title = doc.Title ?? "";
             var saveChanges = payload["saveChanges"] != null && (bool)payload["saveChanges"];

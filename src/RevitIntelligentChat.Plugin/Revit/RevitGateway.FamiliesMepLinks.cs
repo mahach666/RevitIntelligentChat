@@ -25,25 +25,40 @@ namespace RevitIntelligentChat.Plugin.Revit
             var path = RequiredStr(args, "path");
             if (!File.Exists(path))
                 throw new ToolFailure("Family file not found: " + path);
+            var overwriteParameterValues = Bool(args, "overwriteParameterValues", false);
             var lines = new List<string>
             {
                 "Load family from file: " + path,
-                "If a family with the same name is already loaded, Revit may update it or report that the family already exists.",
+                "If a family with the same name is already loaded, Revit updates it; " + (overwriteParameterValues
+                    ? "existing project type parameter values will be overwritten from the file (overwriteParameterValues=true)."
+                    : "existing project type parameter values are kept (set overwriteParameterValues=true to overwrite them)."),
             };
-            return Plan("Load family \"" + Path.GetFileName(path) + "\"", lines, new JObject { ["path"] = path });
+            return Plan("Load family \"" + Path.GetFileName(path) + "\"", lines, new JObject
+            {
+                ["path"] = path,
+                ["overwriteParameterValues"] = overwriteParameterValues,
+            });
         }
 
         private sealed class PermissiveFamilyLoadOptions : IFamilyLoadOptions
         {
+            private readonly bool _overwriteParameterValues;
+
+            public PermissiveFamilyLoadOptions(bool overwriteParameterValues = false)
+            {
+                _overwriteParameterValues = overwriteParameterValues;
+            }
+
             public bool OnFamilyFound(bool familyInUse, out bool overwriteParameterValues)
             {
-                overwriteParameterValues = true;
+                overwriteParameterValues = _overwriteParameterValues;
                 return true;
             }
+
             public bool OnSharedFamilyFound(Family sharedFamily, bool familyInUse, out FamilySource source, out bool overwriteParameterValues)
             {
                 source = FamilySource.Project;
-                overwriteParameterValues = true;
+                overwriteParameterValues = _overwriteParameterValues;
                 return true;
             }
         }
@@ -52,12 +67,13 @@ namespace RevitIntelligentChat.Plugin.Revit
         {
             var doc = RequireDoc(app);
             var path = (string)payload["path"];
+            var overwriteParameterValues = payload["overwriteParameterValues"] != null && (bool)payload["overwriteParameterValues"];
             Family family = null;
             List<string> warnings;
             InTransaction(doc, "RevitIntelligentChat: load family", () =>
             {
                 // Permissive options avoid silent LoadFamily failure when a shared/nested family or shared parameter is found.
-                doc.LoadFamily(path, new PermissiveFamilyLoadOptions(), out family);
+                doc.LoadFamily(path, new PermissiveFamilyLoadOptions(overwriteParameterValues), out family);
                 return 0;
             }, out warnings);
             if (family == null)

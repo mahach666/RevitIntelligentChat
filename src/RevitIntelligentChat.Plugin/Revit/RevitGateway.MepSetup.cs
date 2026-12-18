@@ -677,6 +677,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                     try { options.SetDelayedMiniWarnings(false); } catch (Exception) { }
                     tx.SetFailureHandlingOptions(options);
                     tx.Start();
+                    var bodyFailed = false;
                     try
                     {
                         for (var k = lo; k < hi; k++)
@@ -709,15 +710,24 @@ namespace RevitIntelligentChat.Plugin.Revit
                     catch (Exception ex)
                     {
                         col.Errors.Add("EX: " + ex.Message);
+                        bodyFailed = true;
                     }
-                    try
+                    if (bodyFailed)
                     {
-                        status = tx.GetStatus() == TransactionStatus.Started ? tx.Commit() : tx.GetStatus();
+                        try { if (tx.GetStatus() == TransactionStatus.Started) tx.RollBack(); } catch (Exception) { }
+                        status = TransactionStatus.RolledBack;
                     }
-                    catch (Exception ex)
+                    else
                     {
-                        col.Errors.Add("COMMIT: " + ex.Message);
-                        status = tx.GetStatus();
+                        try
+                        {
+                            status = tx.GetStatus() == TransactionStatus.Started ? tx.Commit() : tx.GetStatus();
+                        }
+                        catch (Exception ex)
+                        {
+                            col.Errors.Add("COMMIT: " + ex.Message);
+                            status = tx.GetStatus();
+                        }
                     }
                     if (tx.GetStatus() == TransactionStatus.Started || tx.GetStatus() == TransactionStatus.Pending)
                     {

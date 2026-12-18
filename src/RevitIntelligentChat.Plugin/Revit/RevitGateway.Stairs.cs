@@ -202,6 +202,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 var runRows = new JArray();
                 var landingIds = new JArray();
                 long stairsIdValue = 0;
+                var scopeCommitted = false;
                 try
                 {
                     using (var scope = new StairsEditScope(doc, "RevitIntelligentChat: create stairs"))
@@ -374,6 +375,7 @@ namespace RevitIntelligentChat.Plugin.Revit
 
                             var scopeFailures = new StairsScopeFailures();
                             scope.Commit(scopeFailures);
+                            scopeCommitted = true;
                             warnings.AddRange(scopeFailures.Warnings);
                             if (scopeFailures.Errors.Count > 0)
                                 throw new ToolFailure("Stairs commit reported errors: " + string.Join("; ", scopeFailures.Errors.Take(5)));
@@ -413,14 +415,19 @@ namespace RevitIntelligentChat.Plugin.Revit
                         }
                         catch (Exception)
                         {
-                            try { scope.Cancel(); } catch (Exception) { }
+                            if (!scopeCommitted)
+                            {
+                                try { scope.Cancel(); } catch (Exception) { }
+                            }
                             throw;
                         }
                     }
                 }
                 catch (Exception ex)
                 {
-                    problems.Add(new JObject { ["reference"] = reference, ["reason"] = ex.Message });
+                    var problem = new JObject { ["reference"] = reference, ["reason"] = ex.Message };
+                    if (stairsIdValue > 0) problem["stairsId"] = stairsIdValue;
+                    problems.Add(problem);
                 }
             }
             var result = new JObject { ["applied"] = results.Count > 0, ["created"] = results };

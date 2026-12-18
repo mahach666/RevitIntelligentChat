@@ -33,10 +33,11 @@ namespace RevitIntelligentChat.Core.Revit
                 }));
 
             yield return WriteTool(g, "load_family",
-                "Load a family from an .rfa file (path) into the project. The file must be in a folder allowed to the chat (the user can allow a folder outside the list with a card). Returns the family id and created/available types. The change is confirmed with a card.",
+                "Load a family from an .rfa file (path) into the project. The file must be in a folder allowed to the chat (the user can allow a folder outside the list with a card). If a family of the same name is already loaded, the family is updated; existing type parameter values are overwritten only when overwriteParameterValues=true (default false; the plan states it). Returns the family id and created/available types. The change is confirmed with a card.",
                 ToolArgs.Schema(new JObject
                 {
                     ["path"] = Str("Full path to the .rfa file"),
+                    ["overwriteParameterValues"] = Bool("Overwrite existing type parameter values from the file when the family is already loaded (default false)"),
                     ["dryRun"] = Bool("Check the path and show the plan without loading"),
                 }, "path"),
                 async (args, ct) =>
@@ -47,12 +48,13 @@ namespace RevitIntelligentChat.Core.Revit
                 });
 
             yield return WriteTool(g, "create_family",
-                "Create a new family (.rfa) from any Revit family template and optionally load it into the active project. Supports type/instance parameters (Text, Number, Integer, Length, Area, Volume, Angle, YesNo) with default values and formulas, a type name, and solid geometry from boxes, cylinders and prism extrusions; set void=true on a shape to cut an opening. template is a .rft path or a name to search in the Revit family templates folder (for example \"Metric Furniture.rft\" or \"Furniture\"; default \"Metric Generic Model.rft\"). The family is saved to path (must be in a folder allowed to the chat), loaded when load=true (default) and the result includes the family id and types. Use load_family for existing .rfa files.",
+                "Create a new family (.rfa) from any Revit family template and optionally load it into the active project. Supports type/instance parameters (Text, Number, Integer, Length, Area, Volume, Angle, YesNo) with default values and formulas, a type name, and solid geometry from boxes, cylinders and prism extrusions; set void=true on a shape to cut an opening. template is a .rft path or a name to search in the Revit family templates folder (for example \"Metric Furniture.rft\" or \"Furniture\"; default \"Metric Generic Model.rft\"). The family is saved to path (must be in a folder allowed to the chat); with overwrite=true it replaces an existing file (default false; the plan states when a file will be overwritten), loaded when load=true (default) and the result includes the family id and types. Use load_family for existing .rfa files.",
                 ToolArgs.Schema(new JObject
                 {
                     ["name"] = Str("Family name"),
                     ["path"] = Str("Full path to the new .rfa file"),
                     ["template"] = Str("Family template name or full path to a .rft file (default Metric Generic Model.rft)"),
+                    ["overwrite"] = Bool("Overwrite an existing file (default false)"),
                     ["typeName"] = Str("Family type name to set (default: family name)"),
                     ["load"] = Bool("Load the family into the active project after saving (default true)"),
                     ["parameters"] = Array(Object(new[]
@@ -82,7 +84,9 @@ namespace RevitIntelligentChat.Core.Revit
                     var copy = (JObject)args.DeepClone();
                     copy["path"] = await AuthorizeWriteFileAsync((string)copy["path"], ct).ConfigureAwait(false);
                     var template = copy["template"] != null && copy["template"].Type == JTokenType.String ? (string)copy["template"] : null;
-                    if (!string.IsNullOrWhiteSpace(template) && Path.IsPathRooted(template))
+                    var rooted = IsRootedTemplatePath(template);
+                    ValidateTemplateArgument(template, rooted);
+                    if (!string.IsNullOrWhiteSpace(template) && rooted)
                         copy["template"] = await AuthorizeReadFileAsync(template, ct).ConfigureAwait(false);
                     return await WriteAsync("create_family", copy, ct, ToolArgs.Bool(args, "dryRun")).ConfigureAwait(false);
                 });
@@ -98,7 +102,7 @@ namespace RevitIntelligentChat.Core.Revit
                 }, "action", "typeId"));
 
             yield return GatewayWrite(g, "expose_family_parameters",
-                "Make read-only connector-driven family parameters editable: opens matching loaded families with EditFamily, finds connector element parameters (Radius, Width, Height, Diameter, Angle) associated with family parameters, adds editable instance proxy parameters <proxyPrefix><name> (default proxyPrefix RIC_, so RIC_<name>), copies each family type's current default value into the proxy, sets the original parameter formula to the proxy (<proxyPrefix><name>) and reloads the modified families into the project. familyNames restricts exact family names (default all editable loaded families with connectors); parameterNames restricts original parameter names. Existing proxies are reused. Returns mapping family -> { originalName: proxyName } for use with set_parameters; problems list ineligible families/parameters. Always confirmed with a card.",
+                "Make read-only connector-driven family parameters editable: opens matching loaded families with EditFamily, finds connector element parameters (Radius, Width, Height, Diameter, Angle) associated with family parameters, adds editable instance proxy parameters <proxyPrefix><name> (default proxyPrefix RIC_, so RIC_<name>), copies each family type's current default value into the proxy, sets the original parameter formula to the proxy (<proxyPrefix><name>) and reloads the modified families into the project. familyNames restricts exact family names (default all editable loaded families with connectors); parameterNames restricts original parameter names. Existing proxies are reused. Reloading overwrites existing project type parameter values from the edited family (the plan states this). Returns mapping family -> { originalName: proxyName } for use with set_parameters; problems list ineligible families/parameters.",
                 ToolArgs.Schema(new JObject
                 {
                     ["familyNames"] = Strs("Optional exact family names to process"),

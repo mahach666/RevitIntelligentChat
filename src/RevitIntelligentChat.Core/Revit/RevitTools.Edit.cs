@@ -127,55 +127,126 @@ namespace RevitIntelligentChat.Core.Revit
                         P("baseOffset", Num("Offset from the level, mm (default 0)")),
                         P("structural", Bool("Structural wall")),
                         P("flip", Bool("Flip the wall")),
+                        P("join", Bool("Allow automatic joins at wall ends (default true)")),
                     }, "start", "end"), "Walls to create"),
                     ["dryRun"] = Bool("Show the plan without changing the model"),
                 }, "walls"));
 
+            yield return GatewayWrite(g, "set_wall_joins",
+                "Control automatic wall end joins: action=disallow|allow, elementIds - wall ids, ends - optional end indices 0 and/or 1 (default both ends).",
+                ToolArgs.Schema(new JObject
+                {
+                    ["action"] = Enum("Operation", "disallow", "allow"),
+                    ["elementIds"] = Ids("Wall ElementId"),
+                    ["ends"] = Array(Int("End index 0 or 1; omit for both ends"), "Ends"),
+                }, "action", "elementIds"));
+
+            yield return GatewayWrite(g, "rebuild_curtain_grids",
+                "Rebuild curtain grids of curtain walls explicitly: items array of {wallId, clearExisting?: bool (default true), panelTypeName?: string, panelTypeId?: int, gridLines: [{u: bool (true = U horizontal, false = V vertical), point: [x,y,z] on the grid line in model mm, altPoints?: [[x,y,z], ...] alternative points tried if point fails, skippedSegments?: [{a, b}]}]}. Deletes existing grid lines when clearExisting and recreates every line with CurtainGrid.AddGridLine; optional skipped segments are removed and the panel type is applied. Returns per-wall created/removed counts and problems. Always confirmed with a card.",
+                ToolArgs.Schema(new JObject
+                {
+                    ["items"] = Array(Object(new[]
+                    {
+                        P("wallId", Int("ElementId of a curtain wall")),
+                        P("clearExisting", Bool("Remove existing grid lines before rebuilding (default true)")),
+                        P("panelTypeName", Str("Curtain panel type name to apply (optional)")),
+                        P("panelTypeId", Int("ElementId of the curtain panel type to apply (optional)")),
+                        P("gridLines", Array(Object(new[]
+                        {
+                            P("u", Bool("true for U (horizontal) grid line, false for V (vertical) grid line")),
+                            P("point", Point("A point on the grid line in model coordinates, mm")),
+                            P("altPoints", Array(Point("Alternative point on the grid line, tried if point fails"), "Alternative points on the same grid line")),
+                            P("skippedSegments", Array(Object(new[]
+                            {
+                                P("a", Point("Segment start, mm")),
+                                P("b", Point("Segment end, mm")),
+                            }, "a", "b"), "Segments to remove from this grid line")),
+                        }, "u", "point"), "Grid lines to create")),
+                    }, "wallId"), "Curtain walls to rebuild"),
+                    ["dryRun"] = Bool("Show the plan without changing the model"),
+                }, "items"));
+
+            yield return GatewayWrite(g, "rebuild_roof_curtain_grids",
+                "Rebuild curtain grids of a footprint roof (Sloped Glazing) explicitly from target data: items array of {roofId, grids: [{gridLines: [{u: bool, point: [x,y,z] model mm, altPoints?: [[x,y,z], ...], skippedSegments?: [{a, b}]}]}]}. Grids are matched by CurtainGrids enumeration order; existing U/V grid lines of each grid are deleted and replaced with CurtainGrid.AddGridLine; optional skipped segments are removed when possible. Returns per-roof created/removed counts and problems. Always confirmed with a card.",
+                ToolArgs.Schema(new JObject
+                {
+                    ["items"] = Array(Object(new[]
+                    {
+                        P("roofId", Int("ElementId of a FootPrintRoof with curtain grids")),
+                        P("grids", Array(Object(new[]
+                        {
+                            P("gridLines", Array(Object(new[]
+                            {
+                                P("u", Bool("true for U (horizontal) grid line, false for V (vertical) grid line")),
+                                P("point", Point("A point on the grid line in model coordinates, mm")),
+                                P("altPoints", Array(Point("Alternative point on the grid line, tried if point fails"), "Alternative points on the same grid line")),
+                                P("skippedSegments", Array(Object(new[]
+                                {
+                                    P("a", Point("Segment start, mm")),
+                                    P("b", Point("Segment end, mm")),
+                                }, "a", "b"), "Segments to remove from the created grid line")),
+                            }, "u", "point"), "Grid lines to create on this roof curtain grid")),
+                        }, "gridLines"), "Target CurtainGrids in roof.CurtainGrids order")),
+                    }, "roofId"), "Roofs to rebuild"),
+                    ["dryRun"] = Bool("Show the plan without changing the model"),
+                }, "items"));
+
             yield return GatewayWrite(g, "create_floors",
-                "Create floors from a closed loop points (mm) on level level (name or id): typeName or typeId of the floor type (default first available), offset mm (default 0), structural. The loop is closed automatically.",
+                "Create floors from a closed loop points (mm) on level level (name or id): points (single loop) or loops (array of closed loops; first loop is the outer boundary and the rest are openings) ? all in mm, typeName or typeId of the floor type (default first available), offset mm (default 0), structural. Loops are closed automatically.",
                 ToolArgs.Schema(new JObject
                 {
                     ["floors"] = Array(Object(new[]
                     {
-                        P("points", Points("Closed floor loop, mm")),
+                        P("points", Points("Closed floor loop, mm (when loops is not specified)")),
+                        P("loops", Array(Points("Closed loop points, mm"), "Closed loops: first is outer boundary, others are openings")),
                         P("level", Str("Level name or id")),
-                        P("typeName", Str("Floor type name or “Family: Type”")),
+                        P("typeName", Str("Floor type name or ?Family: Type?")),
                         P("typeId", Int("ElementId of the floor type")),
                         P("offset", Num("Offset from the level, mm (default 0)")),
                         P("structural", Bool("Structural floor")),
-                    }, "points", "level"), "Floors to create"),
+                    }, "level"), "Floors to create"),
                     ["dryRun"] = Bool("Show the plan without changing the model"),
                 }, "floors"));
 
             yield return GatewayWrite(g, "create_roofs",
-                "Create footprint roofs from closed loops points (mm) on level level (name or id): typeName or typeId of the roof type (default first available), slopeAngle in degrees (optional; defines sloped roof planes if set), slopeEdges=all|longest|shortest (which footprint edges define slope; default all - hip roof), overhang mm (optional offset outward from the footprint curves). Returns ids of created roofs and warnings.",
+                "Create footprint roofs from closed loops points (mm) on level level (name or id): points (single loop) or loops (array of closed loops; first loop is outer boundary and the rest are openings) ? all in mm, typeName or typeId of the roof type (default first available), slopeAngle in degrees (optional; defines sloped roof planes if set), slopeEdges=all|longest|shortest (which footprint edges define slope; default all - hip roof), edgeSlopes (optional per-edge slope definitions array of {a: {x,y}, b: {x,y}, definesSlope?: bool (default true), slopeAngle?: number degrees}; edges are matched to footprint curves by XY endpoints and replace slopeAngle/slopeEdges), overhang mm (optional offset outward from the footprint curves), baseOffset mm (optional Roof Base Offset From Level). Returns ids of created roofs and warnings.",
                 ToolArgs.Schema(new JObject
                 {
                     ["roofs"] = Array(Object(new[]
                     {
-                        P("points", Points("Closed roof footprint loop, mm")),
+                        P("points", Points("Closed roof footprint loop, mm (when loops is not specified)")),
+                        P("loops", Array(Points("Closed loop points, mm"), "Closed loops: first is outer boundary, others are openings")),
                         P("level", Str("Level name or id")),
                         P("typeName", Str("Roof type name or Family: Type")),
                         P("typeId", Int("ElementId of the roof type")),
                         P("slopeAngle", Num("Roof slope angle in degrees (optional, default roof type slope)")),
                         P("slopeEdges", Enum("Edges that define the slope", "all", "longest", "shortest")),
+                        P("edgeSlopes", Array(Object(new[]
+                        {
+                            P("a", Point("Footprint edge start point, mm")),
+                            P("b", Point("Footprint edge end point, mm")),
+                            P("definesSlope", Bool("Whether this footprint edge defines the roof slope (default true)")),
+                            P("slopeAngle", Num("Slope angle in degrees for this edge (used when definesSlope is true)")),
+                        }, "a", "b"), "Per-edge slope definitions matched to footprint edges by XY endpoints")),
                         P("overhang", Num("Roof footprint offset outward, mm (optional)")),
-                    }, "points", "level"), "Roofs to create"),
+                        P("baseOffset", Num("Roof Base Offset From Level, mm (optional)")),
+                    }, "level"), "Roofs to create"),
                     ["dryRun"] = Bool("Show the plan without changing the model"),
                 }, "roofs"));
 
             yield return GatewayWrite(g, "create_ceilings",
-                "Create ceilings from a closed loop points (mm) on level level (name or id): typeName or typeId of the ceiling type (default first available), offset mm (default 0). The loop is closed automatically.",
+                "Create ceilings from a closed loop points (mm) on level level (name or id): points (single loop) or loops (array of closed loops; first loop is the outer boundary and the rest are openings) ? all in mm, typeName or typeId of the ceiling type (default first available), offset mm (default 0). Loops are closed automatically.",
                 ToolArgs.Schema(new JObject
                 {
                     ["ceilings"] = Array(Object(new[]
                     {
-                        P("points", Points("Closed ceiling loop, mm")),
+                        P("points", Points("Closed ceiling loop, mm (when loops is not specified)")),
+                        P("loops", Array(Points("Closed loop points, mm"), "Closed loops: first is outer boundary, others are openings")),
                         P("level", Str("Level name or id")),
-                        P("typeName", Str("Ceiling type name or “Family: Type”")),
+                        P("typeName", Str("Ceiling type name or ?Family: Type?")),
                         P("typeId", Int("ElementId of the ceiling type")),
                         P("offset", Num("Offset from the level, mm (default 0)")),
-                    }, "points", "level"), "Ceilings to create"),
+                    }, "level"), "Ceilings to create"),
                     ["dryRun"] = Bool("Show the plan without changing the model"),
                 }, "ceilings"));
 
@@ -202,15 +273,27 @@ namespace RevitIntelligentChat.Core.Revit
                         P("typeName", Str("Type name or Family: Type")),
                         P("typeId", Int("ElementId of the type")),
                         P("level", Str("Level name or id")),
+                        P("viewId", Int("View ElementId for view-based and curve-based detail families (annotations, detail components)")),
+                        P("viewName", Str("View name for view-based and curve-based detail families")),
                         P("hostId", Int("ElementId of the host element for hosted families (for example a wall for doors and windows)")),
                         P("mode", Enum("Placement mode", "point", "line")),
                         P("point", Point("Placement point for point, mm (absolute model coordinates)")),
-                        P("start", Point("Start for line, mm")),
-                        P("end", Point("End for line, mm")),
-                        P("rotation", Num("Rotation around the vertical axis in degrees (point)")),
+                        P("start", Point("Start for line, mm (curve-based detail components)")),
+                        P("end", Point("End for line, mm (curve-based detail components)")),
+                        P("rotation", Num("Rotation around the view normal (plan/view axis) in degrees for point placement; around vertical axis for model families")),
+                        P("facingFlipped", Bool("Flip the family instance facing after creation (view-based/detail components)")),
+                        P("handFlipped", Bool("Flip the family instance hand after creation (view-based/detail components)")),
                         P("basisX", Vector("Target local X axis unit vector for full 3D orientation (requires basisY and basisZ)")),
                         P("basisY", Vector("Target local Y axis unit vector for full 3D orientation")),
                         P("basisZ", Vector("Target local Z axis unit vector for full 3D orientation")),
+                        P("reference", Str("Optional client reference returned with the created instance in createdRefs")),
+                        P("parameters", Array(Object(new[]
+                        {
+                            P("name", Str("Parameter name")),
+                            P("value", Str("Raw parameter value in Revit internal units")),
+                            P("builtInParameter", Str("Optional BuiltInParameter name")),
+                            P("guid", Str("Optional shared parameter GUID")),
+                        }, "name", "value"), "Instance parameters applied immediately after creation in the same transaction (for example opening dimensions)")),
                     }, "level"), "Instances to place"),
                     ["dryRun"] = Bool("Show the plan without changing the model"),
                 }, "instances"));
@@ -362,9 +445,33 @@ namespace RevitIntelligentChat.Core.Revit
                         P("shininess", Int("Shininess 0–100")),
                         P("smoothness", Int("Smoothness 0–100")),
                         P("description", Str("Material description")),
-                    }, "name"), "Materials to create"),
+                        P("materialClass", Str("Material class (for example Concrete, Masonry, Metal)")),
+                        P("keywords", Str("Material keywords")),
+                        P("url", Str("Material URL")),
+                    }, "name"), "Materials to create or update (an existing material with the same name is updated)"),
                     ["dryRun"] = Bool("Show the plan without changing the model"),
                 }, "materials"));
+
+            yield return GatewayWrite(g, "manage_host_types",
+                "Create or update wall, floor, ceiling and roof type definitions with exact names and compound layer structures. types array of {class: Wall|Floor|Ceiling|Roof, name, baseTypeName or baseTypeId (optional template type of the same category/kind to duplicate when creating; defaults to the first type of that class), layers: [{function, thickness in mm, material name or materialId}], description?}. Existing type with the same name and class is updated in place; otherwise the base type is duplicated and renamed. Sets the compound structure layers, thicknesses, functions and material assignments; for curtain wall types (or types without layers) only the duplicate and rename are performed so grid parameters can be set separately. Returns created/updated type ids, width and layer verification.",
+                ToolArgs.Schema(new JObject
+                {
+                    ["types"] = Array(Object(new[]
+                    {
+                        P("class", Enum("Host object type class", "Wall", "Floor", "Ceiling", "Roof")),
+                        P("name", Str("Type name")),
+                        P("baseTypeName", Str("Template type name to duplicate when the type does not exist")),
+                        P("baseTypeId", Int("Template type id to duplicate when the type does not exist")),
+                        P("layers", Array(Object(new[]
+                        {
+                            P("function", Str("Layer function: Structure, Substrate, Insulation, Finish1, Finish2, Membrane, StructuralDeck, ...")),
+                            P("thickness", Num("Layer thickness in mm")),
+                            P("material", Str("Layer material name")),
+                            P("materialId", Int("Layer material id")),
+                        }, "function", "thickness"), "Compound structure layers from exterior to interior")),
+                    }, "class", "name"), "Host type definitions to create or update"),
+                    ["dryRun"] = Bool("Show the plan without changing the model"),
+                }, "types"));
 
             yield return GatewayWrite(g, "assign_material",
                 "Assign a material to elements (by elementIds or set set): materialName or materialId. The material is assigned to the whole element; for multilayer constructions (walls, floors) use material parameters or create_material followed by verification.",

@@ -29,7 +29,7 @@ namespace RevitIntelligentChat.Core.Revit
                     ["parameters"] = Array(Object(new[]
                     {
                         P("name", Str("Shared parameter name")),
-                        P("parameterType", Enum("Parameter data type", "Text", "Integer", "Number", "Length", "Area", "Volume", "Angle", "URL", "MultilineText", "YesNo", "PipeSize", "PipingSlope", "Mass", "MassPerUnitLength", "AreaForce", "Force", "HVACAirflow", "HVACVelocity", "HVACTemperature", "HVACPressure", "HVACPower")),
+                        P("parameterType", Enum("Parameter data type", "Text", "Integer", "Number", "Length", "Area", "Volume", "Angle", "URL", "MultilineText", "YesNo", "PipeSize", "PipingSlope", "Mass", "MassPerUnitLength", "AreaForce", "Force", "HVACAirflow", "HVACVelocity", "HVACTemperature", "HVACPressure", "HVACPower", "ForcePerLength", "Moment", "Currency", "Image")),
                         P("binding", Enum("Binding scope", "instance", "type")),
                         P("categories", Strs("Categories to bind (BuiltInCategory names such as OST_PipeFitting, English or localized category names)")),
                         P("group", Str("BuiltInParameterGroup name (default PG_DATA)")),

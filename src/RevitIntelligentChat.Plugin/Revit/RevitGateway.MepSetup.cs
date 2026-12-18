@@ -948,9 +948,23 @@ namespace RevitIntelligentChat.Plugin.Revit
             return string.IsNullOrEmpty(cleaned) ? "family" : cleaned;
         }
 
+        private static Document ResolveOpenDocument(UIApplication app, string key)
+        {
+            if (string.IsNullOrWhiteSpace(key)) return RequireDoc(app);
+            foreach (var candidate in app.Application.Documents.Cast<Document>())
+            {
+                var title = candidate.Title ?? "";
+                var path = candidate.PathName ?? "";
+                if (title.IndexOf(key, StringComparison.OrdinalIgnoreCase) >= 0 || path.IndexOf(key, StringComparison.OrdinalIgnoreCase) >= 0)
+                    return candidate;
+            }
+            throw new ToolFailure("Open document matching \"" + key + "\" was not found.");
+        }
+
         private RevitWritePlan PrepareExportFamilies(UIApplication app, JObject args)
         {
-            var doc = RequireDoc(app);
+            var documentKey = Str(args, "document");
+            var doc = ResolveOpenDocument(app, documentKey);
             var folder = Path.GetFullPath(RequiredStr(args, "folder"));
             var categoryTexts = Strings(args, "categories");
             var familyNames = Strings(args, "familyNames").Select(n => (n ?? "").Trim()).Where(n => n.Length > 0).ToList();
@@ -999,12 +1013,12 @@ namespace RevitIntelligentChat.Plugin.Revit
                 "Export " + entries.Count + " families to " + folder,
                 "First: " + string.Join(", ", entries.Take(8).Select(e => (string)e["familyName"])),
             };
-            return Plan("Export families: " + entries.Count, lines, new JObject { ["folder"] = folder, ["families"] = entries, ["overwrite"] = overwrite });
+            return Plan("Export families: " + entries.Count, lines, new JObject { ["folder"] = folder, ["families"] = entries, ["overwrite"] = overwrite, ["document"] = documentKey ?? "" });
         }
 
         private JObject ApplyExportFamilies(UIApplication app, JObject payload)
         {
-            var doc = RequireDoc(app);
+            var doc = ResolveOpenDocument(app, payload["document"] != null ? (string)payload["document"] : null);
             var folder = (string)payload["folder"];
             var overwrite = payload["overwrite"] != null && (bool)payload["overwrite"];
             var saved = new JArray();

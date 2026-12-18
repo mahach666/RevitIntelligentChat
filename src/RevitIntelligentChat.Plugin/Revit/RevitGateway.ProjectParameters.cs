@@ -43,8 +43,11 @@ namespace RevitIntelligentChat.Plugin.Revit
                 case "hvactemperature": return SpecTypeId.HvacTemperature;
                 case "hvacpressure": return SpecTypeId.HvacPressure;
                 case "hvacpower": return SpecTypeId.HvacPower;
+                case "forceperlength": return SpecTypeId.PointSpringCoefficient;
+                case "moment": return SpecTypeId.Moment;
+                case "currency": return SpecTypeId.Currency;
                 default:
-                    throw new ToolFailure("Unknown parameterType \"" + text + "\". Use Text, Integer, Number, Length, Area, Volume, Angle, URL, MultilineText, YesNo, PipeSize, PipingSlope, Mass, MassPerUnitLength, AreaForce, Force, HVACAirflow, HVACVelocity, HVACTemperature, HVACPressure or HVACPower.");
+                    throw new ToolFailure("Unknown parameterType \"" + text + "\". Use Text, Integer, Number, Length, Area, Volume, Angle, URL, MultilineText, YesNo, PipeSize, PipingSlope, Mass, MassPerUnitLength, AreaForce, Force, ForcePerLength, Moment, Currency, Image, HVACAirflow, HVACVelocity, HVACTemperature, HVACPressure or HVACPower.");
             }
         }
 
@@ -56,6 +59,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 "Text", "Integer", "Number", "Length", "Area", "Volume", "Angle", "URL", "MultilineText", "YesNo",
                 "PipeSize", "PipingSlope", "Mass", "MassPerUnitLength", "AreaForce", "Force", "HVACAirflow",
                 "HVACVelocity", "HVACTemperature", "HVACPressure", "HVACPower",
+                "ForcePerLength", "Moment", "Currency",
             };
             foreach (var token in tokens)
             {
@@ -285,6 +289,8 @@ namespace RevitIntelligentChat.Plugin.Revit
                 var typeText = RequiredStr(item, "parameterType");
                 string canonicalType;
 #if REVIT2022_OR_LATER
+                if (string.Equals(typeText, "image", StringComparison.OrdinalIgnoreCase)) canonicalType = "Image";
+                else
                 try { canonicalType = DescribeSpecTypeId(ResolveSpecTypeId(typeText)); }
                 catch (ToolFailure e) { throw new ToolFailure("Parameter \"" + name + "\": " + e.Message); }
 #else
@@ -423,7 +429,22 @@ namespace RevitIntelligentChat.Plugin.Revit
                         if (group == null)
                             group = defFile.Groups.Create(groupName);
 #if REVIT2022_OR_LATER
-                        var options = new ExternalDefinitionCreationOptions(name, ResolveSpecTypeId((string)entry["parameterType"]));
+                        ExternalDefinitionCreationOptions options = null;
+                        if (string.Equals((string)entry["parameterType"], "Image", StringComparison.OrdinalIgnoreCase))
+                        {
+                            try
+                            {
+                                var ptType = Type.GetType("Autodesk.Revit.DB.ParameterType, RevitAPI");
+                                var ctor = ptType != null ? typeof(ExternalDefinitionCreationOptions).GetConstructor(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance, null, new[] { typeof(string), ptType }, null) : null;
+                                if (ctor != null)
+                                {
+                                    var imageValue = Enum.Parse(ptType, "Image");
+                                    options = ctor.Invoke(new object[] { name, imageValue }) as ExternalDefinitionCreationOptions;
+                                }
+                            }
+                            catch (Exception) { options = null; }
+                        }
+                        if (options == null) options = new ExternalDefinitionCreationOptions(name, ResolveSpecTypeId((string)entry["parameterType"]));
 #else
                         var ptype = (ParameterType)Enum.Parse(typeof(ParameterType), (string)entry["parameterType"], true);
                         var options = new ExternalDefinitionCreationOptions(name, ptype);

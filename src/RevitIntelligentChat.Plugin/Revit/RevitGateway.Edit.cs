@@ -600,6 +600,15 @@ namespace RevitIntelligentChat.Plugin.Revit
 
         // ---- change_element_type ----
 
+        private static bool IsViewFamilyTypeFor(View view, ViewFamilyType vft)
+        {
+            if (view == null || vft == null) return false;
+            if (string.Equals(view.ViewType.ToString(), vft.ViewFamily.ToString(), StringComparison.Ordinal)) return true;
+            if (view.ViewType == ViewType.ThreeD) return vft.ViewFamily == ViewFamily.ThreeDimensional;
+            if (view.ViewType == ViewType.DrawingSheet) return vft.ViewFamily == ViewFamily.Sheet;
+            return false;
+        }
+
         private RevitWritePlan PrepareChangeElementType(UIApplication app, JObject args)
         {
             var doc = RequireDoc(app);
@@ -617,7 +626,8 @@ namespace RevitIntelligentChat.Plugin.Revit
                 }
                 var catId = element.Category != null ? element.Category.Id : ElementId.InvalidElementId;
                 var targetCatId = target.Category != null ? target.Category.Id : ElementId.InvalidElementId;
-                if (catId == ElementId.InvalidElementId || catId != targetCatId)
+                var viewFamilyCompatible = element is View && target is ViewFamilyType && IsViewFamilyTypeFor((View)element, (ViewFamilyType)target);
+                if (!viewFamilyCompatible && (catId == ElementId.InvalidElementId || catId != targetCatId))
                 {
                     skipped.Add(new JObject { ["elementId"] = IdValue(element.Id), ["reason"] = "category does not match the category of type \"" + (target.Name ?? "") + "\"" });
                     continue;
@@ -648,6 +658,42 @@ namespace RevitIntelligentChat.Plugin.Revit
             return Plan("Change element type: " + valid.Count, lines, payload);
         }
 
+        private static void DetachWallJoinsNear(Document doc, Wall wall)
+        {
+            try
+            {
+                var lc = wall.Location as LocationCurve;
+                if (lc == null || lc.Curve == null) return;
+                var a = lc.Curve.GetEndPoint(0);
+                var b = lc.Curve.GetEndPoint(1);
+                foreach (var other in new FilteredElementCollector(doc).OfClass(typeof(Wall)).Cast<Wall>())
+                {
+                    if (other == null || other.Id == wall.Id) continue;
+                    var olc = other.Location as LocationCurve;
+                    if (olc == null || olc.Curve == null) continue;
+                    var c = olc.Curve.GetEndPoint(0);
+                    var d = olc.Curve.GetEndPoint(1);
+                    bool nearC = c.DistanceTo(a) < 0.5 || c.DistanceTo(b) < 0.5;
+                    bool nearD = d.DistanceTo(a) < 0.5 || d.DistanceTo(b) < 0.5;
+                    bool otherMoved = false;
+                    try
+                    {
+                        if (nearC) { WallUtils.DisallowWallJoinAtEnd(other, 0); otherMoved = true; }
+                        if (nearD) { WallUtils.DisallowWallJoinAtEnd(other, 1); otherMoved = true; }
+                        if (otherMoved)
+                        {
+                            bool nearA = a.DistanceTo(c) < 0.5 || a.DistanceTo(d) < 0.5;
+                            bool nearB = b.DistanceTo(c) < 0.5 || b.DistanceTo(d) < 0.5;
+                            if (nearA) WallUtils.DisallowWallJoinAtEnd(wall, 0);
+                            if (nearB) WallUtils.DisallowWallJoinAtEnd(wall, 1);
+                        }
+                    }
+                    catch (Exception) { }
+                }
+            }
+            catch (Exception) { }
+        }
+
         private JObject ApplyChangeElementType(UIApplication app, JObject payload)
         {
             var doc = RequireDoc(app);
@@ -675,6 +721,18 @@ namespace RevitIntelligentChat.Plugin.Revit
                     }
                     try
                     {
+                        // Wall joins can block a wall type change (for example changing a basic wall to a curtain wall type):
+                        // temporarily disallow joins at both ends before changing the type.
+                        if (element is Wall && targetType is WallType)
+                        {
+                            try
+                            {
+                                DetachWallJoinsNear(doc, (Wall)element);
+                                WallUtils.DisallowWallJoinAtEnd((Wall)element, 0);
+                                WallUtils.DisallowWallJoinAtEnd((Wall)element, 1);
+                            }
+                            catch (Exception) { }
+                        }
                         // ChangeTypeId returns InvalidElementId both when the type change succeeds (without recreating the element)
                         // and when it fails, so check the element's actual type after the call.
                         element.ChangeTypeId(typeId);
@@ -892,6 +950,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                     ["baseOffset"] = baseOffset,
                     ["structural"] = Bool(item, "structural", false),
                     ["flip"] = Bool(item, "flip", false),
+                    ["join"] = Bool(item, "join", true),
                 });
                 lines.Add("Wall " + PointJson(start).ToString(Newtonsoft.Json.Formatting.None) + " → " + PointJson(end).ToString(Newtonsoft.Json.Formatting.None) +
                     " mm, type " + (wallType.Name ?? "") + ", level " + level.Name + ", height " + height.ToString("0.###", CultureInfo.InvariantCulture) + " mm");
@@ -900,15 +959,83 @@ namespace RevitIntelligentChat.Plugin.Revit
             return Plan("Create walls: " + payloadItems.Count, lines.Take(20), new JObject { ["walls"] = payloadItems });
         }
 
+        private sealed class WallCreationFailures : IFailuresPreprocessor
+        {
+            public readonly List<string> Warnings = new List<string>();
+            public readonly List<string> Errors = new List<string>();
+            public int ResolvedJoins;
+
+            public FailureProcessingResult PreprocessFailures(FailuresAccessor accessor)
+            {
+                try
+                {
+                    var snapshot = new List<FailureMessageAccessor>();
+                    foreach (var message in accessor.GetFailureMessages()) snapshot.Add(message);
+                    foreach (var message in snapshot)
+                    {
+                        try
+                        {
+                            var text = message.GetDescriptionText() ?? "";
+                            if (message.GetSeverity() == FailureSeverity.Warning)
+                            {
+                                if (!Warnings.Contains(text)) Warnings.Add(text);
+                                continue;
+                            }
+                            if (text.IndexOf("Can't keep elements joined", StringComparison.OrdinalIgnoreCase) >= 0)
+                            {
+                                try
+                                {
+                                    if (accessor.IsFailureResolutionPermitted(message))
+                                    {
+                                        accessor.ResolveFailure(message);
+                                        ResolvedJoins++;
+                                        if (!Warnings.Contains(text)) Warnings.Add(text);
+                                        continue;
+                                    }
+                                }
+                                catch (Exception) { }
+                            }
+                            try
+                            {
+                                var failing = message.GetFailingElementIds();
+                                if (failing != null && failing.Count > 0)
+                                    text += " (elements: " + string.Join(", ", failing.Select(IdValue)) + ")";
+                            }
+                            catch (Exception) { }
+                            Errors.Add(text);
+                        }
+                        catch (Exception) { }
+                    }
+                    if (Errors.Count == 0)
+                    {
+                        try { accessor.DeleteAllWarnings(); } catch (Exception) { }
+                        return FailureProcessingResult.Continue;
+                    }
+                    return FailureProcessingResult.ProceedWithRollBack;
+                }
+                catch (Exception)
+                {
+                    return FailureProcessingResult.Continue;
+                }
+            }
+        }
+
         private JObject ApplyCreateWalls(UIApplication app, JObject payload)
         {
             var doc = RequireDoc(app);
             var items = (payload["walls"] as JArray) ?? new JArray();
             var ids = new List<long>();
             var problems = new JArray();
-            List<string> warnings;
-            InTransaction(doc, "RevitIntelligentChat: create walls", () =>
+            var failures = new WallCreationFailures();
+            using (var tx = new Transaction(doc, "RevitIntelligentChat: create walls"))
             {
+                var options = tx.GetFailureHandlingOptions();
+                options.SetFailuresPreprocessor(failures);
+                try { options.SetForcedModalHandling(false); } catch (Exception) { }
+                try { options.SetClearAfterRollback(true); } catch (Exception) { }
+                try { options.SetDelayedMiniWarnings(false); } catch (Exception) { }
+                tx.SetFailureHandlingOptions(options);
+                tx.Start();
                 foreach (JObject item in items)
                 {
                     try
@@ -918,7 +1045,14 @@ namespace RevitIntelligentChat.Plugin.Revit
                             FromMm((double)item["height"]), FromMm((double)item["baseOffset"]),
                             item["flip"] != null && (bool)item["flip"], item["structural"] != null && (bool)item["structural"]);
                         if (wall != null)
+                        {
+                            if (item["join"] != null && !(bool)item["join"])
+                            {
+                                try { WallUtils.DisallowWallJoinAtEnd(wall, 0); } catch (Exception) { }
+                                try { WallUtils.DisallowWallJoinAtEnd(wall, 1); } catch (Exception) { }
+                            }
                             ids.Add(IdValue(wall.Id));
+                        }
                         else
                             problems.Add(new JObject { ["reason"] = "Revit did not create the wall" });
                     }
@@ -927,9 +1061,93 @@ namespace RevitIntelligentChat.Plugin.Revit
                         problems.Add(new JObject { ["reason"] = ex.Message });
                     }
                 }
+                var status = tx.Commit();
+                if (status != TransactionStatus.Committed)
+                {
+                    var reason = failures.Errors.Count > 0 ? string.Join("; ", failures.Errors.Take(3)) : "transaction rolled back by Revit (" + status + ")";
+                    throw new ToolFailure("Revit did not apply the change: " + reason);
+                }
+            }
+            var result = new JObject { ["applied"] = ids.Count > 0, ["created"] = ToJArray(ids) };
+            if (failures.ResolvedJoins > 0) result["resolvedJoinFailures"] = failures.ResolvedJoins;
+            if (problems.Count > 0) result["problems"] = new JArray(problems.Take(50));
+            AddWarnings(result, failures.Warnings);
+            return result;
+        }
+
+        private RevitWritePlan PrepareSetWallJoins(UIApplication app, JObject args)
+        {
+            var doc = RequireDoc(app);
+            var action = (RequiredStr(args, "action") ?? "").Trim().ToLowerInvariant();
+            if (action != "disallow" && action != "allow") throw new ToolFailure("action must be disallow or allow.");
+            var ids = RequiredIds(args);
+            var elements = ResolveElements(doc, ids, false);
+            var wallIds = new List<long>();
+            var ends = new List<int>();
+            if (args["ends"] is JArray endsArr)
+            {
+                foreach (var t in endsArr)
+                {
+                    int e;
+                    try { e = (int)t; } catch (Exception) { continue; }
+                    if (e != 0 && e != 1) throw new ToolFailure("Wall end index must be 0 or 1.");
+                    if (!ends.Contains(e)) ends.Add(e);
+                }
+            }
+            if (ends.Count == 0) { ends.Add(0); ends.Add(1); }
+            foreach (var el in elements)
+            {
+                var wall = el as Wall;
+                if (wall != null) wallIds.Add(IdValue(wall.Id));
+            }
+            if (wallIds.Count == 0) throw new ToolFailure("No walls were found among elementIds.");
+            var payload = new JObject
+            {
+                ["action"] = action,
+                ["wallIds"] = ToJArray(wallIds),
+                ["ends"] = ToJArray(ends.Select(x => (long)x)),
+            };
+            var lines = new List<string>
+            {
+                (action == "disallow" ? "Disallow" : "Allow") + " automatic end joins on " + wallIds.Count + " wall(s), ends: " + string.Join(", ", ends),
+                "Walls: " + string.Join(", ", wallIds.Take(10)) + (wallIds.Count > 10 ? " ..." : ""),
+            };
+            return Plan("Wall end joins: " + action + " " + wallIds.Count, lines, payload);
+        }
+
+        private JObject ApplySetWallJoins(UIApplication app, JObject payload)
+        {
+            var doc = RequireDoc(app);
+            var action = (string)payload["action"];
+            var wallIds = Ids(payload, "wallIds");
+            var ends = Ids(payload, "ends").Select(x => (int)x).ToList();
+            if (ends.Count == 0) { ends.Add(0); ends.Add(1); }
+            int count = 0;
+            var problems = new JArray();
+            List<string> warnings;
+            InTransaction(doc, "RevitIntelligentChat: wall end joins", () =>
+            {
+                foreach (var id in wallIds)
+                {
+                    var wall = doc.GetElement(MakeId(id)) as Wall;
+                    if (wall == null) { problems.Add(new JObject { ["elementId"] = id, ["reason"] = "wall not found" }); continue; }
+                    foreach (var end in ends)
+                    {
+                        try
+                        {
+                            if (action == "disallow") WallUtils.DisallowWallJoinAtEnd(wall, end);
+                            else WallUtils.AllowWallJoinAtEnd(wall, end);
+                            count++;
+                        }
+                        catch (Exception ex)
+                        {
+                            problems.Add(new JObject { ["elementId"] = id, ["end"] = end, ["reason"] = ex.Message });
+                        }
+                    }
+                }
                 return 0;
             }, out warnings);
-            var result = new JObject { ["applied"] = ids.Count > 0, ["created"] = ToJArray(ids) };
+            var result = new JObject { ["applied"] = count > 0, ["action"] = action, ["changed"] = count };
             if (problems.Count > 0) result["problems"] = new JArray(problems.Take(50));
             AddWarnings(result, warnings);
             return result;
@@ -947,8 +1165,17 @@ namespace RevitIntelligentChat.Plugin.Revit
             foreach (var item in items)
             {
                 var points = item["points"] as JArray;
-                if (points == null || points.Count < 3) throw new ToolFailure("The roof footprint must contain at least three points.");
-                foreach (var p in points) ToXyz(p);
+                var loops = item["loops"] as JArray;
+                if (loops != null && loops.Count > 0)
+                {
+                    foreach (JArray loopPoints in loops)
+                    {
+                        if (loopPoints == null || loopPoints.Count < 3) throw new ToolFailure("The roof loop must contain at least three points.");
+                        foreach (var p in loopPoints) ToXyz(p);
+                    }
+                }
+                else if (points == null || points.Count < 3) throw new ToolFailure("The roof footprint must contain at least three points.");
+                else foreach (var p in points) ToXyz(p);
                 var level = string.IsNullOrWhiteSpace(Str(item, "level")) ? DefaultLevel(doc) : ResolveLevel(doc, Str(item, "level"));
                 var type = ResolveType(doc, item, typeof(RoofType), allowDefault: true, what: "roof type");
                 var slope = Num(item, "slopeAngle", 0);
@@ -956,20 +1183,75 @@ namespace RevitIntelligentChat.Plugin.Revit
                 if (slopeEdges != "all" && slopeEdges != "longest" && slopeEdges != "shortest")
                     throw new ToolFailure("slopeEdges must be all, longest, or shortest.");
                 var overhang = Num(item, "overhang", 0);
-                payloadItems.Add(new JObject
+                var baseOffset = Num(item, "baseOffset", 0);
+                var edgeSlopes = item["edgeSlopes"] as JArray;
+                JArray edgeSlopesOut = null;
+                if (edgeSlopes != null && edgeSlopes.Count > 0)
                 {
-                    ["points"] = points.DeepClone(),
+                    edgeSlopesOut = new JArray();
+                    foreach (JObject es in edgeSlopes)
+                    {
+                        if (es == null || es["a"] == null || es["b"] == null) throw new ToolFailure("Every edgeSlopes entry requires a and b points.");
+                        var ea = ToXyz(es["a"]);
+                        var eb = ToXyz(es["b"]);
+                        var defines = es["definesSlope"] == null || (bool)es["definesSlope"];
+                        var edgeAngle = Num(es, "slopeAngle", 0);
+                        if (defines && edgeAngle <= 1e-9) throw new ToolFailure("edgeSlopes entry with definesSlope=true requires a positive slopeAngle in degrees.");
+                        var eo = new JObject
+                        {
+                            ["a"] = new JArray(Math.Round(ea.X * 304.8, 3), Math.Round(ea.Y * 304.8, 3)),
+                            ["b"] = new JArray(Math.Round(eb.X * 304.8, 3), Math.Round(eb.Y * 304.8, 3)),
+                            ["definesSlope"] = defines,
+                        };
+                        if (defines) eo["slopeAngle"] = edgeAngle;
+                        edgeSlopesOut.Add(eo);
+                    }
+                }
+                var entry = new JObject
+                {
                     ["typeId"] = IdValue(type.Id),
                     ["levelId"] = IdValue(level.Id),
                     ["slopeAngle"] = slope,
                     ["slopeEdges"] = slopeEdges,
                     ["overhang"] = overhang,
-                });
-                lines.Add("Roof: " + points.Count + " footprint points, type " + (type.Name ?? "") + ", level " + level.Name
+                    ["baseOffset"] = baseOffset,
+                };
+                if (edgeSlopesOut != null) entry["edgeSlopes"] = edgeSlopesOut;
+                if (loops != null && loops.Count > 0) entry["loops"] = loops.DeepClone();
+                else entry["points"] = points.DeepClone();
+                payloadItems.Add(entry);
+                var pointCount = loops != null && loops.Count > 0 ? loops.Sum(l => ((JArray)l).Count) : points.Count;
+                lines.Add("Roof: " + pointCount + " footprint points" + (loops != null && loops.Count > 0 ? " in " + loops.Count + " loops" : "") + ", type " + (type.Name ?? "") + ", level " + level.Name
                     + (Math.Abs(slope) > 1e-9 ? ", slope " + slope.ToString("0.###", CultureInfo.InvariantCulture) + " deg (" + slopeEdges + " edges)" : "")
-                    + (Math.Abs(overhang) > 1e-9 ? ", overhang " + overhang.ToString("0.###", CultureInfo.InvariantCulture) + " mm" : ""));
+                    + (Math.Abs(overhang) > 1e-9 ? ", overhang " + overhang.ToString("0.###", CultureInfo.InvariantCulture) + " mm" : "")
+                    + (Math.Abs(baseOffset) > 1e-9 ? ", base offset " + baseOffset.ToString("0.###", CultureInfo.InvariantCulture) + " mm" : ""));
             }
             return Plan("Create roofs: " + payloadItems.Count, lines.Take(20), new JObject { ["roofs"] = payloadItems });
+        }
+
+        private static List<XYZ> ReadLoopPoints(JArray points)
+        {
+            var pts = new List<XYZ>();
+            foreach (var p in points)
+            {
+                var xyz = ToXyz(p);
+                pts.Add(new XYZ(xyz.X, xyz.Y, 0));
+            }
+            // remove duplicate closing point if present
+            if (pts.Count > 1 && pts[0].IsAlmostEqualTo(pts[pts.Count - 1])) pts.RemoveAt(pts.Count - 1);
+            return pts;
+        }
+
+        private static double SignedArea(List<XYZ> pts)
+        {
+            double area = 0;
+            for (var i = 0; i < pts.Count; i++)
+            {
+                var a = pts[i];
+                var b = pts[(i + 1) % pts.Count];
+                area += a.X * b.Y - b.X * a.Y;
+            }
+            return area;
         }
 
         private JObject ApplyCreateRoofs(UIApplication app, JObject payload)
@@ -993,79 +1275,163 @@ namespace RevitIntelligentChat.Plugin.Revit
                             problems.Add(new JObject { ["reason"] = "level or roof type not found" });
                             continue;
                         }
-                        var pts = new List<XYZ>();
-                        foreach (var p in (JArray)item["points"])
+                        var loopsJson = item["loops"] as JArray;
+                        var loopPointLists = new List<List<XYZ>>();
+                        if (loopsJson != null && loopsJson.Count > 0)
                         {
-                            var xyz = ToXyz(p);
-                            pts.Add(new XYZ(xyz.X, xyz.Y, 0));
+                            foreach (JArray loopArr in loopsJson)
+                            {
+                                var lp = ReadLoopPoints(loopArr);
+                                if (lp.Count >= 3) loopPointLists.Add(lp);
+                            }
                         }
-                        double area = 0;
-                        for (var i = 0; i < pts.Count; i++)
+                        else
                         {
-                            var a = pts[i];
-                            var b = pts[(i + 1) % pts.Count];
-                            area += a.X * b.Y - b.X * a.Y;
+                            var lp = ReadLoopPoints((JArray)item["points"]);
+                            if (lp.Count >= 3) loopPointLists.Add(lp);
                         }
-                        if (area < 0) pts.Reverse();
-                        var curves = new CurveArray();
-                        var lengths = new List<double>();
-                        for (var i = 0; i < pts.Count; i++)
+                        if (loopPointLists.Count == 0)
                         {
-                            var a = pts[i];
-                            var b = pts[(i + 1) % pts.Count];
-                            var line = Line.CreateBound(a, b);
-                            curves.Append(line);
-                            lengths.Add(line.Length);
-                        }
-#pragma warning disable 618
-                        ModelCurveArray profile = new ModelCurveArray();
-                        stage = "NewFootPrintRoof";
-                        var roof = doc.Create.NewFootPrintRoof(curves, level, roofType, out profile);
-#pragma warning restore 618
-                        stage = "profile";
-                        if (roof == null)
-                        {
-                            problems.Add(new JObject { ["reason"] = "Revit did not create the roof" });
+                            problems.Add(new JObject { ["reason"] = "no valid roof loop" });
                             continue;
                         }
-                        var modelCurves = new List<ModelCurve>();
-                        foreach (ModelCurve mc in profile) modelCurves.Add(mc);
-                        if (modelCurves.Count > 0)
+                        // outer loop positive area; openings negative area
+                        for (int k = 0; k < loopPointLists.Count; k++)
                         {
-                            var slope = item["slopeAngle"] != null ? (double)item["slopeAngle"] : 0;
-                            var mode = item["slopeEdges"] != null ? (string)item["slopeEdges"] : "all";
-                            var selected = new HashSet<int>();
-                            if (slope > 1e-9)
+                            var a = SignedArea(loopPointLists[k]);
+                            if (k == 0 && a < 0) loopPointLists[k].Reverse();
+                            if (k > 0 && a > 0) loopPointLists[k].Reverse();
+                        }
+                        FootPrintRoof roof = null;
+                        var holesSkipped = false;
+                        var attempts = new List<List<List<XYZ>>>();
+                        attempts.Add(loopPointLists);
+                        if (loopPointLists.Count > 1) attempts.Add(new List<List<XYZ>> { loopPointLists[0] });
+                        Exception lastEx = null;
+                        foreach (var attempt in attempts)
+                        {
+                            try
                             {
-                                var maxLen = lengths.Max();
-                                var minLen = lengths.Min();
-                                for (var i = 0; i < Math.Min(modelCurves.Count, lengths.Count); i++)
+                                var curves = new CurveArray();
+                                var lengths = new List<double>();
+                                var loopLengths = new List<List<double>>();
+                                foreach (var lp in attempt)
                                 {
-                                    if (mode == "all" || (mode == "longest" && lengths[i] >= maxLen * 0.99) || (mode == "shortest" && lengths[i] <= minLen * 1.01))
-                                        selected.Add(i);
+                                    var ll = new List<double>();
+                                    for (var i = 0; i < lp.Count; i++)
+                                    {
+                                        var a = lp[i];
+                                        var b = lp[(i + 1) % lp.Count];
+                                        var line = Line.CreateBound(a, b);
+                                        curves.Append(line);
+                                        lengths.Add(line.Length);
+                                        ll.Add(line.Length);
+                                    }
+                                    loopLengths.Add(ll);
                                 }
-                                var ratio = Math.Tan(slope * Math.PI / 180.0);
-                                for (var i = 0; i < Math.Min(modelCurves.Count, lengths.Count); i++)
+#pragma warning disable 618
+                                ModelCurveArray profile = new ModelCurveArray();
+                                stage = "NewFootPrintRoof";
+                                roof = doc.Create.NewFootPrintRoof(curves, level, roofType, out profile);
+#pragma warning restore 618
+                                if (roof != null)
                                 {
-                                    try
+                                    stage = "profile";
+                                    var modelCurves = new List<ModelCurve>();
+                                    foreach (ModelCurve mc in profile) modelCurves.Add(mc);
+                                    if (modelCurves.Count > 0)
                                     {
-                                        roof.set_DefinesSlope(modelCurves[i], selected.Contains(i));
-                                        if (selected.Contains(i))
-                                            roof.set_SlopeAngle(modelCurves[i], ratio);
+                                        var slope = item["slopeAngle"] != null ? (double)item["slopeAngle"] : 0;
+                                        var mode = item["slopeEdges"] != null ? (string)item["slopeEdges"] : "all";
+                                        var edgeSlopes = item["edgeSlopes"] as JArray;
+                                        if (edgeSlopes != null && edgeSlopes.Count > 0)
+                                        {
+                                            var used = new HashSet<int>();
+                                            foreach (JObject es in edgeSlopes)
+                                            {
+                                                var ea = (JArray)es["a"]; var eb = (JArray)es["b"];
+                                                double ax = (double)ea[0], ay = (double)ea[1], bx = (double)eb[0], by = (double)eb[1];
+                                                bool defines = es["definesSlope"] == null || (bool)es["definesSlope"];
+                                                double edgeAngle = es["slopeAngle"] != null ? (double)es["slopeAngle"] : 0;
+                                                int best = -1; double bestDist = double.MaxValue;
+                                                for (var mi = 0; mi < modelCurves.Count; mi++)
+                                                {
+                                                    if (used.Contains(mi)) continue;
+                                                    Curve mc0;
+                                                    try { mc0 = modelCurves[mi].GeometryCurve; } catch (Exception) { continue; }
+                                                    if (mc0 == null) continue;
+                                                    var p0 = mc0.GetEndPoint(0); var p1 = mc0.GetEndPoint(1);
+                                                    double x0 = p0.X * 304.8, y0 = p0.Y * 304.8, x1 = p1.X * 304.8, y1 = p1.Y * 304.8;
+                                                    double dForward = Math.Sqrt(Math.Pow(x0 - ax, 2) + Math.Pow(y0 - ay, 2)) + Math.Sqrt(Math.Pow(x1 - bx, 2) + Math.Pow(y1 - by, 2));
+                                                    double dReverse = Math.Sqrt(Math.Pow(x0 - bx, 2) + Math.Pow(y0 - by, 2)) + Math.Sqrt(Math.Pow(x1 - ax, 2) + Math.Pow(y1 - ay, 2));
+                                                    double d = Math.Min(dForward, dReverse);
+                                                    if (d < bestDist) { bestDist = d; best = mi; }
+                                                }
+                                                if (best >= 0 && bestDist <= 2.0)
+                                                {
+                                                    used.Add(best);
+                                                    try
+                                                    {
+                                                        roof.set_DefinesSlope(modelCurves[best], defines);
+                                                        if (defines) roof.set_SlopeAngle(modelCurves[best], Math.Tan(edgeAngle * Math.PI / 180.0));
+                                                    }
+                                                    catch (Exception ex) { problems.Add(new JObject { ["reason"] = "edgeSlopes: failed for edge (" + ax + "," + ay + ")-(" + bx + "," + by + "): " + ex.Message }); }
+                                                }
+                                                else
+                                                {
+                                                    problems.Add(new JObject { ["reason"] = "edgeSlopes entry not matched to footprint curves: (" + ax + "," + ay + ")-(" + bx + "," + by + ")" });
+                                                }
+                                            }
+                                        }
+                                        else if (slope > 1e-9 && modelCurves.Count == lengths.Count)
+                                        {
+                                            var maxLen = lengths.Max();
+                                            var minLen = lengths.Min();
+                                            var ratio = Math.Tan(slope * Math.PI / 180.0);
+                                            for (var i = 0; i < modelCurves.Count; i++)
+                                            {
+                                                var selected = mode == "all" || (mode == "longest" && lengths[i] >= maxLen * 0.99) || (mode == "shortest" && lengths[i] <= minLen * 1.01);
+                                                try
+                                                {
+                                                    roof.set_DefinesSlope(modelCurves[i], selected);
+                                                    if (selected) roof.set_SlopeAngle(modelCurves[i], ratio);
+                                                }
+                                                catch (Exception) { }
+                                            }
+                                        }
+                                        var overhang = item["overhang"] != null ? (double)item["overhang"] : 0;
+                                        if (Math.Abs(overhang) > 1e-9)
+                                        {
+                                            foreach (var mc in modelCurves)
+                                            {
+                                                try { roof.set_Offset(mc, FromMm(overhang)); } catch (Exception) { }
+                                            }
+                                        }
                                     }
-                                    catch (Exception)
+                                    if (item["baseOffset"] != null && Math.Abs((double)item["baseOffset"]) > 1e-9)
                                     {
+                                        try
+                                        {
+                                            var off = roof.get_Parameter(BuiltInParameter.ROOF_LEVEL_OFFSET_PARAM);
+                                            if (off != null && !off.IsReadOnly) off.Set(FromMm((double)item["baseOffset"]));
+                                        }
+                                        catch (Exception) { }
                                     }
+                                    break;
                                 }
                             }
-                            var overhang = item["overhang"] != null ? (double)item["overhang"] : 0;
-                            if (Math.Abs(overhang) > 1e-9)
+                            catch (Exception ex)
                             {
-                                foreach (var mc in modelCurves)
-                                {
-                                    try { roof.set_Offset(mc, FromMm(overhang)); } catch (Exception) { }
-                                }
+                                lastEx = ex;
+                                roof = null;
+                                if (attempt == attempts[attempts.Count - 1]) throw;
+                                holesSkipped = true;
                             }
+                        }
+                        if (roof == null)
+                        {
+                            problems.Add(new JObject { ["reason"] = stage + ": " + (lastEx != null ? lastEx.Message : "Revit did not create the roof") });
+                            continue;
                         }
                         ids.Add(IdValue(roof.Id));
                     }
@@ -1097,23 +1463,35 @@ namespace RevitIntelligentChat.Plugin.Revit
             foreach (var item in items)
             {
                 var points = item["points"] as JArray;
-                if (points == null || points.Count < 3) throw new ToolFailure("The " + (ceiling ? "ceiling" : "floor") + " outline must contain at least three points.");
-                foreach (var p in points) ToXyz(p);
+                var loops = item["loops"] as JArray;
+                if (loops != null && loops.Count > 0)
+                {
+                    foreach (JArray loopPoints in loops)
+                    {
+                        if (loopPoints == null || loopPoints.Count < 3) throw new ToolFailure("The " + (ceiling ? "ceiling" : "floor") + " loop must contain at least three points.");
+                        foreach (var p in loopPoints) ToXyz(p);
+                    }
+                }
+                else if (points == null || points.Count < 3) throw new ToolFailure("The " + (ceiling ? "ceiling" : "floor") + " outline must contain at least three points.");
+                else foreach (var p in points) ToXyz(p);
                 var level = string.IsNullOrWhiteSpace(Str(item, "level")) ? DefaultLevel(doc) : ResolveLevel(doc, Str(item, "level"));
                 ElementType type = ceiling
                     ? ResolveType(doc, item, typeof(CeilingType), allowDefault: true, what: "ceiling type")
                     : ResolveType(doc, item, typeof(FloorType), allowDefault: true, what: "floor type");
                 var offset = Num(item, "offset", 0);
-                payloadItems.Add(new JObject
+                var payloadItem = new JObject
                 {
-                    ["points"] = points.DeepClone(),
                     ["typeId"] = IdValue(type.Id),
                     ["levelId"] = IdValue(level.Id),
                     ["offset"] = offset,
                     ["structural"] = Bool(item, "structural", false),
                     ["ceiling"] = ceiling,
-                });
-                lines.Add((ceiling ? "Ceiling" : "Floor") + ": " + points.Count + " points, type " + (type.Name ?? "") + ", level " + level.Name + (Math.Abs(offset) > 1e-9 ? ", offset " + offset.ToString("0.###", CultureInfo.InvariantCulture) + " mm" : ""));
+                };
+                if (loops != null && loops.Count > 0) payloadItem["loops"] = loops.DeepClone();
+                else payloadItem["points"] = points.DeepClone();
+                payloadItems.Add(payloadItem);
+                var pointCount = loops != null && loops.Count > 0 ? loops.Sum(l => ((JArray)l).Count) : points.Count;
+                lines.Add((ceiling ? "Ceiling" : "Floor") + ": " + pointCount + " points" + (loops != null && loops.Count > 0 ? " in " + loops.Count + " loops" : "") + ", type " + (type.Name ?? "") + ", level " + level.Name + (Math.Abs(offset) > 1e-9 ? ", offset " + offset.ToString("0.###", CultureInfo.InvariantCulture) + " mm" : ""));
             }
             return Plan((ceiling ? "Create ceilings: " : "Create floors: ") + payloadItems.Count, lines.Take(20), new JObject { ["items"] = payloadItems });
         }
@@ -1135,19 +1513,27 @@ namespace RevitIntelligentChat.Plugin.Revit
                         var level = doc.GetElement(MakeId((long)item["levelId"])) as Level;
                         var typeId = MakeId((long)item["typeId"]);
                         var offset = (double)item["offset"];
-                        var points = (JArray)item["points"];
                         var z = level != null ? level.Elevation : 0.0;
-                        var loop = LoopFromPoints(points, z);
+                        var loopsJson = item["loops"] as JArray;
+                        var loops = new List<CurveLoop>();
+                        if (loopsJson != null && loopsJson.Count > 0)
+                        {
+                            foreach (JArray loopPoints in loopsJson)
+                                loops.Add(LoopFromPoints(loopPoints, z));
+                        }
+                        else
+                        {
+                            loops.Add(LoopFromPoints((JArray)item["points"], z));
+                        }
                         Element created;
 #if REVIT2022_OR_LATER
-                        var loops = new List<CurveLoop> { loop };
                         if (ceiling)
                             created = Ceiling.Create(doc, loops, typeId, MakeId((long)item["levelId"]));
                         else
                             created = Floor.Create(doc, loops, typeId, MakeId((long)item["levelId"]));
 #else
                         var curves = new CurveArray();
-                        foreach (Curve c in loop)
+                        foreach (Curve c in loops[0])
                             curves.Append(c);
                         if (ceiling)
                             throw new ToolFailure("Creating ceilings through the Revit API is available starting with Revit 2022.");
@@ -1361,12 +1747,55 @@ namespace RevitIntelligentChat.Plugin.Revit
                 var symbol = ResolveType(doc, item, typeof(FamilySymbol), allowDefault: false, what: "family type") as FamilySymbol;
                 var level = string.IsNullOrWhiteSpace(Str(item, "level")) ? DefaultLevel(doc) : ResolveLevel(doc, Str(item, "level"));
                 var mode = (Str(item, "mode", "point") ?? "point").ToLowerInvariant();
+                var placementType = symbol.Family != null ? symbol.Family.FamilyPlacementType : FamilyPlacementType.Invalid;
+                if (placementType == FamilyPlacementType.ViewBased || placementType == FamilyPlacementType.CurveBasedDetail)
+                {
+                    if (item["viewId"] == null && string.IsNullOrWhiteSpace(Str(item, "viewName")))
+                        throw new ToolFailure("viewId or viewName is required for view-based and curve-based detail family instances.");
+                    var targetView = ResolveView(doc, item);
+                    if (targetView == null) throw new ToolFailure("Could not determine the view for the family instance.");
+                    var viewEntry = new JObject
+                    {
+                        ["typeId"] = IdValue(symbol.Id),
+                        ["levelId"] = IdValue(level.Id),
+                        ["mode"] = mode,
+                        ["viewId"] = IdValue(targetView.Id),
+                        ["placementType"] = placementType.ToString(),
+                    };
+                    if (placementType == FamilyPlacementType.CurveBasedDetail)
+                    {
+                        if (item["start"] == null || item["end"] == null) throw new ToolFailure("A curve-based detail family instance requires start and end (mm).");
+                        var cs = ToXyz(item["start"]);
+                        var ce = ToXyz(item["end"]);
+                        if (cs.IsAlmostEqualTo(ce)) throw new ToolFailure("Curve-based detail family instance start and end coincide.");
+                        viewEntry["start"] = item["start"].DeepClone();
+                        viewEntry["end"] = item["end"].DeepClone();
+                    }
+                    else
+                    {
+                        if (item["point"] == null) throw new ToolFailure("A view-based family instance requires point (mm).");
+                        ToXyz(item["point"]);
+                        viewEntry["point"] = item["point"].DeepClone();
+                        viewEntry["rotation"] = Num(item, "rotation", 0);
+                    }
+                    if (item["facingFlipped"] != null && item["facingFlipped"].Type != JTokenType.Null) viewEntry["facingFlipped"] = Bool(item, "facingFlipped", false);
+                    if (item["handFlipped"] != null && item["handFlipped"].Type != JTokenType.Null) viewEntry["handFlipped"] = Bool(item, "handFlipped", false);
+                    if (item["reference"] != null && item["reference"].Type != JTokenType.Null) viewEntry["reference"] = item["reference"].ToString();
+                    if (item["parameters"] != null && (item["parameters"].Type == JTokenType.Object || item["parameters"].Type == JTokenType.Array)) viewEntry["parameters"] = item["parameters"].DeepClone();
+                    payloadItems.Add(viewEntry);
+                    lines.Add((placementType == FamilyPlacementType.CurveBasedDetail ? "Linear detail component " : "View-based instance ") + FamilyName(doc, symbol) + ": " + (symbol.Name ?? "") + " in view «" + targetView.Name + "»");
+                    continue;
+                }
                 var entry = new JObject
                 {
                     ["typeId"] = IdValue(symbol.Id),
                     ["levelId"] = IdValue(level.Id),
                     ["mode"] = mode,
                 };
+                if (item["reference"] != null && item["reference"].Type != JTokenType.Null)
+                    entry["reference"] = item["reference"].ToString();
+                if (item["parameters"] != null && (item["parameters"].Type == JTokenType.Object || item["parameters"].Type == JTokenType.Array))
+                    entry["parameters"] = item["parameters"].DeepClone();
                 var hostId = OptLong(item, "hostId");
                 if (hostId.HasValue)
                 {
@@ -1419,114 +1848,267 @@ namespace RevitIntelligentChat.Plugin.Revit
             return Plan("Place family instances: " + payloadItems.Count, lines.Take(20), new JObject { ["instances"] = payloadItems });
         }
 
+        private static void ApplyRawParameterValues(Element element, JToken parameters)
+        {
+            if (element == null || parameters == null) return;
+            var entries = new List<JObject>();
+            if (parameters is JArray arr)
+            {
+                foreach (var t in arr) { var o = t as JObject; if (o != null) entries.Add(o); }
+            }
+            else if (parameters is JObject obj)
+            {
+                foreach (var prop in obj.Properties())
+                    entries.Add(new JObject { ["name"] = prop.Name, ["value"] = prop.Value.DeepClone() });
+            }
+            foreach (var entry in entries)
+            {
+                try
+                {
+                    var name = entry["name"] != null ? entry["name"].ToString() : "";
+                    Parameter p = null;
+                    var bipName = entry["builtInParameter"] != null ? entry["builtInParameter"].ToString() : "";
+                    if (!string.IsNullOrEmpty(bipName))
+                    {
+                        BuiltInParameter bip;
+                        if (Enum.TryParse(bipName, out bip))
+                        {
+                            try { p = element.get_Parameter(bip); } catch (Exception) { }
+                        }
+                    }
+                    var guidStr = entry["guid"] != null ? entry["guid"].ToString() : "";
+                    if (p == null && !string.IsNullOrEmpty(guidStr))
+                    {
+                        Guid g;
+                        if (Guid.TryParse(guidStr, out g))
+                        {
+                            try { p = element.get_Parameter(g); } catch (Exception) { }
+                        }
+                    }
+                    if (p == null && !string.IsNullOrEmpty(name))
+                    {
+                        try { p = element.LookupParameter(name); } catch (Exception) { }
+                    }
+                    if (p == null || p.IsReadOnly) continue;
+                    var token = entry["value"];
+                    if (token == null) continue;
+                    if (p.StorageType == StorageType.Double)
+                    {
+                        double d;
+                        if (token.Type == JTokenType.Float || token.Type == JTokenType.Integer) d = (double)token;
+                        else if (!double.TryParse(token.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out d)) continue;
+                        p.Set(d);
+                    }
+                    else if (p.StorageType == StorageType.Integer)
+                    {
+                        int iv;
+                        if (token.Type == JTokenType.Integer) iv = (int)token;
+                        else if (!int.TryParse(token.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out iv)) continue;
+                        p.Set(iv);
+                    }
+                    else if (p.StorageType == StorageType.String)
+                    {
+                        p.Set(token.Type == JTokenType.Null ? "" : token.ToString());
+                    }
+                }
+                catch (Exception)
+                {
+                }
+            }
+            try { element.Document.Regenerate(); } catch (Exception) { }
+        }
+
+        private static FamilyInstance CreateFamilyInstanceForItem(Document doc, JObject item)
+        {
+            var symbol = doc.GetElement(MakeId((long)item["typeId"])) as FamilySymbol;
+            var level = doc.GetElement(MakeId((long)item["levelId"])) as Level;
+            if (symbol == null) throw new ToolFailure("Family type not found.");
+            if (level == null) throw new ToolFailure("Level not found.");
+            if (!symbol.IsActive)
+            {
+                symbol.Activate();
+                doc.Regenerate();
+            }
+            var familyPlacementType = symbol.Family != null ? symbol.Family.FamilyPlacementType : FamilyPlacementType.Invalid;
+            if (familyPlacementType == FamilyPlacementType.ViewBased || familyPlacementType == FamilyPlacementType.CurveBasedDetail)
+            {
+                var targetView = doc.GetElement(MakeId((long)item["viewId"])) as View;
+                if (targetView == null) throw new ToolFailure("View not found for a view-based family instance.");
+                FamilyInstance viewInstance;
+                XYZ rotPoint;
+                if (familyPlacementType == FamilyPlacementType.CurveBasedDetail)
+                {
+                    var start = ToXyz(item["start"]);
+                    var end = ToXyz(item["end"]);
+                    var viewNormal = targetView.ViewDirection;
+                    var viewOrigin = targetView.Origin;
+                    start = start - viewNormal * (start - viewOrigin).DotProduct(viewNormal);
+                    end = end - viewNormal * (end - viewOrigin).DotProduct(viewNormal);
+                    if (start.IsAlmostEqualTo(end)) throw new ToolFailure("Curve-based detail family instance start and end coincide in the view plane.");
+                    viewInstance = doc.Create.NewFamilyInstance(Line.CreateBound(start, end), symbol, targetView);
+                    rotPoint = start;
+                }
+                else
+                {
+                    var point = ToXyz(item["point"]);
+                    viewInstance = doc.Create.NewFamilyInstance(point, symbol, targetView);
+                    rotPoint = point;
+                }
+                if (viewInstance != null)
+                {
+                    doc.Regenerate();
+                    var wantFacing = item["facingFlipped"] != null && (bool)item["facingFlipped"];
+                    var wantHand = item["handFlipped"] != null && (bool)item["handFlipped"];
+                    try { if (viewInstance.CanFlipFacing && viewInstance.FacingFlipped != wantFacing) viewInstance.flipFacing(); } catch (Exception) { }
+                    try { if (viewInstance.CanFlipHand && viewInstance.HandFlipped != wantHand) viewInstance.flipHand(); } catch (Exception) { }
+                    if (familyPlacementType == FamilyPlacementType.ViewBased)
+                    {
+                        var rotation = item["rotation"] != null ? (double)item["rotation"] : 0;
+                        if (Math.Abs(rotation) > 1e-9)
+                        {
+                            var axis = targetView.RightDirection.CrossProduct(targetView.UpDirection);
+                            if (axis.GetLength() < 1e-9) axis = -targetView.ViewDirection;
+                            axis = axis.Normalize();
+                            ElementTransformUtils.RotateElement(doc, viewInstance.Id, Line.CreateUnbound(rotPoint, axis), rotation * Math.PI / 180.0);
+                        }
+                    }
+                    if (item["parameters"] != null)
+                        ApplyRawParameterValues(viewInstance, item["parameters"]);
+                }
+                return viewInstance;
+            }
+            FamilyInstance instance;
+            if ((string)item["mode"] == "line")
+            {
+                var curve = Line.CreateBound(PointForLevel(level, item["start"]), PointForLevel(level, item["end"]));
+                instance = doc.Create.NewFamilyInstance(curve, symbol, level, Autodesk.Revit.DB.Structure.StructuralType.NonStructural);
+            }
+            else
+            {
+                var point = PointForLevel(level, item["point"]);
+                XYZ bx = null, by = null, bz = null;
+                var hasBasis = item["basisX"] != null && item["basisY"] != null && item["basisZ"] != null;
+                if (hasBasis)
+                    ParseBasisVectors(item, out bx, out by, out bz);
+                if (item["hostId"] != null && item["hostId"].Type != JTokenType.Null)
+                {
+                    var host = doc.GetElement(MakeId((long)item["hostId"]));
+                    if (host == null) throw new ToolFailure("Host element not found.");
+                    instance = doc.Create.NewFamilyInstance(point, symbol, host, level, Autodesk.Revit.DB.Structure.StructuralType.NonStructural);
+                    var hostRotation = item["rotation"] != null ? (double)item["rotation"] : 0;
+                    if (instance != null && Math.Abs(hostRotation) > 1e-9)
+                        ElementTransformUtils.RotateElement(doc, instance.Id, Line.CreateUnbound(point, XYZ.BasisZ), hostRotation * Math.PI / 180.0);
+                }
+                else if (symbol.Family != null && symbol.Family.FamilyPlacementType == FamilyPlacementType.WorkPlaneBased)
+                {
+                    if (!hasBasis)
+                    {
+                        var wpRotation = item["rotation"] != null ? (double)item["rotation"] : 0;
+                        var wpRad = wpRotation * Math.PI / 180.0;
+                        bx = new XYZ(Math.Cos(wpRad), Math.Sin(wpRad), 0);
+                        by = new XYZ(-Math.Sin(wpRad), Math.Cos(wpRad), 0);
+                        bz = XYZ.BasisZ;
+                    }
+                    var refView = ReferencePlaneView(doc);
+                    if (refView == null)
+                        throw new ToolFailure("No view is available to host an oriented reference plane for WorkPlaneBased family placement.");
+                    var refPlane = doc.Create.NewReferencePlane2(point, point + bx * 2.0, point + by * 2.0, refView);
+                    if (refPlane == null)
+                        throw new ToolFailure("Revit did not create a reference plane for WorkPlaneBased family placement.");
+                    instance = doc.Create.NewFamilyInstance(refPlane.GetReference(), point, bx, symbol);
+                }
+                else
+                {
+                    var placedPoint = new XYZ(point.X, point.Y, point.Z - level.Elevation);
+                    instance = doc.Create.NewFamilyInstance(placedPoint, symbol, level, Autodesk.Revit.DB.Structure.StructuralType.NonStructural);
+                    if (instance != null)
+                    {
+                        if (hasBasis)
+                        {
+                            var axisAngle = RotationAxisAngle(BasisMatrix(bx, by, bz));
+                            if (axisAngle != null)
+                            {
+                                var axis = new XYZ(axisAngle[0], axisAngle[1], axisAngle[2]);
+                                ElementTransformUtils.RotateElement(doc, instance.Id, Line.CreateUnbound(point, axis), axisAngle[3]);
+                            }
+                        }
+                        else
+                        {
+                            var rotation = item["rotation"] != null ? (double)item["rotation"] : 0;
+                            if (Math.Abs(rotation) > 1e-9)
+                                ElementTransformUtils.RotateElement(doc, instance.Id, Line.CreateUnbound(point, XYZ.BasisZ), rotation * Math.PI / 180.0);
+                        }
+                    }
+                }
+            }
+            if (item["parameters"] != null && instance != null)
+                ApplyRawParameterValues(instance, item["parameters"]);
+            return instance;
+        }
+
         private JObject ApplyCreateFamilyInstances(UIApplication app, JObject payload)
         {
             var doc = RequireDoc(app);
             var items = (payload["instances"] as JArray) ?? new JArray();
             var ids = new List<long>();
             var problems = new JArray();
-            List<string> warnings;
-            InTransaction(doc, "RevitIntelligentChat: place family instances", () =>
+            var createdRefs = new JArray();
+            var warnings = new List<string>();
+            var chunkOk = true;
+            try
+            {
+                InTransaction(doc, "RevitIntelligentChat: place family instances", () =>
+                {
+                    var tempIds = new List<long>();
+                    var tempRefs = new JArray();
+                    foreach (JObject item in items)
+                    {
+                        var instance = CreateFamilyInstanceForItem(doc, item);
+                        if (instance == null) throw new ToolFailure("Revit did not create the instance.");
+                        tempIds.Add(IdValue(instance.Id));
+                        if (item["reference"] != null && item["reference"].Type != JTokenType.Null)
+                            tempRefs.Add(new JObject { ["reference"] = item["reference"].ToString(), ["id"] = IdValue(instance.Id) });
+                    }
+                    ids.AddRange(tempIds);
+                    createdRefs = tempRefs;
+                    return 0;
+                }, out warnings);
+            }
+            catch (Exception)
+            {
+                chunkOk = false;
+                ids.Clear();
+                createdRefs = new JArray();
+                warnings = new List<string>();
+            }
+            if (!chunkOk)
             {
                 foreach (JObject item in items)
                 {
+                    var reference = item["reference"] != null ? (string)item["reference"] : null;
                     try
                     {
-                        var symbol = doc.GetElement(MakeId((long)item["typeId"])) as FamilySymbol;
-                        var level = doc.GetElement(MakeId((long)item["levelId"])) as Level;
-                        if (symbol == null || level == null)
+                        long createdId = 0;
+                        List<string> itemWarnings;
+                        InTransaction(doc, "RevitIntelligentChat: place family instance", () =>
                         {
-                            problems.Add(new JObject { ["reason"] = "type or level not found" });
-                            continue;
-                        }
-                        if (!symbol.IsActive)
-                        {
-                            symbol.Activate();
-                            doc.Regenerate();
-                        }
-                        FamilyInstance instance;
-                        if ((string)item["mode"] == "line")
-                        {
-                            var curve = Line.CreateBound(PointForLevel(level, item["start"]), PointForLevel(level, item["end"]));
-                            instance = doc.Create.NewFamilyInstance(curve, symbol, level, StructuralType.NonStructural);
-                        }
-                        else
-                        {
-                            var point = PointForLevel(level, item["point"]);
-                            XYZ bx = null, by = null, bz = null;
-                            var hasBasis = item["basisX"] != null && item["basisY"] != null && item["basisZ"] != null;
-                            if (hasBasis)
-                                ParseBasisVectors(item, out bx, out by, out bz);
-                            if (item["hostId"] != null && item["hostId"].Type != JTokenType.Null)
-                            {
-                                var host = doc.GetElement(MakeId((long)item["hostId"]));
-                                if (host == null)
-                                {
-                                    problems.Add(new JObject { ["reason"] = "host element not found" });
-                                    continue;
-                                }
-                                instance = doc.Create.NewFamilyInstance(point, symbol, host, level, StructuralType.NonStructural);
-                                var hostRotation = item["rotation"] != null ? (double)item["rotation"] : 0;
-                                if (instance != null && Math.Abs(hostRotation) > 1e-9)
-                                    ElementTransformUtils.RotateElement(doc, instance.Id, Line.CreateUnbound(point, XYZ.BasisZ), hostRotation * Math.PI / 180.0);
-                            }
-                            else if (symbol.Family != null && symbol.Family.FamilyPlacementType == FamilyPlacementType.WorkPlaneBased)
-                            {
-                                if (!hasBasis)
-                                {
-                                    var wpRotation = item["rotation"] != null ? (double)item["rotation"] : 0;
-                                    var wpRad = wpRotation * Math.PI / 180.0;
-                                    bx = new XYZ(Math.Cos(wpRad), Math.Sin(wpRad), 0);
-                                    by = new XYZ(-Math.Sin(wpRad), Math.Cos(wpRad), 0);
-                                    bz = XYZ.BasisZ;
-                                }
-                                var refView = ReferencePlaneView(doc);
-                                if (refView == null)
-                                    throw new ToolFailure("No view is available to host an oriented reference plane for WorkPlaneBased family placement.");
-                                var refPlane = doc.Create.NewReferencePlane2(point, point + bx * 2.0, point + by * 2.0, refView);
-                                if (refPlane == null)
-                                    throw new ToolFailure("Revit did not create a reference plane for WorkPlaneBased family placement.");
-                                instance = doc.Create.NewFamilyInstance(refPlane.GetReference(), point, bx, symbol);
-                            }
-                            else
-                            {
-                                // Revit's point overload for level-based families treats the point Z as an offset above the level,
-                                // while this tool documents point.Z as the absolute model elevation.
-                                var placedPoint = new XYZ(point.X, point.Y, point.Z - level.Elevation);
-                                instance = doc.Create.NewFamilyInstance(placedPoint, symbol, level, StructuralType.NonStructural);
-                                if (instance != null)
-                                {
-                                    if (hasBasis)
-                                    {
-                                        var axisAngle = RotationAxisAngle(BasisMatrix(bx, by, bz));
-                                        if (axisAngle != null)
-                                        {
-                                            var axis = new XYZ(axisAngle[0], axisAngle[1], axisAngle[2]);
-                                            ElementTransformUtils.RotateElement(doc, instance.Id, Line.CreateUnbound(point, axis), axisAngle[3]);
-                                        }
-                                    }
-                                    else
-                                    {
-                                        var rotation = item["rotation"] != null ? (double)item["rotation"] : 0;
-                                        if (Math.Abs(rotation) > 1e-9)
-                                            ElementTransformUtils.RotateElement(doc, instance.Id, Line.CreateUnbound(point, XYZ.BasisZ), rotation * Math.PI / 180.0);
-                                    }
-                                }
-                            }
-                        }
-                        if (instance != null)
-                            ids.Add(IdValue(instance.Id));
-                        else
-                            problems.Add(new JObject { ["reason"] = "Revit did not create the instance" });
+                            var instance = CreateFamilyInstanceForItem(doc, item);
+                            if (instance == null) throw new ToolFailure("Revit did not create the instance.");
+                            createdId = IdValue(instance.Id);
+                            return 0;
+                        }, out itemWarnings);
+                        ids.Add(createdId);
+                        if (reference != null) createdRefs.Add(new JObject { ["reference"] = reference, ["id"] = createdId });
+                        foreach (var w in itemWarnings) if (!warnings.Contains(w)) warnings.Add(w);
                     }
                     catch (Exception ex)
                     {
-                        problems.Add(new JObject { ["reason"] = ex.Message });
+                        problems.Add(new JObject { ["reason"] = ex.Message, ["reference"] = reference });
                     }
                 }
-                return 0;
-            }, out warnings);
+            }
             var result = new JObject { ["applied"] = ids.Count > 0, ["created"] = ToJArray(ids) };
+            if (createdRefs.Count > 0) result["createdRefs"] = createdRefs;
             if (problems.Count > 0) result["problems"] = new JArray(problems.Take(50));
             AddWarnings(result, warnings);
             return result;
@@ -1675,7 +2257,13 @@ namespace RevitIntelligentChat.Plugin.Revit
                     {
                         Material material = null;
                         var duplicateFrom = (string)item["duplicateFrom"];
-                        if (!string.IsNullOrWhiteSpace(duplicateFrom))
+                        var existing = new FilteredElementCollector(doc).OfClass(typeof(Material)).Cast<Material>()
+                            .FirstOrDefault(m => string.Equals(m.Name, name, StringComparison.Ordinal));
+                        if (existing != null && string.IsNullOrWhiteSpace(duplicateFrom))
+                        {
+                            material = existing;
+                        }
+                        else if (!string.IsNullOrWhiteSpace(duplicateFrom))
                         {
                             var source = new FilteredElementCollector(doc).OfClass(typeof(Material)).Cast<Material>()
                                 .FirstOrDefault(m => string.Equals(m.Name, duplicateFrom, StringComparison.OrdinalIgnoreCase));
@@ -1684,7 +2272,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                                 problems.Add(new JObject { ["name"] = name, ["reason"] = "source material \"" + duplicateFrom + "\" not found" });
                                 continue;
                             }
-                            material = source.Duplicate(name) as Material;
+                            material = existing ?? source.Duplicate(name) as Material;
                         }
                         else
                         {
@@ -1717,7 +2305,22 @@ namespace RevitIntelligentChat.Plugin.Revit
                             {
                             }
                         }
-                        created.Add(new JObject { ["id"] = IdValue(material.Id), ["name"] = material.Name ?? "" });
+                        var materialClass = (string)item["materialClass"];
+                        if (!string.IsNullOrWhiteSpace(materialClass))
+                        {
+                            try { material.MaterialClass = materialClass; } catch (Exception) { }
+                        }
+                        var url = (string)item["url"];
+                        if (!string.IsNullOrWhiteSpace(url))
+                        {
+                            try
+                            {
+                                var up = material.get_Parameter(BuiltInParameter.ALL_MODEL_URL);
+                                if (up != null && !up.IsReadOnly) up.Set(url);
+                            }
+                            catch (Exception) { }
+                        }
+                        created.Add(new JObject { ["id"] = IdValue(material.Id), ["name"] = material.Name ?? "", ["updated"] = existing != null });
                     }
                     catch (Exception ex)
                     {

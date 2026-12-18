@@ -55,10 +55,14 @@ namespace RevitIntelligentChat.Plugin.Revit
                 var name = RequiredStr(item, "name");
                 if (existingNumbers.Contains(number))
                     throw new ToolFailure("A sheet with number «" + number + "» already exists in the project.");
-                var titleBlockId = ResolveTitleBlockType(doc, item);
-                var titleBlock = doc.GetElement(titleBlockId) as FamilySymbol;
+                ElementId titleBlockId;
+                if (item["titleBlockTypeId"] != null && item["titleBlockTypeId"].Type == JTokenType.Integer && item["titleBlockTypeId"].Value<long>() == -1)
+                    titleBlockId = ElementId.InvalidElementId;
+                else
+                    titleBlockId = ResolveTitleBlockType(doc, item);
+                var titleBlock = titleBlockId == ElementId.InvalidElementId ? null : doc.GetElement(titleBlockId) as FamilySymbol;
                 payloadItems.Add(new JObject { ["number"] = number, ["name"] = name, ["titleBlockTypeId"] = IdValue(titleBlockId) });
-                lines.Add("Sheet " + number + " «" + name + "», title block «" + (titleBlock?.Name ?? "") + "»");
+                lines.Add("Sheet " + number + " «" + name + "», title block «" + (titleBlock?.Name ?? "none") + "»");
             }
             return Plan("Create sheets: " + payloadItems.Count, lines, new JObject { ["sheets"] = payloadItems });
         }
@@ -76,7 +80,8 @@ namespace RevitIntelligentChat.Plugin.Revit
                 {
                     try
                     {
-                        var sheet = ViewSheet.Create(doc, MakeId((long)item["titleBlockTypeId"]));
+                        var tbTid = MakeId((long)item["titleBlockTypeId"]);
+                        var sheet = ViewSheet.Create(doc, IdValue(tbTid) == -1 ? ElementId.InvalidElementId : tbTid);
                         if (sheet == null)
                         {
                             problems.Add(new JObject { ["number"] = (string)item["number"], ["reason"] = "Revit did not create the sheet" });
@@ -589,35 +594,6 @@ namespace RevitIntelligentChat.Plugin.Revit
             return sort;
         }
 
-        private RevitWritePlan PrepareCreateSchedule(UIApplication app, JObject args)
-        {
-            var doc = RequireDoc(app);
-            var name = RequiredStr(args, "name");
-            var bic = ResolveCategory(doc, RequiredStr(args, "category"));
-            var type = (Str(args, "scheduleType", "regular") ?? "regular").ToLowerInvariant();
-            if (type != "regular" && type != "materialtakeoff") throw new ToolFailure("scheduleType must be regular or materialTakeoff.");
-            var fields = Strings(args, "fields");
-            if (fields.Count == 0) throw new ToolFailure("Specify fields — field names from list_schedulable_fields.");
-            var filters = Objects(args, "filters").ToList();
-            var sorts = Objects(args, "sort").ToList();
-            var lines = new List<string>
-            {
-                "Schedule «" + name + "» for category " + bic,
-                "Fields: " + string.Join(", ", fields),
-            };
-            if (filters.Count > 0) lines.Add("Filters: " + filters.Count);
-            if (sorts.Count > 0) lines.Add("Sorting/grouping: " + sorts.Count);
-            return Plan("Create schedule «" + name + "»", lines, new JObject
-            {
-                ["name"] = name,
-                ["category"] = bic.ToString(),
-                ["scheduleType"] = type,
-                ["fields"] = new JArray(fields),
-                ["filters"] = new JArray(filters.Select(f => f.DeepClone())),
-                ["sort"] = new JArray(sorts.Select(f => f.DeepClone())),
-            });
-        }
-
         private static ScheduleField FindScheduleField(ScheduleDefinition definition, Document doc, string name)
         {
             if (string.IsNullOrWhiteSpace(name)) return null;
@@ -642,52 +618,516 @@ namespace RevitIntelligentChat.Plugin.Revit
             return null;
         }
 
+        private static ElementId ResolveScheduleCategoryId(Document doc, string text)
+        {
+            var raw = (text ?? "").Trim();
+            if (raw.Length == 0 || string.Equals(raw, "multi", StringComparison.OrdinalIgnoreCase) || string.Equals(raw, "none", StringComparison.OrdinalIgnoreCase) || raw == "-1" || string.Equals(raw, "invalid", StringComparison.OrdinalIgnoreCase))
+                return ElementId.InvalidElementId;
+            long num;
+            if (long.TryParse(raw, out num))
+            {
+                if (num == -1 || num == -100) return ElementId.InvalidElementId;
+                if (num < 0 && Enum.IsDefined(typeof(BuiltInCategory), (int)num))
+                    return CategoryId(doc, (BuiltInCategory)(int)num);
+                return new ElementId((int)num);
+            }
+            BuiltInCategory bic;
+            if (TryResolveCategory(doc, raw, out bic))
+                return CategoryId(doc, bic);
+            throw new ToolFailure("Category <" + raw + "> was not found.");
+        }
+
+        private static ScheduleFieldType? ParseScheduleFieldType(string text)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return null;
+            ScheduleFieldType ft;
+            if (Enum.TryParse(text.Trim(), true, out ft)) return ft;
+            return null;
+        }
+
+        private static SchedulableField FindSchedulableForSpec(ScheduleDefinition definition, Document doc, JObject spec, out string reason)
+        {
+            reason = "";
+            var name = Str(spec, "name") ?? "";
+            if (string.IsNullOrWhiteSpace(name)) name = Str(spec, "parameterName") ?? "";
+            long? paramId = OptLong(spec, "paramId");
+            var wantedType = ParseScheduleFieldType(Str(spec, "fieldType"));
+            var all = new List<SchedulableField>();
+            foreach (var sf in definition.GetSchedulableFields()) all.Add(sf);
+            Func<SchedulableField, string> nm = sf => { try { return sf.GetName(doc) ?? ""; } catch (Exception) { return ""; } };
+            Func<SchedulableField, int> pid = sf => { try { return sf.ParameterId != null ? (int)IdValue(sf.ParameterId) : 0; } catch (Exception) { return 0; } };
+            Func<SchedulableField, ScheduleFieldType> ft = sf => { try { return sf.FieldType; } catch (Exception) { return ScheduleFieldType.Instance; } };
+            var matches = new List<SchedulableField>();
+            if (!string.IsNullOrWhiteSpace(name))
+            {
+                matches = all.Where(sf => string.Equals(nm(sf).Trim(), name.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
+                if (matches.Count > 1 && wantedType.HasValue)
+                {
+                    var typed = matches.Where(sf => ft(sf) == wantedType.Value).ToList();
+                    if (typed.Count > 0) matches = typed;
+                }
+                if (matches.Count > 1 && paramId.HasValue && paramId.Value < 0)
+                {
+                    var same = matches.Where(sf => pid(sf) == paramId.Value).ToList();
+                    if (same.Count > 0) matches = same;
+                }
+            }
+            if (matches.Count == 0 && paramId.HasValue && paramId.Value < 0)
+            {
+                matches = all.Where(sf => pid(sf) == paramId.Value).ToList();
+                if (matches.Count > 1 && wantedType.HasValue)
+                {
+                    var typed = matches.Where(sf => ft(sf) == wantedType.Value).ToList();
+                    if (typed.Count > 0) matches = typed;
+                }
+            }
+            if (matches.Count == 0)
+            {
+                reason = "Field <" + (name.Length > 0 ? name : ("paramId " + (paramId.HasValue ? paramId.Value.ToString() : ""))) + "> (" + (wantedType.HasValue ? wantedType.Value.ToString() : "any") + ") is not available for this schedule.";
+                return null;
+            }
+            if (wantedType.HasValue)
+            {
+                var exact = matches.FirstOrDefault(sf => ft(sf) == wantedType.Value);
+                if (exact != null) return exact;
+            }
+            return matches[0];
+        }
+
+        private static void TryApplyFieldProperty(Action action, JArray problems, string what)
+        {
+            try { action(); }
+            catch (Exception ex) { problems.Add(new JObject { ["what"] = what, ["reason"] = ex.Message }); }
+        }
+
+        private static void ApplyScheduleFieldProperties(Document doc, ScheduleField field, JObject spec, JArray problems)
+        {
+            if (field == null || spec == null) return;
+            var heading = Str(spec, "columnHeading");
+            if (!string.IsNullOrEmpty(heading) && !string.Equals(field.ColumnHeading ?? "", heading, StringComparison.Ordinal))
+                TryApplyFieldProperty(() => field.ColumnHeading = heading, problems, "columnHeading");
+            if (spec["hidden"] != null && spec["hidden"].Type == JTokenType.Boolean)
+            {
+                var hidden = (bool)spec["hidden"];
+                TryApplyFieldProperty(() => field.IsHidden = hidden, problems, "hidden");
+            }
+            var disp = Str(spec, "displayType");
+            ScheduleFieldDisplayType dpt;
+            if (!string.IsNullOrWhiteSpace(disp) && Enum.TryParse(disp, true, out dpt))
+                TryApplyFieldProperty(() => { if (field.DisplayType != dpt) field.DisplayType = dpt; }, problems, "displayType");
+            var align = Str(spec, "align");
+            ScheduleHorizontalAlignment hal;
+            if (!string.IsNullOrWhiteSpace(align) && Enum.TryParse(align, true, out hal))
+                TryApplyFieldProperty(() => { if (field.HorizontalAlignment != hal) field.HorizontalAlignment = hal; }, problems, "align");
+            var hd = Str(spec, "headingOrient");
+            ScheduleHeadingOrientation ho;
+            if (!string.IsNullOrWhiteSpace(hd) && Enum.TryParse(hd, true, out ho))
+                TryApplyFieldProperty(() => { if (field.HeadingOrientation != ho) field.HeadingOrientation = ho; }, problems, "headingOrient");
+            var sw = OptNum(spec, "sheetWidthMm");
+            if (sw.HasValue && sw.Value > 0.05)
+                TryApplyFieldProperty(() => { if (Math.Abs(field.SheetColumnWidth - FromMm(sw.Value)) > 1e-5) field.SheetColumnWidth = FromMm(sw.Value); }, problems, "sheetWidthMm");
+            var gw = OptNum(spec, "gridWidthMm");
+            if (gw.HasValue && gw.Value > 0.05)
+                TryApplyFieldProperty(() => { if (Math.Abs(field.GridColumnWidth - FromMm(gw.Value)) > 1e-5) field.GridColumnWidth = FromMm(gw.Value); }, problems, "gridWidthMm");
+            if (spec["totalByAssembly"] != null && spec["totalByAssembly"].Type == JTokenType.Boolean)
+            {
+                var tba = (bool)spec["totalByAssembly"];
+                if (tba) TryApplyFieldProperty(() => field.TotalByAssemblyType = tba, problems, "totalByAssembly");
+            }
+#if REVIT2022_OR_LATER
+            var mv = Str(spec, "multiDisp");
+            ScheduleFieldMultipleValuesDisplayType mvd;
+            if (!string.IsNullOrWhiteSpace(mv) && Enum.TryParse(mv, true, out mvd))
+                TryApplyFieldProperty(() => { if (field.MultipleValuesDisplayType != mvd) field.MultipleValuesDisplayType = mvd; }, problems, "multiDisp");
+            var mvc = Str(spec, "multiCustom");
+            if (!string.IsNullOrEmpty(mvc))
+                TryApplyFieldProperty(() => field.MultipleValuesCustomText = mvc, problems, "multiCustom");
+#endif
+            if (spec["fmt"] is JObject fmtObj)
+            {
+                TryApplyFieldProperty(() =>
+                {
+                    var fo = field.GetFormatOptions();
+                    if (fo == null) return;
+                    var useDefault = fmtObj["useDefault"] != null ? (bool)fmtObj["useDefault"] : false;
+                    fo.UseDefault = useDefault;
+                    if (useDefault) { field.SetFormatOptions(fo); return; }
+                    if (fmtObj["accuracy"] != null) fo.Accuracy = (double)fmtObj["accuracy"];
+                    if (fmtObj["digitGrouping"] != null) fo.UseDigitGrouping = (bool)fmtObj["digitGrouping"];
+                    if (fmtObj["suppressTrailing"] != null) fo.SuppressTrailingZeros = (bool)fmtObj["suppressTrailing"];
+                    if (fmtObj["suppressLeading"] != null) fo.SuppressLeadingZeros = (bool)fmtObj["suppressLeading"];
+                    if (fmtObj["suppressSpaces"] != null) fo.SuppressSpaces = (bool)fmtObj["suppressSpaces"];
+                    if (fmtObj["plusPrefix"] != null) fo.UsePlusPrefix = (bool)fmtObj["plusPrefix"];
+                    var rm = Str(fmtObj, "rounding");
+                    RoundingMethod rmVal;
+                    if (!string.IsNullOrWhiteSpace(rm) && Enum.TryParse(rm, true, out rmVal)) fo.RoundingMethod = rmVal;
+                    field.SetFormatOptions(fo);
+                }, problems, "format");
+            }
+        }
+
+        private static ScheduleField AddScheduleFieldFromSpec(Document doc, ScheduleDefinition definition, JObject spec, JArray problems)
+        {
+            if (spec == null) return null;
+            var fieldTypeText = Str(spec, "fieldType") ?? "";
+            if (string.Equals(fieldTypeText, "Formula", StringComparison.OrdinalIgnoreCase) || (spec["isCalculated"] != null && spec["isCalculated"].Type == JTokenType.Boolean && (bool)spec["isCalculated"]))
+                throw new ToolFailure("Calculated fields (Formula) cannot be created through the Revit API.");
+            if (spec["combined"] is JArray comb && comb.Count > 0)
+            {
+                var list = new List<TableCellCombinedParameterData>();
+                string ignoreReason = "";
+                foreach (JObject c in comb)
+                {
+                    var pname = Str(c, "paramName") ?? "";
+                    var ppid = OptLong(c, "paramId");
+                    ElementId paramId = null;
+                    SchedulableField target = null;
+                    if (!string.IsNullOrWhiteSpace(pname))
+                        target = FindSchedulableForSpec(definition, doc, new JObject { ["name"] = pname, ["paramId"] = ppid.HasValue ? (JToken)ppid.Value : null, ["fieldType"] = Str(c, "fieldType") ?? "" }, out ignoreReason);
+                    if (target == null && ppid.HasValue)
+                    {
+                        var found = FindSchedulableForSpec(definition, doc, new JObject { ["paramId"] = ppid.Value, ["name"] = pname, ["fieldType"] = Str(c, "fieldType") ?? "" }, out ignoreReason);
+                        target = found;
+                    }
+                    if (target != null) paramId = target.ParameterId;
+                    else if (ppid.HasValue && ppid.Value < 0) paramId = new ElementId((int)ppid.Value);
+                    else throw new ToolFailure("Combined parameter field <" + pname + "> is not available for this schedule.");
+                    var data = TableCellCombinedParameterData.Create();
+                    data.ParamId = paramId;
+                    var catId = OptLong(c, "categoryId");
+                    data.CategoryId = new ElementId((int)(catId.HasValue ? catId.Value : -100));
+                    data.Separator = Str(c, "separator") ?? "";
+                    data.Prefix = Str(c, "prefix") ?? "";
+                    data.Suffix = Str(c, "suffix") ?? "";
+                    list.Add(data);
+                }
+                var heading = Str(spec, "columnHeading");
+                if (string.IsNullOrWhiteSpace(heading)) heading = Str(spec, "name") ?? "Combined";
+                var index = definition.GetFieldCount();
+                var combinedField = definition.InsertCombinedParameterField(list, heading, index);
+                if (combinedField == null) throw new ToolFailure("Revit did not create combined parameter field <" + heading + ">.");
+                ApplyScheduleFieldProperties(doc, combinedField, spec, problems);
+                return combinedField;
+            }
+            var sf = FindSchedulableForSpec(definition, doc, spec, out string reason);
+            if (sf == null) throw new ToolFailure(reason);
+            ScheduleField field = null;
+            try { field = definition.InsertField(sf, definition.GetFieldCount()); }
+            catch (Exception)
+            {
+                var sfName = "";
+                try { sfName = sf.GetName(doc) ?? ""; } catch (Exception) { }
+                foreach (var fid in definition.GetFieldOrder())
+                {
+                    var existing = definition.GetField(fid);
+                    if (existing == null) continue;
+                    string ename = "";
+                    try { ename = existing.GetName() ?? ""; } catch (Exception) { }
+                    var sameParam = false;
+                    try { sameParam = existing.HasSchedulableField && existing.ParameterId != null && sf.ParameterId != null && IdValue(existing.ParameterId) == IdValue(sf.ParameterId); } catch (Exception) { }
+                    if (sameParam || (existing.FieldType == sf.FieldType && string.Equals(ename.Trim(), sfName.Trim(), StringComparison.OrdinalIgnoreCase)))
+                    {
+                        field = existing;
+                        break;
+                    }
+                }
+                if (field == null) throw;
+            }
+            if (field == null) throw new ToolFailure("Revit did not add schedule field <" + (Str(spec, "name") ?? "") + ">.");
+            ApplyScheduleFieldProperties(doc, field, spec, problems);
+            return field;
+        }
+
+        private static ScheduleField ResolveScheduleFieldForSpec(ScheduleDefinition definition, JObject spec)
+        {
+            var name = Str(spec, "field");
+            if (string.IsNullOrWhiteSpace(name)) name = Str(spec, "fieldName") ?? "";
+            var wantedType = ParseScheduleFieldType(Str(spec, "fieldType"));
+            var occurrence = OptInt(spec, "fieldOccurrence") ?? 0;
+            var matches = new List<ScheduleField>();
+            foreach (var fid in definition.GetFieldOrder())
+            {
+                var f = definition.GetField(fid);
+                if (f == null) continue;
+                string fname;
+                try { fname = f.GetName() ?? ""; } catch (Exception) { continue; }
+                if (!string.Equals(fname.Trim(), name.Trim(), StringComparison.OrdinalIgnoreCase)) continue;
+                if (wantedType.HasValue && f.FieldType != wantedType.Value) continue;
+                matches.Add(f);
+            }
+            if (matches.Count == 0)
+            {
+                foreach (var fid in definition.GetFieldOrder())
+                {
+                    var f = definition.GetField(fid);
+                    if (f == null) continue;
+                    string fname;
+                    try { fname = f.GetName() ?? ""; } catch (Exception) { continue; }
+                    if (string.Equals(fname.Trim(), name.Trim(), StringComparison.OrdinalIgnoreCase)) matches.Add(f);
+                }
+            }
+            if (matches.Count == 0) return null;
+            return matches[Math.Min(Math.Max(occurrence, 0), matches.Count - 1)];
+        }
+
+        private static ScheduleFilterType MapScheduleFilterTypeEx(string op)
+        {
+            if (!string.IsNullOrWhiteSpace(op))
+            {
+                ScheduleFilterType direct;
+                if (Enum.TryParse(op.Trim(), true, out direct) && direct != ScheduleFilterType.Invalid) return direct;
+            }
+            var n = NormalizeOp(op ?? "");
+            if (n == "has_parameter") return ScheduleFilterType.HasParameter;
+            if (n == "not_begins_with") return ScheduleFilterType.NotBeginsWith;
+            if (n == "not_ends_with") return ScheduleFilterType.NotEndsWith;
+            return MapScheduleFilterType(op);
+        }
+
+        private static ScheduleFilter BuildScheduleFilterEx(Document doc, ScheduleField field, JObject item)
+        {
+            var type = MapScheduleFilterTypeEx(Str(item, "filterType") ?? Str(item, "op") ?? "equals");
+            if (type == ScheduleFilterType.HasValue || type == ScheduleFilterType.HasNoValue || type == ScheduleFilterType.HasParameter)
+                return new ScheduleFilter(field.FieldId, type);
+            var kind = (Str(item, "valKind") ?? "").ToLowerInvariant();
+            var token = item["value"];
+            if (kind.Length == 0)
+            {
+                if (token == null || token.Type == JTokenType.Null) return new ScheduleFilter(field.FieldId, type);
+                if (token.Type == JTokenType.Integer) kind = "int";
+                else if (token.Type == JTokenType.Float) kind = "double";
+                else if (token.Type == JTokenType.Boolean) kind = "int";
+                else kind = "string";
+            }
+            if (kind == "null") return new ScheduleFilter(field.FieldId, type);
+            if (kind == "string") return new ScheduleFilter(field.FieldId, type, token != null ? token.ToString() : "");
+            if (kind == "int") return new ScheduleFilter(field.FieldId, type, token != null ? token.Value<int>() : 0);
+            if (kind == "double") return new ScheduleFilter(field.FieldId, type, token != null ? token.Value<double>() : 0.0);
+            if (kind == "elemid") return new ScheduleFilter(field.FieldId, type, new ElementId(token != null ? token.Value<int>() : -1));
+            throw new ToolFailure("Unknown schedule filter value kind: " + kind);
+        }
+
+        private static ScheduleSortGroupField BuildScheduleSortEx(ScheduleField field, JObject item)
+        {
+            var sort = new ScheduleSortGroupField(field.FieldId);
+            var order = Str(item, "sortOrder");
+            if (!string.IsNullOrWhiteSpace(order))
+            {
+                ScheduleSortOrder so;
+                if (Enum.TryParse(order, true, out so)) sort.SortOrder = so;
+            }
+            else if (item["descending"] != null && (bool)item["descending"]) sort.SortOrder = ScheduleSortOrder.Descending;
+            if (item["showHeader"] != null) sort.ShowHeader = (bool)item["showHeader"];
+            else if (item["header"] != null) sort.ShowHeader = (bool)item["header"];
+            if (item["showBlankLine"] != null) sort.ShowBlankLine = (bool)item["showBlankLine"];
+            if (item["showFooter"] != null) sort.ShowFooter = (bool)item["showFooter"];
+            else if (item["footer"] != null) sort.ShowFooter = (bool)item["footer"];
+            if (sort.ShowFooter)
+            {
+                if (item["showFooterTitle"] != null) sort.ShowFooterTitle = (bool)item["showFooterTitle"];
+                if (item["showFooterCount"] != null) sort.ShowFooterCount = (bool)item["showFooterCount"];
+            }
+            return sort;
+        }
+
+        private static void ApplyScheduleProperties(Document doc, ViewSchedule schedule, JObject payload, JArray problems)
+        {
+            var definition = schedule.Definition;
+            Action<Action, string> safe = (a, what) => TryApplyFieldProperty(a, problems, "schedule." + what);
+            if (payload["itemized"] != null) { var v = (bool)payload["itemized"]; safe(() => definition.IsItemized = v, "itemized"); }
+            if (payload["showTitle"] != null) { var v = (bool)payload["showTitle"]; safe(() => definition.ShowTitle = v, "showTitle"); }
+            if (payload["showHeaders"] != null) { var v = (bool)payload["showHeaders"]; safe(() => definition.ShowHeaders = v, "showHeaders"); }
+            if (payload["showGridLines"] != null) { var v = (bool)payload["showGridLines"]; safe(() => definition.ShowGridLines = v, "showGridLines"); }
+            if (payload["showGrandTotal"] != null) { var v = (bool)payload["showGrandTotal"]; safe(() => definition.ShowGrandTotal = v, "showGrandTotal"); }
+            if (definition.ShowGrandTotal)
+            {
+                if (payload["showGrandTotalTitle"] != null) { var v = (bool)payload["showGrandTotalTitle"]; safe(() => definition.ShowGrandTotalTitle = v, "showGrandTotalTitle"); }
+                if (payload["showGrandTotalCount"] != null) { var v = (bool)payload["showGrandTotalCount"]; safe(() => definition.ShowGrandTotalCount = v, "showGrandTotalCount"); }
+                var gtt = Str(payload, "grandTotalTitle");
+                if (gtt != null) safe(() => definition.GrandTotalTitle = gtt, "grandTotalTitle");
+            }
+            if (payload["includeLinks"] != null)
+            {
+                var v = (bool)payload["includeLinks"];
+                safe(() => { if (definition.CanIncludeLinkedFiles()) definition.IncludeLinkedFiles = v; }, "includeLinks");
+            }
+#if REVIT2022_OR_LATER
+            if (payload["striped"] != null) { var v = (bool)payload["striped"]; safe(() => schedule.HasStripedRows = v, "striped"); }
+            if (payload["stripedOnSheets"] != null) { var v = (bool)payload["stripedOnSheets"]; safe(() => schedule.UseStripedRowsOnSheets = v, "stripedOnSheets"); }
+#endif
+#if !REVIT2025_OR_LATER
+            var irh = OptNum(payload, "imageRowHeightMm");
+            if (irh.HasValue && irh.Value > 0) safe(() => schedule.ImageRowHeight = FromMm(irh.Value), "imageRowHeightMm");
+#endif
+            var body = Str(payload, "bodyTextType");
+            if (!string.IsNullOrWhiteSpace(body)) safe(() => schedule.BodyTextTypeId = ScheduleTextTypeId(doc, schedule, body, "body text"), "bodyTextType");
+            var header = Str(payload, "headerTextType");
+            if (!string.IsNullOrWhiteSpace(header)) safe(() => schedule.HeaderTextTypeId = ScheduleTextTypeId(doc, schedule, header, "header text"), "headerTextType");
+            var title = Str(payload, "titleTextType");
+            if (!string.IsNullOrWhiteSpace(title)) safe(() => schedule.TitleTextTypeId = ScheduleTextTypeId(doc, schedule, title, "title text"), "titleTextType");
+            if (payload["columnWidths"] is JArray widths && widths.Count > 0)
+            {
+                safe(() =>
+                {
+                    var table = schedule.GetTableData();
+                    foreach (var section in new[] { SectionType.Body, SectionType.Header })
+                    {
+                        var data = table.GetSectionData(section);
+                        if (data == null) continue;
+                        for (var i = 0; i < widths.Count && i < data.NumberOfColumns; i++)
+                            data.SetColumnWidth(i, FromMm(widths[i].Value<double>()));
+                    }
+                }, "columnWidths");
+            }
+        }
+
+        private RevitWritePlan PrepareCreateSchedule(UIApplication app, JObject args)
+        {
+            var doc = RequireDoc(app);
+            var name = RequiredStr(args, "name");
+            var categoryText = Str(args, "category") ?? "";
+            var type = (Str(args, "scheduleType", "regular") ?? "regular").ToLowerInvariant();
+            if (type != "regular" && type != "materialtakeoff" && type != "key" && type != "viewlist" && type != "sheetlist" && type != "keynotelegend")
+                throw new ToolFailure("scheduleType must be regular, materialTakeoff, key, viewList, sheetList, or keynoteLegend.");
+            var fields = args["fields"] as JArray;
+            if (fields == null || fields.Count == 0)
+            {
+                if (!Bool(args, "asTemplate", false))
+                    throw new ToolFailure("Specify fields - field specs from list_schedulable_fields.");
+            }
+            var filters = Objects(args, "filters").ToList();
+            var sorts = Objects(args, "sort").ToList();
+            var lines = new List<string>
+            {
+                "Schedule <" + name + "> (" + type + ") for category " + (categoryText.Length > 0 ? categoryText : "multi"),
+                "Fields: " + (fields != null ? fields.Count : 0),
+            };
+            if (filters.Count > 0) lines.Add("Filters: " + filters.Count);
+            if (sorts.Count > 0) lines.Add("Sorting/grouping: " + sorts.Count);
+            if (Bool(args, "asTemplate", false)) lines.Add("Create as view template: yes");
+            var payload = (JObject)args.DeepClone();
+            payload.Remove("dryRun");
+            payload["category"] = categoryText;
+            payload["scheduleType"] = type;
+            if (fields != null) payload["fields"] = fields.DeepClone();
+            payload["filters"] = new JArray(filters.Select(f => f.DeepClone()));
+            payload["sort"] = new JArray(sorts.Select(f => f.DeepClone()));
+            return Plan("Create schedule <" + name + ">", lines, payload);
+        }
+
         private JObject ApplyCreateSchedule(UIApplication app, JObject payload)
         {
             var doc = RequireDoc(app);
-            List<string> warnings;
+            var lenient = payload["lenient"] != null && payload["lenient"].Type == JTokenType.Boolean && (bool)payload["lenient"];
+            var problems = new JArray();
             long scheduleId = -1;
+            string finalName = "";
+            int fieldCount = 0;
+            List<string> warnings;
             InTransaction(doc, "RevitIntelligentChat: create schedule", () =>
             {
-                var bicText = (string)payload["category"];
-                BuiltInCategory bic;
-                if (!Enum.TryParse(bicText, true, out bic))
-                    throw new ToolFailure("Category «" + bicText + "» not found.");
-                var categoryId = CategoryId(doc, bic);
-                if (categoryId == ElementId.InvalidElementId) throw new ToolFailure("Category «" + bicText + "» not found in the document.");
                 var scheduleType = (string)payload["scheduleType"];
-                var schedule = scheduleType == "materialtakeoff"
-                    ? ViewSchedule.CreateMaterialTakeoff(doc, categoryId)
-                    : ViewSchedule.CreateSchedule(doc, categoryId);
-                if (schedule == null) throw new ToolFailure("Revit did not create the schedule (a schedule may not be available for this category).");
-                schedule.Name = (string)payload["name"];
+                ViewSchedule schedule;
+                try
+                {
+                    var categoryId = ResolveScheduleCategoryId(doc, (string)payload["category"]);
+                    if (scheduleType == "materialtakeoff") schedule = ViewSchedule.CreateMaterialTakeoff(doc, categoryId);
+                    else if (scheduleType == "key") schedule = ViewSchedule.CreateKeySchedule(doc, categoryId);
+                    else if (scheduleType == "viewlist") schedule = ViewSchedule.CreateViewList(doc);
+                    else if (scheduleType == "sheetlist") schedule = ViewSchedule.CreateSheetList(doc);
+                    else if (scheduleType == "keynotelegend") schedule = ViewSchedule.CreateKeynoteLegend(doc);
+                    else if (categoryId != null && IdValue(categoryId) == (long)(int)BuiltInCategory.OST_Areas)
+                    {
+                        ElementId schemeId = ElementId.InvalidElementId;
+                        var schemeIdArg = OptLong(payload, "areaSchemeId");
+                        var schemeName = Str(payload, "areaScheme");
+                        if (schemeIdArg.HasValue) schemeId = MakeId(schemeIdArg.Value);
+                        else if (!string.IsNullOrWhiteSpace(schemeName))
+                        {
+                            foreach (var a in new FilteredElementCollector(doc).WhereElementIsNotElementType().OfType<AreaScheme>())
+                                if (string.Equals(a.Name ?? "", schemeName, StringComparison.OrdinalIgnoreCase)) { schemeId = a.Id; break; }
+                            if (schemeId == ElementId.InvalidElementId) throw new ToolFailure("Area scheme <" + schemeName + "> was not found.");
+                        }
+                        if (schemeId == ElementId.InvalidElementId) throw new ToolFailure("The Areas category was specified but an area scheme ID was not provided.");
+                        schedule = ViewSchedule.CreateSchedule(doc, categoryId, schemeId);
+                    }
+                    else schedule = ViewSchedule.CreateSchedule(doc, categoryId);
+                }
+                catch (ToolFailure) { throw; }
+                catch (Exception ex) { throw new ToolFailure("Schedule creation failed: " + ex.Message); }
+                if (schedule == null) throw new ToolFailure("Revit did not create the schedule (a schedule may not be available for this category/type).");
+                var name = (string)payload["name"];
+                schedule.Name = name;
                 var definition = schedule.Definition;
-                foreach (var fieldName in Strings(payload, "fields"))
+                if (scheduleType == "key")
                 {
-                    var sf = FindSchedulableField(definition, doc, fieldName);
-                    if (sf == null)
-                        throw new ToolFailure("Field «" + fieldName + "» is not available for category " + bic + ". Use list_schedulable_fields to see available fields.");
-                    if (FindScheduleField(definition, doc, fieldName) == null)
-                        definition.AddField(sf);
+                    var keyParam = Str(payload, "keyParameter");
+                    if (!string.IsNullOrWhiteSpace(keyParam)) schedule.KeyScheduleParameterName = keyParam;
                 }
-                foreach (JObject filterItem in (JArray)payload["filters"])
+                try { if (definition.CanFilter()) definition.ClearFilters(); } catch (InvalidOperationException) { }
+                try { definition.ClearSortGroupFields(); } catch (InvalidOperationException) { }
+                if (payload["fields"] is JArray fields)
                 {
-                    var fieldName = RequiredStr(filterItem, "field");
-                    var field = FindScheduleField(definition, doc, fieldName);
-                    if (field == null) throw new ToolFailure("Filter field «" + fieldName + "» not found in the schedule. Add it to fields.");
-                    definition.AddFilter(BuildScheduleFilter(field.FieldId, Str(filterItem, "op", "equals"), Str(filterItem, "value", "") ?? ""));
+                    foreach (var token in fields)
+                    {
+                        JObject spec = token as JObject;
+                        if (spec == null) spec = new JObject { ["name"] = token.ToString() };
+                        try { AddScheduleFieldFromSpec(doc, definition, spec, problems); }
+                        catch (Exception ex)
+                        {
+                            if (!lenient) throw;
+                            problems.Add(new JObject { ["what"] = "field", ["name"] = Str(spec, "name") ?? "", ["reason"] = ex.Message });
+                        }
+                    }
                 }
-                foreach (JObject sortItem in (JArray)payload["sort"])
+                foreach (JObject filterItem in Objects(payload, "filters"))
                 {
-                    var fieldName = RequiredStr(sortItem, "field");
-                    var field = FindScheduleField(definition, doc, fieldName);
-                    if (field == null) throw new ToolFailure("Sort field «" + fieldName + "» not found in the schedule. Add it to fields.");
-                    definition.AddSortGroupField(BuildScheduleSort(field.FieldId, sortItem));
+                    try
+                    {
+                        var field = ResolveScheduleFieldForSpec(definition, filterItem);
+                        if (field == null) throw new ToolFailure("Filter field <" + (Str(filterItem, "field") ?? "") + "> not found in the schedule.");
+                        definition.AddFilter(BuildScheduleFilterEx(doc, field, filterItem));
+                    }
+                    catch (Exception ex)
+                    {
+                        if (!lenient) throw;
+                        problems.Add(new JObject { ["what"] = "filter", ["field"] = Str(filterItem, "field") ?? "", ["reason"] = ex.Message });
+                    }
                 }
+                foreach (JObject sortItem in Objects(payload, "sort"))
+                {
+                    try
+                    {
+                        var field = ResolveScheduleFieldForSpec(definition, sortItem);
+                        if (field == null) throw new ToolFailure("Sort field <" + (Str(sortItem, "field") ?? "") + "> not found in the schedule.");
+                        definition.AddSortGroupField(BuildScheduleSortEx(field, sortItem));
+                    }
+                    catch (Exception ex)
+                    {
+                        if (!lenient) throw;
+                        problems.Add(new JObject { ["what"] = "sort", ["field"] = Str(sortItem, "field") ?? "", ["reason"] = ex.Message });
+                    }
+                }
+                ApplyScheduleProperties(doc, schedule, payload, problems);
+                fieldCount = definition.GetFieldCount();
+                var asTemplate = payload["asTemplate"] != null && payload["asTemplate"].Type == JTokenType.Boolean && (bool)payload["asTemplate"];
+                if (asTemplate)
+                {
+                    var templateName = Str(payload, "templateName");
+                    if (string.IsNullOrWhiteSpace(templateName)) templateName = name;
+                    var tpl = schedule.CreateViewTemplate();
+                    if (tpl == null) throw new ToolFailure("Revit did not create a schedule template from the schedule.");
+                    tpl.Name = templateName;
+                    doc.Delete(schedule.Id);
+                    schedule = tpl as ViewSchedule;
+                    if (schedule == null) throw new ToolFailure("Created template is not a ViewSchedule.");
+                }
+                finalName = schedule.Name ?? "";
                 scheduleId = IdValue(schedule.Id);
                 return 0;
             }, out warnings);
-            var result = new JObject { ["applied"] = true, ["scheduleId"] = scheduleId };
+            var result = new JObject { ["applied"] = true, ["scheduleId"] = scheduleId, ["name"] = finalName, ["fieldCount"] = fieldCount };
+            if (problems.Count > 0) result["problems"] = new JArray(problems.Take(60));
             AddWarnings(result, warnings);
             return result;
         }

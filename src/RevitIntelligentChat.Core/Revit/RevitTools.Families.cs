@@ -119,6 +119,7 @@ namespace RevitIntelligentChat.Core.Revit
                     ["folder"] = Str("Target folder for .rfa files"),
                     ["categories"] = Strs("Optional category filter, e.g. OST_PipeFitting"),
                     ["familyNames"] = Strs("Optional exact family names to export"),
+                    ["document"] = Str("Optional open document title or path (or substring); default active document"),
                     ["overwrite"] = Bool("Overwrite existing .rfa files (default true)"),
                     ["dryRun"] = Bool("Show the plan without changing files"),
                 }, "folder"),

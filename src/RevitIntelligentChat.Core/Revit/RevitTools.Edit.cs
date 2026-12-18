@@ -1,4 +1,6 @@
 using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
 using Newtonsoft.Json.Linq;
 using NetIntelligentChat.Core.Tools;
 using static RevitIntelligentChat.Core.Revit.RevitSchema;
@@ -357,7 +359,7 @@ namespace RevitIntelligentChat.Core.Revit
                 }));
 
             yield return GatewayWrite(g, "rebuild_piping_systems",
-                "Rebuild all PipingSystem objects from an explicit target catalog without touching pipes, fittings, equipment or their physical connections: deletes existing PipingSystem elements and creates one system per entry using the existing PipingSystemType named systemType. systems: [{name, systemType}]. Use to replace auto-generated/extra systems with a target system list. Returns removed and created counts, created system ids/names/types and any missing system types. Always confirmed with a card.",
+                "Rebuild all PipingSystem objects from an explicit target catalog: deletes every existing PipingSystem element and creates one system per entry using the existing PipingSystemType named systemType. WARNING: deleting a PipingSystem drops the system membership of its member pipes, fittings, accessories and equipment; the elements and physical connections themselves are not changed, but the deleted systems must be restored (for example with assign_piping_system_members or assign_piping_system_networks) if their memberships are still needed. The transaction rolls back if any existing system cannot be deleted. systems: [{name, systemType}]. Returns removed and created counts, created system ids/names/types and any missing system types. Always confirmed with a card.",
                 ToolArgs.Schema(new JObject
                 {
                     ["systems"] = Array(Object(new[]
@@ -368,8 +370,8 @@ namespace RevitIntelligentChat.Core.Revit
                     ["dryRun"] = Bool("Show the plan without changing the model"),
                 }));
 
-            yield return GatewayWrite(g, "fix_legacy_takeoff_fittings",
-                "Fix legacy pipe takeoff fitting geometry and computed built-in Takeoff Length/Projection values without breaking tap connections: builds a new family copy of sourceFamilyName at familyFilePath whose Takeoff Length / Takeoff Length Projection family parameters are driven by RIC_LegacyLength / RIC_LegacyProjection helper parameters with one fixed type per distinct (takeoffLengthMm, projectionLengthMm), loads it into the project, and switches existing takeoff instances in items [{elementId, takeoffLengthMm, projectionLengthMm, typeName?}] to the matching new symbol via ChangeTypeId. ChangeTypeId preserves the existing trunk tap and branch connections while the fixed family type gives exact local connector offsets and built-in values. Reuses an already-loaded family if all requested types exist. Note: Revit reports formula-driven Takeoff Length/Projection parameters as read-only while their values match the target. Combine with align_mep_geometry preserveConnections=true to align connected takeoff transforms without dragging the trunk pipe network. Returns family/type ids, changed items with read-back built-in values and problems. Always confirmed with a card.",
+            yield return WriteTool(g, "fix_legacy_takeoff_fittings",
+                "Fix legacy pipe takeoff fitting geometry and computed built-in Takeoff Length/Projection values without breaking tap connections: builds a new family copy of the required sourceFamilyName at familyFilePath (must be an .rfa path inside a folder allowed to the chat) whose Takeoff Length / Takeoff Length Projection family parameters are driven by RIC_LegacyLength / RIC_LegacyProjection helper parameters with one fixed type per distinct (takeoffLengthMm, projectionLengthMm), loads it into the project, and switches existing takeoff instances in items [{elementId, takeoffLengthMm, projectionLengthMm, typeName?}] to the matching new symbol via ChangeTypeId. ChangeTypeId preserves the existing trunk tap and branch connections while the fixed family type gives exact local connector offsets and built-in values. Reuses an already-loaded family if all requested types exist. Note: Revit reports formula-driven Takeoff Length/Projection parameters as read-only while their values match the target. Combine with align_mep_geometry preserveConnections=true to align connected takeoff transforms without dragging the trunk pipe network. Returns family/type ids, changed items with read-back built-in values and problems. Always confirmed with a card.",
                 ToolArgs.Schema(new JObject
                 {
                     ["items"] = Array(Object(new[]
@@ -379,10 +381,16 @@ namespace RevitIntelligentChat.Core.Revit
                         P("projectionLengthMm", Num("Fixed Takeoff Length Projection in mm")),
                         P("typeName", Str("Optional new family type name; auto-generated when omitted")),
                     }, "elementId", "takeoffLengthMm", "projectionLengthMm"), "Takeoff fittings to fix"),
-                    ["sourceFamilyName"] = Str("Source pipe fitting family name (default 'врезка трубы RME2017')"),
-                    ["familyFilePath"] = Str("Output RFA path for the created fixed takeoff family; the family name is taken from the file name"),
+                    ["sourceFamilyName"] = Str("Source pipe fitting family name (required)"),
+                    ["familyFilePath"] = Str("Output .rfa path for the created fixed takeoff family; the family name is taken from the file name"),
                     ["dryRun"] = Bool("Show the plan without changing the model"),
-                }));
+                }, "items", "sourceFamilyName", "familyFilePath"),
+                async (args, ct) =>
+                {
+                    var copy = (JObject)args.DeepClone();
+                    copy["familyFilePath"] = await AuthorizeWriteFileAsync(copy["familyFilePath"] != null ? (string)copy["familyFilePath"] : null, ct).ConfigureAwait(false);
+                    return await WriteAsync("fix_legacy_takeoff_fittings", copy, ct, ToolArgs.Bool(args, "dryRun")).ConfigureAwait(false);
+                });
 
             yield return GatewayWrite(g, "orient_family_instances",
                 "Orient existing family instances to a full 3D rotation: items array of {elementId, basisX, basisY, basisZ} (orthonormal unit vectors of the target local axes in model coordinates) or {elementId, rotationDeg} for a rotation around the vertical axis. Rotates each instance around its current origin to match the target basis (useful for pipe fittings/accessories/equipment imported with full transforms). For a level-based family where Revit rejects a 3D tilt, first set the family parameter Always vertical (FAMILY_ALWAYS_VERTICAL=1) on the Family element via set_parameters. Returns oriented, alreadyAligned, and problems. Always confirmed with a card.",

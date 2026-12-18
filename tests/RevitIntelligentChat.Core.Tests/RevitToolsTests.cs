@@ -146,6 +146,7 @@ namespace RevitIntelligentChat.Core.Tests
             Assert.Contains("rotationDeg", props("manage_links"));
             Assert.Contains("preserveConnections", props("align_mep_geometry"));
             Assert.Contains("items", props("fix_legacy_takeoff_fittings"));
+            Assert.Contains("sourceFamilyName", props("fix_legacy_takeoff_fittings"));
             Assert.Contains("familyFilePath", props("fix_legacy_takeoff_fittings"));
             Assert.Contains("takeoffLengthMm", itemProps("fix_legacy_takeoff_fittings", "items"));
             Assert.Contains("projectionLengthMm", itemProps("fix_legacy_takeoff_fittings", "items"));
@@ -293,33 +294,76 @@ namespace RevitIntelligentChat.Core.Tests
         public async Task ProjectAndFamilyFileTools_AuthorizeWritePath()
         {
             var dir = Path.Combine(Path.GetTempPath(), "ric-tests-" + Guid.NewGuid().ToString("N"));
+            var outsideDir = Path.Combine(Path.GetTempPath(), "ric-tests-outside-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(dir);
+            Directory.CreateDirectory(outsideDir);
             try
             {
                 var familyPath = Path.Combine(dir, "new_family.rfa");
                 var projectPath = Path.Combine(dir, "new_project.rvt");
+                var exportFolder = Path.Combine(dir, "exports");
+                var legacyRfa = Path.Combine(dir, "legacy.rfa");
+                var sharedFile = Path.Combine(dir, "shared.txt");
+                var templatePath = Path.Combine(dir, "template.rft");
+                var outsideTemplate = Path.Combine(outsideDir, "outside.rft");
+                var outsideWrite = Path.Combine(outsideDir, "outside.rfa");
+                Directory.CreateDirectory(exportFolder);
+                File.WriteAllText(templatePath, "template");
+                File.WriteAllText(outsideTemplate, "template");
                 var (toolsDenied, gatewayDenied, _, _) = Create();
                 var refused = await toolsDenied.CallAsync("create_family", new JObject { ["name"] = "F", ["path"] = familyPath }, CancellationToken.None);
                 Assert.True(refused.IsError);
+                Assert.True((await toolsDenied.CallAsync("create_project", new JObject { ["path"] = projectPath }, CancellationToken.None)).IsError);
+                Assert.True((await toolsDenied.CallAsync("export_families", new JObject { ["folder"] = exportFolder }, CancellationToken.None)).IsError);
+                Assert.True((await toolsDenied.CallAsync("fix_legacy_takeoff_fittings", new JObject { ["items"] = new JArray(), ["sourceFamilyName"] = "F", ["familyFilePath"] = legacyRfa }, CancellationToken.None)).IsError);
+                Assert.True((await toolsDenied.CallAsync("manage_project_parameters", new JObject { ["action"] = "bind", ["sharedParametersFile"] = sharedFile }, CancellationToken.None)).IsError);
                 Assert.Empty(gatewayDenied.PrepareCalls);
 
                 var policy = new FolderPolicy(new[] { new FolderGrant { Path = dir, Write = true } });
                 var (tools, gateway, _, _) = Create(filePolicy: () => policy);
-                var familyResult = await tools.CallAsync("create_family", new JObject { ["name"] = "F", ["path"] = familyPath }, CancellationToken.None);
+                var familyResult = await tools.CallAsync("create_family", new JObject { ["name"] = "F", ["path"] = familyPath, ["template"] = templatePath }, CancellationToken.None);
                 Assert.False(familyResult.IsError, familyResult.Text);
                 var familyArgs = gateway.PrepareArguments.Last();
                 Assert.Equal(Path.GetFullPath(familyPath), (string)familyArgs["path"]);
+                Assert.Equal(Path.GetFullPath(templatePath), (string)familyArgs["template"]);
 
-                var projectResult = await tools.CallAsync("create_project", new JObject { ["path"] = projectPath }, CancellationToken.None);
+                var projectResult = await tools.CallAsync("create_project", new JObject { ["path"] = projectPath, ["template"] = templatePath }, CancellationToken.None);
                 Assert.False(projectResult.IsError, projectResult.Text);
                 var projectArgs = gateway.PrepareArguments.Last();
                 Assert.Equal(Path.GetFullPath(projectPath), (string)projectArgs["path"]);
+                Assert.Equal(Path.GetFullPath(templatePath), (string)projectArgs["template"]);
+
+                var exportResult = await tools.CallAsync("export_families", new JObject { ["folder"] = exportFolder }, CancellationToken.None);
+                Assert.False(exportResult.IsError, exportResult.Text);
+                Assert.Equal(Path.GetFullPath(exportFolder), (string)gateway.PrepareArguments.Last()["folder"]);
+
+                var legacyResult = await tools.CallAsync("fix_legacy_takeoff_fittings", new JObject { ["items"] = new JArray(), ["sourceFamilyName"] = "F", ["familyFilePath"] = legacyRfa }, CancellationToken.None);
+                Assert.False(legacyResult.IsError, legacyResult.Text);
+                Assert.Equal(Path.GetFullPath(legacyRfa), (string)gateway.PrepareArguments.Last()["familyFilePath"]);
+
+                var paramsResult = await tools.CallAsync("manage_project_parameters", new JObject { ["action"] = "bind", ["sharedParametersFile"] = sharedFile }, CancellationToken.None);
+                Assert.False(paramsResult.IsError, paramsResult.Text);
+                Assert.Equal(Path.GetFullPath(sharedFile), (string)gateway.PrepareArguments.Last()["sharedParametersFile"]);
+
                 Assert.Contains("create_project", gateway.PrepareCalls);
                 Assert.Contains("create_family", gateway.PrepareCalls);
+                Assert.Contains("export_families", gateway.PrepareCalls);
+                Assert.Contains("fix_legacy_takeoff_fittings", gateway.PrepareCalls);
+                Assert.Contains("manage_project_parameters", gateway.PrepareCalls);
+
+                var prepareCount = gateway.PrepareCalls.Count;
+                var outsideTemplateProject = await tools.CallAsync("create_project", new JObject { ["path"] = Path.Combine(dir, "p2.rvt"), ["template"] = outsideTemplate }, CancellationToken.None);
+                Assert.True(outsideTemplateProject.IsError);
+                var outsideTemplateFamily = await tools.CallAsync("create_family", new JObject { ["name"] = "F2", ["path"] = Path.Combine(dir, "f2.rfa"), ["template"] = outsideTemplate }, CancellationToken.None);
+                Assert.True(outsideTemplateFamily.IsError);
+                var outsideWriteLegacy = await tools.CallAsync("fix_legacy_takeoff_fittings", new JObject { ["items"] = new JArray(), ["sourceFamilyName"] = "F", ["familyFilePath"] = outsideWrite }, CancellationToken.None);
+                Assert.True(outsideWriteLegacy.IsError);
+                Assert.Equal(prepareCount, gateway.PrepareCalls.Count);
             }
             finally
             {
                 Directory.Delete(dir, true);
+                Directory.Delete(outsideDir, true);
             }
         }
 

@@ -30,8 +30,12 @@ namespace RevitIntelligentChat.Plugin.Revit
         {
             if (string.IsNullOrWhiteSpace(name))
                 return null;
-            if (Path.IsPathRooted(name) && File.Exists(name))
-                return Path.GetFullPath(name);
+            if (Path.IsPathRooted(name))
+            {
+                var full = Path.GetFullPath(name);
+                if (File.Exists(full))
+                    return full;
+            }
             if (!Directory.Exists(root))
                 return null;
             var searchRoots = new List<string> { Path.Combine(root, "English"), root };
@@ -83,7 +87,7 @@ namespace RevitIntelligentChat.Plugin.Revit
 
         private RevitWritePlan PrepareCreateProject(UIApplication app, JObject args)
         {
-            var path = RequiredStr(args, "path");
+            var path = Path.GetFullPath(RequiredStr(args, "path"));
             if (!path.EndsWith(".rvt", StringComparison.OrdinalIgnoreCase))
                 throw new ToolFailure("The new project path must end with .rvt.");
             var overwrite = Bool(args, "overwrite", false);
@@ -215,7 +219,7 @@ namespace RevitIntelligentChat.Plugin.Revit
         {
             RequireDoc(app);
             var name = RequiredStr(args, "name");
-            var path = RequiredStr(args, "path");
+            var path = Path.GetFullPath(RequiredStr(args, "path"));
             if (!path.EndsWith(".rfa", StringComparison.OrdinalIgnoreCase))
                 throw new ToolFailure("The family path must end with .rfa.");
             var template = ResolveFamilyTemplatePath(app, Str(args, "template"));

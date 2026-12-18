@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using Newtonsoft.Json.Linq;
@@ -80,6 +81,9 @@ namespace RevitIntelligentChat.Core.Revit
                 {
                     var copy = (JObject)args.DeepClone();
                     copy["path"] = await AuthorizeWriteFileAsync((string)copy["path"], ct).ConfigureAwait(false);
+                    var template = copy["template"] != null && copy["template"].Type == JTokenType.String ? (string)copy["template"] : null;
+                    if (!string.IsNullOrWhiteSpace(template) && Path.IsPathRooted(template))
+                        copy["template"] = await AuthorizeReadFileAsync(template, ct).ConfigureAwait(false);
                     return await WriteAsync("create_family", copy, ct, ToolArgs.Bool(args, "dryRun")).ConfigureAwait(false);
                 });
 

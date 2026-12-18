@@ -45,7 +45,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             if (missingTypes.Count > 0)
                 throw new ToolFailure("PipingSystemType not found: " + string.Join(", ", missingTypes.Take(10)));
             var existing = new FilteredElementCollector(doc).OfClass(typeof(PipingSystem)).GetElementCount();
-            lines.Insert(0, "Replace " + existing + " existing PipingSystem element(s) with " + payloadItems.Count + " catalog system(s); pipes/fittings/connections are not changed.");
+            lines.Insert(0, "Replace " + existing + " existing PipingSystem element(s) with " + payloadItems.Count + " catalog system(s). Deleting the existing systems drops the system membership of their member pipes, fittings, accessories and equipment; the elements and physical connections themselves are kept.");
             return Plan("Rebuild PipingSystem catalog: " + payloadItems.Count, lines, new JObject { ["systems"] = payloadItems });
         }
 
@@ -60,18 +60,23 @@ namespace RevitIntelligentChat.Plugin.Revit
             var result = InTransaction(doc, "RevitIntelligentChat: rebuild PipingSystem catalog", () =>
             {
                 var removed = 0;
-                var removeProblems = new JArray();
                 var existingIds = new FilteredElementCollector(doc).OfClass(typeof(PipingSystem)).ToElementIds().ToList();
                 foreach (var id in existingIds)
                 {
                     try
                     {
                         var deleted = doc.Delete(id);
-                        if (deleted != null) removed++;
+                        if (deleted == null)
+                            throw new ToolFailure("Revit did not delete PipingSystem " + IdValue(id) + ".");
+                        removed++;
+                    }
+                    catch (ToolFailure)
+                    {
+                        throw;
                     }
                     catch (Exception ex)
                     {
-                        if (removeProblems.Count < 20) removeProblems.Add(new JObject { ["elementId"] = IdValue(id), ["reason"] = ex.Message });
+                        throw new ToolFailure("Could not delete PipingSystem " + IdValue(id) + ": " + ex.Message);
                     }
                 }
                 doc.Regenerate();
@@ -109,10 +114,9 @@ namespace RevitIntelligentChat.Plugin.Revit
                     ["requested"] = items.Count,
                     ["createdCount"] = created.Count,
                     ["created"] = created,
-                    ["removeProblems"] = removeProblems,
                     ["problems"] = new JArray(problems.Take(50)),
                 };
-            }, out warnings);
+            }, out warnings, deleteAllWarnings: true);
             AddWarnings(result, warnings);
             return result;
         }

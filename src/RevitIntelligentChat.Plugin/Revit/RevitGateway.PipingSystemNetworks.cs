@@ -14,6 +14,21 @@ namespace RevitIntelligentChat.Plugin.Revit
 {
     internal sealed partial class RevitGateway
     {
+        [ThreadStatic]
+        private static List<string> _pipingNetworkSoftErrors;
+
+        private static void SoftCatch(Exception ex)
+        {
+            var list = _pipingNetworkSoftErrors;
+            if (list == null)
+            {
+                list = new List<string>();
+                _pipingNetworkSoftErrors = list;
+            }
+            var message = ex == null ? "unknown error" : ex.GetType().Name + ": " + ex.Message;
+            if (!list.Contains(message) && list.Count < 50) list.Add(message);
+        }
+
         private sealed class PipingNetworkSeedPlan
         {
             public List<long> ComponentElements = new List<long>();
@@ -48,10 +63,10 @@ namespace RevitIntelligentChat.Plugin.Revit
                     foreach (Connector c in manager.Connectors)
                     {
                         try { if (c.Domain == Domain.DomainPiping) result.Add(c); }
-                        catch (Exception) { }
+                        catch (Exception ex) { SoftCatch(ex); }
                     }
             }
-            catch (Exception) { }
+            catch (Exception ex) { SoftCatch(ex); }
             return result;
         }
 
@@ -88,7 +103,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 var d = connector.CoordinateSystem.BasisZ;
                 if (d != null && d.GetLength() > 1e-9) return d.Normalize();
             }
-            catch (Exception) { }
+            catch (Exception ex) { SoftCatch(ex); }
             return new XYZ(0, 0, -1);
         }
 
@@ -122,7 +137,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                             return fi.Symbol;
                         if (fi.Symbol.Family == null) continue;
                     }
-                    catch (Exception) { }
+                    catch (Exception ex) { SoftCatch(ex); }
                 }
             }
             // Fallback: any symbol with the connector type, even if not WorkPlaneBased.
@@ -135,7 +150,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                         if (fi.Symbol != null && PipingNetworkPipingConnectors(fi).Any(c => c.PipeSystemType == pst))
                             return fi.Symbol;
                     }
-                    catch (Exception) { }
+                    catch (Exception ex) { SoftCatch(ex); }
                 }
             }
             return null;
@@ -161,8 +176,8 @@ namespace RevitIntelligentChat.Plugin.Revit
             }
             finally
             {
-                try { if (instance != null && instance.IsValidObject) doc.Delete(instance.Id); } catch (Exception) { }
-                try { if (refPlane != null && refPlane.IsValidObject) doc.Delete(refPlane.Id); } catch (Exception) { }
+                try { if (instance != null && instance.IsValidObject) doc.Delete(instance.Id); } catch (Exception ex) { SoftCatch(ex); }
+                try { if (refPlane != null && refPlane.IsValidObject) doc.Delete(refPlane.Id); } catch (Exception ex) { SoftCatch(ex); }
             }
         }
 
@@ -227,7 +242,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 var p = element != null ? element.get_Parameter(BuiltInParameter.RBS_SYSTEM_NAME_PARAM) : null;
                 return p != null ? (p.AsString() ?? p.AsValueString() ?? "") : "";
             }
-            catch (Exception) { return ""; }
+            catch (Exception ex) { SoftCatch(ex); return ""; }
         }
 
         private static List<PipingNetworkSeedPlan> PlanPipingNetworkSeeds(Document doc, HashSet<long> memberIds, HashSet<string> memberConnectorKeys, HashSet<string> boundaryNodeKeys)
@@ -285,12 +300,12 @@ namespace RevitIntelligentChat.Plugin.Revit
                         }
                     }
                     List<Connector> refs;
-                    try { refs = connector.AllRefs.Cast<Connector>().ToList(); } catch (Exception) { refs = new List<Connector>(); }
+                    try { refs = connector.AllRefs.Cast<Connector>().ToList(); } catch (Exception ex) { SoftCatch(ex); refs = new List<Connector>(); }
                     foreach (var mate in refs)
                     {
                         if (mate == null) continue;
                         Element mateOwner = null;
-                        try { mateOwner = mate.Owner; } catch (Exception) { }
+                        try { mateOwner = mate.Owner; } catch (Exception ex) { SoftCatch(ex); }
                         if (mateOwner == null || !IsPipingNetworkElement(mateOwner)) continue;
                         var mateOwnerId = IdValue(mateOwner.Id);
                         if (!memberIds.Contains(mateOwnerId)) continue;
@@ -306,13 +321,13 @@ namespace RevitIntelligentChat.Plugin.Revit
                 foreach (var pair in compNodeObjects)
                 {
                     if (!memberIds.Contains(IdValue(pair.Item1.Id))) continue;
-                    try { if (!pair.Item2.IsConnected) { open = pair; break; } } catch (Exception) { }
+                    try { if (!pair.Item2.IsConnected) { open = pair; break; } } catch (Exception ex) { SoftCatch(ex); }
                 }
                 if (open == null)
                 {
                     foreach (var pair in compNodeObjects)
                     {
-                        try { if (!pair.Item2.IsConnected) { open = pair; break; } } catch (Exception) { }
+                        try { if (!pair.Item2.IsConnected) { open = pair; break; } } catch (Exception ex) { SoftCatch(ex); }
                     }
                 }
                 if (open != null)
@@ -328,14 +343,14 @@ namespace RevitIntelligentChat.Plugin.Revit
                     {
                         Connector c = pair.Item2;
                         bool connected = false;
-                        try { connected = c.IsConnected; } catch (Exception) { }
+                        try { connected = c.IsConnected; } catch (Exception ex) { SoftCatch(ex); }
                         if (!connected) continue;
                         List<Connector> refs;
-                        try { refs = c.AllRefs.Cast<Connector>().ToList(); } catch (Exception) { refs = new List<Connector>(); }
+                        try { refs = c.AllRefs.Cast<Connector>().ToList(); } catch (Exception ex) { SoftCatch(ex); refs = new List<Connector>(); }
                         foreach (var mate in refs)
                         {
                             Element mo = null;
-                            try { mo = mate.Owner; } catch (Exception) { }
+                            try { mo = mate.Owner; } catch (Exception ex) { SoftCatch(ex); }
                             if (mo == null || !IsPipingNetworkElement(mo)) continue;
                             if (IdValue(mo.Id) == IdValue(pair.Item1.Id)) continue;
                             pairToBreak = Tuple.Create(pair.Item1, c, mate);
@@ -410,13 +425,13 @@ namespace RevitIntelligentChat.Plugin.Revit
                 foreach (var c in PipingNetworkPipingConnectors(e))
                 {
                     bool connected;
-                    try { connected = c.IsConnected; } catch (Exception) { continue; }
+                    try { connected = c.IsConnected; } catch (Exception ex) { SoftCatch(ex); continue; }
                     if (connected) continue;
                     var key = eid + ":" + c.Id;
                     if (!seen.Add(key)) continue;
                     var slot = new PipingNetworkSlot(eid, c.Id);
-                    try { slot.Flow = c.Direction; } catch (Exception) { }
-                    try { slot.Direction = PipingNetworkConnectorAxis(c); } catch (Exception) { }
+                    try { slot.Flow = c.Direction; } catch (Exception ex) { SoftCatch(ex); }
+                    try { slot.Direction = PipingNetworkConnectorAxis(c); } catch (Exception ex) { SoftCatch(ex); }
                     result.Add(slot);
                 }
             }
@@ -435,14 +450,14 @@ namespace RevitIntelligentChat.Plugin.Revit
                 foreach (var c in PipingNetworkPipingConnectors(e))
                 {
                     bool connected;
-                    try { connected = c.IsConnected; } catch (Exception) { continue; }
+                    try { connected = c.IsConnected; } catch (Exception ex) { SoftCatch(ex); continue; }
                     if (!connected) continue;
                     List<Connector> refs;
-                    try { refs = c.AllRefs.Cast<Connector>().ToList(); } catch (Exception) { refs = new List<Connector>(); }
+                    try { refs = c.AllRefs.Cast<Connector>().ToList(); } catch (Exception ex) { SoftCatch(ex); refs = new List<Connector>(); }
                     foreach (var mate in refs)
                     {
                         Element mo = null;
-                        try { mo = mate.Owner; } catch (Exception) { }
+                        try { mo = mate.Owner; } catch (Exception ex) { SoftCatch(ex); }
                         if (mo == null || !IsPipingNetworkElement(mo)) continue;
                         var meid = IdValue(mo.Id);
                         if (meid == eid) continue;
@@ -485,7 +500,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 caFresh = PipingNetworkPipingConnectors(doc.GetElement(MakeId(a.ElementId))).FirstOrDefault(c => c.Id == a.ConnectorId);
                 cbFresh = PipingNetworkPipingConnectors(doc.GetElement(MakeId(b.ElementId))).FirstOrDefault(c => c.Id == b.ConnectorId);
             }
-            catch (Exception) { }
+            catch (Exception ex) { SoftCatch(ex); }
             if (caFresh == null || cbFresh == null || !caFresh.IsConnected || !cbFresh.IsConnected)
                 throw new ToolFailure("Temporary network link did not connect both endpoints (" + a.ElementId + ":" + a.ConnectorId + " <-> " + b.ElementId + ":" + b.ConnectorId + ").");
             return new JObject { ["elementId"] = a.ElementId, ["connectorId"] = a.ConnectorId, ["otherElementId"] = b.ElementId, ["otherConnectorId"] = b.ConnectorId };
@@ -502,14 +517,14 @@ namespace RevitIntelligentChat.Plugin.Revit
                 foreach (var c in PipingNetworkPipingConnectors(e))
                 {
                     bool connected;
-                    try { connected = c.IsConnected; } catch (Exception) { continue; }
+                    try { connected = c.IsConnected; } catch (Exception ex) { SoftCatch(ex); continue; }
                     if (!connected) continue;
                     List<Connector> refs;
-                    try { refs = c.AllRefs.Cast<Connector>().ToList(); } catch (Exception) { refs = new List<Connector>(); }
+                    try { refs = c.AllRefs.Cast<Connector>().ToList(); } catch (Exception ex) { SoftCatch(ex); refs = new List<Connector>(); }
                     foreach (var mate in refs)
                     {
                         Element mo = null;
-                        try { mo = mate.Owner; } catch (Exception) { }
+                        try { mo = mate.Owner; } catch (Exception ex) { SoftCatch(ex); }
                         if (mo == null || !IsPipingNetworkElement(mo)) continue;
                         var meid = IdValue(mo.Id);
                         if (memberIds.Contains(meid) || meid == mid) continue;
@@ -597,6 +612,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             var results = new JArray();
             var problems = new JArray();
             var allWarnings = new List<string>();
+            _pipingNetworkSoftErrors = new List<string>();
             var typeByName = new Dictionary<string, ElementId>(StringComparer.Ordinal);
             var typeClassByName = new Dictionary<string, MEPSystemClassification>(StringComparer.Ordinal);
             foreach (var t in new FilteredElementCollector(doc).OfClass(typeof(PipingSystemType)).Cast<PipingSystemType>())
@@ -604,7 +620,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 var nm = t.Name ?? "";
                 if (nm.Length == 0) continue;
                 typeByName[nm] = t.Id;
-                try { typeClassByName[nm] = t.SystemClassification; } catch (Exception) { }
+                try { typeClassByName[nm] = t.SystemClassification; } catch (Exception ex) { SoftCatch(ex); }
             }
             var symbolByPst = new Dictionary<PipeSystemType, ElementId>();
             var frameBySymbolPst = new Dictionary<string, Tuple<XYZ, XYZ>>();
@@ -624,8 +640,11 @@ namespace RevitIntelligentChat.Plugin.Revit
                 }
                 var step = "resolve";
                 var existingSystemIds = new HashSet<long>(new FilteredElementCollector(doc).OfClass(typeof(PipingSystem)).Cast<PipingSystem>().Select(x => IdValue(x.Id)));
+                TransactionGroup group = null;
                 try
                 {
+                    group = new TransactionGroup(doc, "RevitIntelligentChat: assign piping network system " + name);
+                    group.Start();
                     // Transaction 1: seed temporary fixtures, create system, type/delete/rename.
                     var tx1 = InTransaction(doc, "RevitIntelligentChat: assign piping network system " + name, () =>
                     {
@@ -658,7 +677,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                             {
                                 if (connectorKeys.Count > 0 && !connectorKeys.Contains(mid + ":" + c.Id) && !memberIds.Contains(mid)) continue;
                                 MEPSystem ms = null;
-                                try { ms = c.MEPSystem; } catch (Exception) { }
+                                try { ms = c.MEPSystem; } catch (Exception ex) { SoftCatch(ex); }
                                 if (ms != null && !string.Equals(ms.Name, name, StringComparison.Ordinal))
                                 {
                                     conflicts.Add(mid + ":" + c.Id + " -> '" + ms.Name + "'");
@@ -681,12 +700,10 @@ namespace RevitIntelligentChat.Plugin.Revit
                         if (components.Count == 0)
                             throw new ToolFailure("Every requested network component has connected piping boundary connection(s) to elements outside the group (" + boundaryPairs.Count + " boundary pair(s)). Revit propagates a PipingSystem through physically connected networks and restoring the connections after creation merges the systems; include the connected elements in the same system or leave this mixed legacy network as a shell. First: " + (boundaryPairs.Count > 0 ? boundaryPairs[0].ToString(Newtonsoft.Json.Formatting.None) : "(none)"));
                         if (blockedComponents.Count > 0)
-                            LogPipingNetwork("partial-safe " + name + " safeComponents=" + components.Count + " safeMembers=" + components.Sum(c => c.MemberElements.Count) + " blockedComponents=" + blockedComponents.Count + " blockedMembers=" + blockedComponents.Sum(c => c.MemberElements.Count) + " boundaryPairs=" + boundaryPairs.Count);
                         if (components.Count == 0) throw new ToolFailure("No network components were found for system \"" + name + "\".");
                         for (int ci = 0; ci < components.Count; ci++)
                         {
                             var cp = components[ci];
-                            LogPipingNetwork("plan " + name + " comp" + ci + " seed=" + cp.SeedElementId + ":" + cp.SeedConnectorId + " elems=" + cp.ComponentElements.Count + " members=" + cp.MemberElements.Count + " break=" + cp.BreakConnection + (cp.BreakConnection ? " mate=" + cp.MateElementId + ":" + cp.MateConnectorId : ""));
                         }
                         step = "fixtureSymbol";
                         FamilySymbol symbol;
@@ -732,7 +749,6 @@ namespace RevitIntelligentChat.Plugin.Revit
                             tempFixtureIds.Add(IdValue(tempFixture.Id));
                             var seedNow = PipingNetworkPipingConnectors(doc.GetElement(MakeId(slot.ElementId))).FirstOrDefault(c => c.Id == slot.ConnectorId);
                             if (seedNow == null) throw new ToolFailure("Seed connector disappeared before connecting the temporary fixture.");
-                            LogPipingNetwork("placed " + name + " seed=" + slot.ElementId + ":" + slot.ConnectorId + " temp=" + IdValue(tempFixture.Id) + " distMm=" + ((placedConn.Origin - seedNow.Origin).GetLength() * 304.8).ToString("F5") + " dirDot=" + PipingNetworkConnectorAxis(placedConn).DotProduct(PipingNetworkConnectorAxis(seedNow)).ToString("F4"));
                             try
                             {
                                 if (!placedConn.IsConnected)
@@ -841,19 +857,9 @@ namespace RevitIntelligentChat.Plugin.Revit
                             step = "linkComponents";
                             foreach (var link in links)
                             {
-                                try
-                                {
-                                    var linkObj = ConnectPipingNetworkTempLink(doc, link.Item1, link.Item2);
-                                    tempLinks.Add(linkObj);
-                                    LogPipingNetwork("link " + name + " " + link.Item1.ElementId + ":" + link.Item1.ConnectorId + "(" + link.Item1.Flow + ") <-> " + link.Item2.ElementId + ":" + link.Item2.ConnectorId + "(" + link.Item2.Flow + ")");
-                                }
-                                catch (Exception ex)
-                                {
-                                    LogPipingNetwork("link FAIL " + name + " " + link.Item1.ElementId + ":" + link.Item1.ConnectorId + "(" + link.Item1.Flow + ") <-> " + link.Item2.ElementId + ":" + link.Item2.ConnectorId + "(" + link.Item2.Flow + ") :: " + ex.Message.Replace("\r\n", " | "));
-                                    throw;
-                                }
+                                var linkObj = ConnectPipingNetworkTempLink(doc, link.Item1, link.Item2);
+                                tempLinks.Add(linkObj);
                             }
-                            LogPipingNetwork("linked " + name + " components=" + components.Count + " links=" + links.Count + " brokenPairs=" + brokenPairs.Count + " fixtureSlot=" + fixtureSlot.ElementId + ":" + fixtureSlot.ConnectorId);
                             placeFixtureAt(fixtureComp, fixtureSlot);
                         }
 
@@ -874,7 +880,6 @@ namespace RevitIntelligentChat.Plugin.Revit
                             created = doc.Create.NewPipingSystem(baseConn, firstSet, pst.Value);
                             if (created == null) throw new ToolFailure("Revit did not create the piping system.");
                             doc.Regenerate();
-                            LogPipingNetwork("after create " + name + " id=" + IdValue(created.Id) + " elems=" + created.Elements.Size);
                             if (memberFixtures.Count > 1)
                             {
                                 for (int i = 1; i < memberFixtures.Count; i++)
@@ -887,21 +892,19 @@ namespace RevitIntelligentChat.Plugin.Revit
                                     {
                                         created.Add(addSet);
                                         doc.Regenerate();
-                                        LogPipingNetwork("after add " + name + " idx=" + i + " elems=" + created.Elements.Size);
                                     }
                                     catch (Exception ex)
                                     {
-                                        LogPipingNetwork("Add temp fixture " + i + " EX " + ex.GetType().Name + ": " + ex.Message.Replace("\r\n", " | "));
                                         throw new ToolFailure("Could not add a temporary member fixture for another network component: " + ex.Message);
                                     }
                                 }
                             }
-                            try { created.BaseEquipmentConnector = null; doc.Regenerate(); } catch (Exception) { }
+                            try { created.BaseEquipmentConnector = null; doc.Regenerate(); } catch (Exception ex) { SoftCatch(ex); }
                         }
                         finally
                         {
-                            try { if (baseFixture != null && baseFixture.IsValidObject) doc.Delete(baseFixture.Id); } catch (Exception) { }
-                            try { doc.Regenerate(); } catch (Exception) { }
+                            try { if (baseFixture != null && baseFixture.IsValidObject) doc.Delete(baseFixture.Id); } catch (Exception ex) { SoftCatch(ex); }
+                            try { doc.Regenerate(); } catch (Exception ex) { SoftCatch(ex); }
                         }
                         if (created == null || !created.IsValidObject) throw new ToolFailure("The created piping system became invalid.");
                         var createdId = IdValue(created.Id);
@@ -930,7 +933,6 @@ namespace RevitIntelligentChat.Plugin.Revit
                         step = "rename";
                         created.Name = name;
                         doc.Regenerate();
-                        LogPipingNetwork("tx1 name=" + name + " created=" + createdId + " components=" + components.Count + " tempFixtures=" + tempFixtureIds.Count + " broken=" + brokenPairs.Count);
                         var result = new JObject
                         {
                             ["systemId"] = createdId,
@@ -944,7 +946,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                             ["componentElements"] = new JArray(components.SelectMany(c => c.ComponentElements).Distinct().Cast<object>().ToArray()),
                         };
                         return result;
-                    }, out var tx1Warnings);
+                    }, out var tx1Warnings, deleteAllWarnings: true);
                     allWarnings.AddRange(tx1Warnings ?? new List<string>());
                     var createdSystemId = (long)tx1["systemId"];
                     var tempFixtureIdsList = ((JArray)tx1["tempFixtureIds"]).Select(t => (long)t).ToList();
@@ -997,8 +999,12 @@ namespace RevitIntelligentChat.Plugin.Revit
                             restored++;
                         }
                         return new JObject { ["deletedTempFixtures"] = tempFixtureIdsList.Count, ["deletedTempRefPlanes"] = tempRefPlanesList.Count, ["disconnectedTempLinks"] = tempLinksList.Count, ["restoredConnections"] = restored };
-                    }, out var tx2Warnings);
+                    }, out var tx2Warnings, deleteAllWarnings: true);
                     allWarnings.AddRange(tx2Warnings ?? new List<string>());
+                    var groupStatus = group.Assimilate();
+                    if (groupStatus != TransactionStatus.Committed)
+                        throw new ToolFailure("Revit did not apply the piping network transaction group (" + groupStatus + ").");
+                    group = null;
                     // Remove automatic piping systems Revit spawned for components/temp fixtures that could not
                     // stay attached to the target system; their elements return to the unassigned state.
                     step = "removeStraySystems";
@@ -1020,10 +1026,10 @@ namespace RevitIntelligentChat.Plugin.Revit
                                 {
                                     var sp = doc.GetElement(MakeId(sid));
                                     if (sp == null) continue;
-                                    try { doc.Delete(sp.Id); removed++; } catch (Exception) { }
+                                    try { doc.Delete(sp.Id); removed++; } catch (Exception ex) { SoftCatch(ex); }
                                 }
                                 return new JObject { ["detected"] = strayIds.Count, ["removed"] = removed, ["ids"] = new JArray(strayIds.Cast<object>().ToArray()) };
-                            }, out var tx3Warnings);
+                            }, out var tx3Warnings, deleteAllWarnings: true);
                             allWarnings.AddRange(tx3Warnings ?? new List<string>());
                         }
                         catch (Exception ex) { strayResult = new JObject { ["detected"] = strayIds.Count, ["error"] = ex.Message }; }
@@ -1063,7 +1069,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                                 var ms = c.MEPSystem;
                                 if (ms != null && IdValue(ms.Id) == createdSystemId) { memberByConnector = true; break; }
                             }
-                            catch (Exception) { }
+                            catch (Exception ex) { SoftCatch(ex); }
                         }
                         if (ContainsPipingSystemName(param, name) || memberByConnector) matched++;
                         else missing.Add(mid);
@@ -1076,7 +1082,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                         bool belongs = false;
                         foreach (var c in PipingNetworkPipingConnectors(e))
                         {
-                            try { var ms = c.MEPSystem; if (ms != null && IdValue(ms.Id) == createdSystemId) { belongs = true; break; } } catch (Exception) { }
+                            try { var ms = c.MEPSystem; if (ms != null && IdValue(ms.Id) == createdSystemId) { belongs = true; break; } } catch (Exception ex) { SoftCatch(ex); }
                         }
                         if (!belongs && ContainsPipingSystemName(PipingNetworkSystemName(e), name)) belongs = true;
                         if (belongs) extra.Add(cid);
@@ -1088,7 +1094,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                         if (e == null) continue;
                         foreach (var c in PipingNetworkPipingConnectors(e))
                         {
-                            try { var ms = c.MEPSystem; if (ms != null && IdValue(ms.Id) == createdSystemId) memberConnectors.Add(IdValue(e.Id)); } catch (Exception) { }
+                            try { var ms = c.MEPSystem; if (ms != null && IdValue(ms.Id) == createdSystemId) memberConnectors.Add(IdValue(e.Id)); } catch (Exception ex) { SoftCatch(ex); }
                         }
                     }
                     result["elements"] = finalSys.Elements.Size;
@@ -1098,12 +1104,21 @@ namespace RevitIntelligentChat.Plugin.Revit
                     result["extraElementCount"] = extra.Count;
                     result["memberConnectorElements"] = memberConnectors.Count;
                     results.Add(result);
-                    LogPipingNetwork("result " + name + " id=" + createdSystemId + " requested=" + memberIds.Count + " matched=" + matched + " missing=" + missing.Count + " extra=" + extra.Count + " elems=" + finalSys.Elements.Size);
                 }
                 catch (Exception ex)
                 {
-                    problems.Add(new JObject { ["name"] = name, ["step"] = step, ["reason"] = ex.Message });
-                    LogPipingNetwork("problem " + name + " step=" + step + ": " + ex.Message);
+                    string rollbackError = null;
+                    if (group != null)
+                    {
+                        try { group.RollBack(); }
+                        catch (Exception rbex) { rollbackError = rbex.Message; }
+                    }
+                    problems.Add(new JObject
+                    {
+                        ["name"] = name,
+                        ["step"] = step,
+                        ["reason"] = ex.Message + (rollbackError != null ? "; transaction group rollback failed: " + rollbackError : ""),
+                    });
                 }
             }
             // Final sweep: remove any auto-created PipingSystems outside the original catalog and the systems created by this call.
@@ -1131,13 +1146,23 @@ namespace RevitIntelligentChat.Plugin.Revit
                         {
                             var sp = doc.GetElement(MakeId(sid));
                             if (sp == null) continue;
-                            try { doc.Delete(sp.Id); removed++; } catch (Exception) { }
+                            try { doc.Delete(sp.Id); removed++; } catch (Exception ex) { SoftCatch(ex); }
                         }
                         return new JObject { ["detected"] = finalStrayIds.Count, ["removed"] = removed };
-                    }, out var fsWarnings);
+                    }, out var fsWarnings, deleteAllWarnings: true);
                     allWarnings.AddRange(fsWarnings ?? new List<string>());
                 }
                 catch (Exception ex) { finalStrayResult = new JObject { ["detected"] = finalStrayIds.Count, ["error"] = ex.Message }; }
+            }
+            var softWarnings = _pipingNetworkSoftErrors;
+            _pipingNetworkSoftErrors = null;
+            if (softWarnings != null)
+            {
+                foreach (var soft in softWarnings.Take(20))
+                {
+                    var warning = "Ignored API error: " + soft;
+                    if (!allWarnings.Contains(warning)) allWarnings.Add(warning);
+                }
             }
             var outcome = new JObject
             {
@@ -1148,17 +1173,6 @@ namespace RevitIntelligentChat.Plugin.Revit
             if (finalStrayResult != null) outcome["finalStraySystems"] = finalStrayResult;
             AddWarnings(outcome, allWarnings.Take(20).ToList());
             return outcome;
-        }
-
-        private static void LogPipingNetwork(string message)
-        {
-            try
-            {
-                var root = Environment.GetEnvironmentVariable("RIC_NETWORK_LOG");
-                if (string.IsNullOrEmpty(root)) return;
-                System.IO.File.AppendAllText(root, DateTime.Now.ToString("HH:mm:ss.fff") + " " + message + Environment.NewLine, new System.Text.UTF8Encoding(false));
-            }
-            catch (Exception) { }
         }
     }
 }

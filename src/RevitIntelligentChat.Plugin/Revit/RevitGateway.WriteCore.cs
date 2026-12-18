@@ -18,11 +18,18 @@ namespace RevitIntelligentChat.Plugin.Revit
         {
             public readonly List<string> Warnings = new List<string>();
             public readonly List<string> Errors = new List<string>();
+            private readonly bool _deleteAllWarnings;
+
+            public RevitFailureCollector(bool deleteAllWarnings = false)
+            {
+                _deleteAllWarnings = deleteAllWarnings;
+            }
 
             public FailureProcessingResult PreprocessFailures(FailuresAccessor accessor)
             {
                 try
                 {
+                    var warningMessages = new List<FailureMessageAccessor>();
                     foreach (var message in accessor.GetFailureMessages())
                     {
                         try
@@ -32,6 +39,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                             {
                                 if (!Warnings.Contains(text))
                                     Warnings.Add(text);
+                                try { warningMessages.Add(message); } catch (Exception) { }
                             }
                             else
                             {
@@ -51,23 +59,25 @@ namespace RevitIntelligentChat.Plugin.Revit
                         {
                         }
                     }
-                    // Revit API: IFailuresPreprocessor can dismiss all warning dialogs for the transaction.
-                    try
-                    {
-                        accessor.DeleteAllWarnings();
-                    }
-                    catch (Exception)
+                    if (_deleteAllWarnings)
                     {
                         try
                         {
-                            foreach (var message in accessor.GetFailureMessages(FailureSeverity.Warning))
-                            {
-                                try { accessor.DeleteWarning(message); }
-                                catch (Exception) { }
-                            }
+                            accessor.DeleteAllWarnings();
                         }
                         catch (Exception)
                         {
+                            foreach (var message in warningMessages)
+                            {
+                                try { accessor.DeleteWarning(message); } catch (Exception) { }
+                            }
+                        }
+                    }
+                    else
+                    {
+                        foreach (var message in warningMessages)
+                        {
+                            try { accessor.DeleteWarning(message); } catch (Exception) { }
                         }
                     }
                 }
@@ -78,13 +88,13 @@ namespace RevitIntelligentChat.Plugin.Revit
             }
         }
 
-        /// <summary>Applies a change in a single Revit transaction: warnings are suppressed and returned in the response, errors roll back the transaction.</summary>
-        private static T InTransaction<T>(Document doc, string name, Func<T> body, out List<string> warnings)
+        /// <summary>Applies a change in a single Revit transaction: warnings from the transaction are suppressed and returned in the response, errors roll back the transaction. deleteAllWarnings additionally dismisses warning dialogs for warnings already posted before the transaction (used by MEP flows).</summary>
+        private static T InTransaction<T>(Document doc, string name, Func<T> body, out List<string> warnings, bool deleteAllWarnings = false)
         {
             warnings = new List<string>();
             using (var tx = new Transaction(doc, name))
             {
-                var failures = new RevitFailureCollector();
+                var failures = new RevitFailureCollector(deleteAllWarnings);
                 var options = tx.GetFailureHandlingOptions();
                 options.SetFailuresPreprocessor(failures);
                 try { options.SetForcedModalHandling(false); } catch (Exception) { }

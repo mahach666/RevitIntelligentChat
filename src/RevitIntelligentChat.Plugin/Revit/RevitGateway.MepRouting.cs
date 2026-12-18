@@ -664,7 +664,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 if (details.Count == 0)
                     throw new ToolFailure("No pipe or duct types matched the request.");
                 return 0;
-            }, out warnings);
+            }, out warnings, deleteAllWarnings: true);
             var result = new JObject { ["applied"] = true, ["configured"] = details };
             AddWarnings(result, warnings);
             return result;
@@ -948,7 +948,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 if (payload["toIndex"] != null) result["toIndex"] = (long)payload["toIndex"];
                 if (payload["preferredJunctionType"] != null) result["preferredJunctionType"] = (string)payload["preferredJunctionType"];
                 return 0;
-            }, out warnings);
+            }, out warnings, deleteAllWarnings: true);
             AddWarnings(result, warnings);
             return result;
         }

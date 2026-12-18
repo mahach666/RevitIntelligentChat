@@ -387,15 +387,15 @@ namespace RevitIntelligentChat.Plugin.Revit
                 return ur;
             }
             var revitApp = app.Application;
+            var previousSharedParametersFilename = revitApp.SharedParametersFilename;
+            try
+            {
             var file = Path.GetFullPath((string)payload["sharedParametersFile"]);
             var groupName = (string)payload["groupName"] ?? "RevitIntelligentChat";
             var dir = Path.GetDirectoryName(file);
             if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
             if (!File.Exists(file) || new FileInfo(file).Length == 0)
-            {
-                if (File.Exists(file)) File.WriteAllText(file, "");
-                else File.WriteAllText(file, "");
-            }
+                File.WriteAllText(file, "");
             revitApp.SharedParametersFilename = file;
             var defFile = revitApp.OpenSharedParameterFile();
             if (defFile == null)
@@ -542,6 +542,11 @@ namespace RevitIntelligentChat.Plugin.Revit
             if (problems.Count > 0) result["problems"] = new JArray(problems.Take(50));
             AddWarnings(result, warnings);
             return result;
+            }
+            finally
+            {
+                try { revitApp.SharedParametersFilename = previousSharedParametersFilename; } catch (Exception) { }
+            }
         }
     }
 }

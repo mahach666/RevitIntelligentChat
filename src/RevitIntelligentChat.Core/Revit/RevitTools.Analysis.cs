@@ -22,7 +22,7 @@ namespace RevitIntelligentChat.Core.Revit
                 (args, ct) => ReadFromGateway("model_statistics", args, ct));
 
             yield return GatewayWrite(g, "manage_warnings",
-                "Clear model warnings: action=clear runs a transaction with FailureHandlingOptions/IFailuresPreprocessor.DeleteAllWarnings and suppresses warning dialogs; returns before/after/removed counts. Revit only lets the failures preprocessor delete warnings posted during that transaction, so warnings accumulated earlier may remain (persistent count and note are returned). All write transactions suppress and collect warning dialogs automatically via IFailuresPreprocessor (reported as warnings in results). Always confirmed with a card.",
+                "Clear model warnings (best-effort): action=clear runs a temporary SketchPlane transaction with FailureHandlingOptions/IFailuresPreprocessor.DeleteAllWarnings while suppressing warning dialogs; no existing model element is modified. Returns committed status and before/after/removed counts; warnings that Revit keeps posted before or outside the transaction may remain (persistent count and note are returned). All write transactions suppress warnings raised in their own transaction via IFailuresPreprocessor and report them as warnings in results. Always confirmed with a card.",
                 ToolArgs.Schema(new JObject
                 {
                     ["action"] = Enum("Operation", "clear"),

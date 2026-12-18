@@ -27,14 +27,17 @@ namespace RevitIntelligentChat.Plugin.Revit
             var items = Objects(args, "items").ToList();
             if (items.Count == 0)
                 throw new ToolFailure("No takeoff fittings specified (items).");
-            var sourceFamilyName = (Str(args, "sourceFamilyName", null) ?? "врезка трубы RME2017").Trim();
-            if (sourceFamilyName.Length == 0) sourceFamilyName = "врезка трубы RME2017";
+            var sourceFamilyName = (Str(args, "sourceFamilyName", null) ?? "").Trim();
+            if (sourceFamilyName.Length == 0)
+                throw new ToolFailure("sourceFamilyName is required.");
             var familyFilePath = (Str(args, "familyFilePath", null) ?? "").Trim();
             if (familyFilePath.Length == 0)
                 throw new ToolFailure("familyFilePath is required.");
             var targetFamilyName = Path.GetFileNameWithoutExtension(familyFilePath).Trim();
             if (targetFamilyName.Length == 0)
                 throw new ToolFailure("familyFilePath must contain a file name.");
+            if (!familyFilePath.EndsWith(".rfa", StringComparison.OrdinalIgnoreCase))
+                throw new ToolFailure("familyFilePath must have the .rfa extension.");
             var payloadItems = new JArray();
             var specs = new Dictionary<string, LegacyTakeoffSpec>(StringComparer.Ordinal);
             var lines = new List<string>();
@@ -87,7 +90,7 @@ namespace RevitIntelligentChat.Plugin.Revit
         private JObject ApplyFixLegacyTakeoffFittings(UIApplication app, JObject payload)
         {
             var doc = RequireDoc(app);
-            var sourceFamilyName = (string)payload["sourceFamilyName"] ?? "врезка трубы RME2017";
+            var sourceFamilyName = (string)payload["sourceFamilyName"] ?? "";
             var familyFilePath = (string)payload["familyFilePath"];
             var targetFamilyName = (string)payload["familyName"] ?? Path.GetFileNameWithoutExtension(familyFilePath);
             var items = ((payload["items"] as JArray) ?? new JArray()).Cast<JObject>().ToList();
@@ -127,10 +130,6 @@ namespace RevitIntelligentChat.Plugin.Revit
                     throw new ToolFailure("Source family \"" + sourceFamilyName + "\" was not found.");
                 var directory = Path.GetDirectoryName(familyFilePath);
                 if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
-                if (File.Exists(familyFilePath))
-                {
-                    try { File.Delete(familyFilePath); } catch (Exception ex) { throw new ToolFailure("Could not replace family file: " + ex.Message); }
-                }
                 var fdoc = doc.EditFamily(sourceFamily);
                 if (fdoc == null) throw new ToolFailure("Revit could not open family \"" + sourceFamilyName + "\" for editing.");
                 try
@@ -176,8 +175,8 @@ namespace RevitIntelligentChat.Plugin.Revit
                             fm.CurrentType = nt;
                             fm.Set(drvLen, spec.LengthMm / 304.8);
                             fm.Set(drvProj, spec.ProjectionMm / 304.8);
-                            fdoc.Regenerate();
                         }
+                        fdoc.Regenerate();
                         return 0;
                     }, out fwarnings);
                     foreach (var w in fwarnings.Take(20)) if (warnings.Count < 50 && !warnings.Contains(w)) warnings.Add(w);
@@ -215,6 +214,7 @@ namespace RevitIntelligentChat.Plugin.Revit
 
             var changed = new JArray();
             var cwarnings = new List<string>();
+            var changedEnts = new List<Tuple<long, long, LegacyTakeoffSpec, FamilySymbol>>();
             InTransaction(doc, "RevitIntelligentChat: switch legacy takeoff fittings", () =>
             {
                 foreach (var item in items)
@@ -229,17 +229,23 @@ namespace RevitIntelligentChat.Plugin.Revit
                     var spec = specs[(string)item["typeName"]];
                     var sym = symbolByName[spec.TypeName];
                     var oldTypeId = IdValue(fi.GetTypeId());
-                    if (IdValue(fi.GetTypeId()) != IdValue(sym.Id))
-                    {
+                    if (oldTypeId != IdValue(sym.Id))
                         fi.ChangeTypeId(sym.Id);
-                        doc.Regenerate();
-                    }
-                    var len = fi.get_Parameter(BuiltInParameter.RBS_FAMILY_CONTENT_TAKEOFF_LENGTH);
-                    var proj = fi.get_Parameter(BuiltInParameter.RBS_FAMILY_CONTENT_TAKEOFF_PROJLENGTH);
+                    changedEnts.Add(Tuple.Create(id, oldTypeId, spec, sym));
+                }
+                doc.Regenerate();
+                foreach (var entry in changedEnts)
+                {
+                    var id = entry.Item1;
+                    var spec = entry.Item3;
+                    var sym = entry.Item4;
+                    var fi = doc.GetElement(MakeId(id)) as FamilyInstance;
+                    var len = fi != null ? fi.get_Parameter(BuiltInParameter.RBS_FAMILY_CONTENT_TAKEOFF_LENGTH) : null;
+                    var proj = fi != null ? fi.get_Parameter(BuiltInParameter.RBS_FAMILY_CONTENT_TAKEOFF_PROJLENGTH) : null;
                     changed.Add(new JObject
                     {
                         ["elementId"] = id,
-                        ["oldTypeId"] = oldTypeId,
+                        ["oldTypeId"] = entry.Item2,
                         ["typeId"] = IdValue(sym.Id),
                         ["typeName"] = spec.TypeName,
                         ["takeoffLength"] = len != null ? len.AsDouble() : 0,

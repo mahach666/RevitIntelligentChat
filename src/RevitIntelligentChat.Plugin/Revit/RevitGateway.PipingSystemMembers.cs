@@ -406,7 +406,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                             result["baseEquipmentConnectorCleared"] = finalSys.BaseEquipmentConnector == null;
                             result["memberSystemNames"] = memberNames;
                             return result;
-                        }, out var txWarnings);
+                        }, out var txWarnings, deleteAllWarnings: true);
                         allWarnings.AddRange(txWarnings ?? new List<string>());
                         results.Add(groupResult);
                         applied = true;

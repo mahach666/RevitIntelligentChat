@@ -284,7 +284,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                             ["lengthMm"] = length,
                         };
                         return 0;
-                    }, out warnings);
+                    }, out warnings, deleteAllWarnings: true);
                     if (warnings != null)
                         foreach (var w in warnings.Take(10)) if (allWarnings.Count < 50 && !allWarnings.Contains(w)) allWarnings.Add(w);
                     if (entry != null)
@@ -356,7 +356,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 {
                     doc.Delete(typeId);
                     return 0;
-                }, out warnings);
+                }, out warnings, deleteAllWarnings: true);
                 var delResult = new JObject { ["applied"] = true, ["action"] = "delete", ["typeId"] = IdValue(typeId), ["deleted"] = true };
                 AddWarnings(delResult, warnings);
                 return delResult;
@@ -389,7 +389,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                     catch (Exception ex) { problems.Add(new JObject { ["name"] = n, ["reason"] = ex.Message }); }
                 }
                 return 0;
-            }, out allWarnings);
+            }, out allWarnings, deleteAllWarnings: true);
             var result = new JObject
             {
                 ["applied"] = created.Count > 0,
@@ -839,7 +839,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                             ["mode"] = (branchId != 0 && branchConn >= 0) ? "branch" : "deadend",
                         };
                         return 0;
-                    }, out warnings);
+                    }, out warnings, deleteAllWarnings: true);
                     if (warnings != null)
                         foreach (var w in warnings.Take(10)) if (allWarnings.Count < 50 && !allWarnings.Contains(w)) allWarnings.Add(w);
                     if (entry != null)

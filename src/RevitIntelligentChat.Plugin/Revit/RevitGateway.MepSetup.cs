@@ -232,7 +232,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                     return 0;
                 }
                 throw new ToolFailure("Unknown action.");
-            }, out warnings);
+            }, out warnings, deleteAllWarnings: true);
             AddWarnings(result, warnings);
             return result;
         }
@@ -505,7 +505,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                     return 0;
                 }
                 throw new ToolFailure("Unknown action.");
-            }, out warnings);
+            }, out warnings, deleteAllWarnings: true);
             AddWarnings(result, warnings);
             return result;
         }
@@ -840,7 +840,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                     }
                 }
                 return 0;
-            }, out warnings);
+            }, out warnings, deleteAllWarnings: true);
             var result = new JObject { ["applied"] = created.Count > 0, ["created"] = created };
             if (problems.Count > 0) result["problems"] = new JArray(problems.Take(100));
             AddWarnings(result, warnings);
@@ -881,7 +881,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             var lines = new List<string>
             {
                 "Warnings currently in the model: " + count,
-                "Run FailureHandlingOptions + IFailuresPreprocessor.DeleteAllWarnings with warning dialogs suppressed (warnings accumulated before the transaction may stay posted by Revit).",
+                "Best-effort cleanup: run a temporary SketchPlane transaction with FailureHandlingOptions + IFailuresPreprocessor.DeleteAllWarnings while warning dialogs are suppressed. Warnings that Revit re-posts outside the transaction may remain.",
             };
             return Plan("Clear model warnings", lines, new JObject { ["action"] = "clear" }, count == 0 ? "The model has no warnings." : null);
         }
@@ -891,6 +891,8 @@ namespace RevitIntelligentChat.Plugin.Revit
             var doc = RequireDoc(app);
             var before = 0;
             try { before = doc.GetWarnings().Count; } catch (Exception) { }
+            var committed = false;
+            string error = null;
             using (var tx = new Transaction(doc, "RevitIntelligentChat: clear model warnings"))
             {
                 var options = tx.GetFailureHandlingOptions();
@@ -900,34 +902,38 @@ namespace RevitIntelligentChat.Plugin.Revit
                 try { options.SetDelayedMiniWarnings(false); } catch (Exception) { }
                 tx.SetFailureHandlingOptions(options);
                 tx.Start();
-                // A no-op transaction is not run through failure processing. Touch and restore one writable string
-                // parameter so Revit invokes the preprocessor, whose DeleteAllWarnings removes all posted warnings.
+                // A no-op transaction is not run through failure processing. Create and delete a dedicated temporary
+                // SketchPlane element so Revit invokes the preprocessor without touching any existing model element.
                 try
                 {
-                    foreach (var element in new FilteredElementCollector(doc).OfClass(typeof(FamilyInstance)).Cast<Element>())
-                    {
-                        var p = element.get_Parameter(BuiltInParameter.ALL_MODEL_INSTANCE_COMMENTS);
-                        if (p == null || p.IsReadOnly || p.StorageType != StorageType.String) continue;
-                        var original = p.AsString() ?? "";
-                        p.Set("RIC warning flush");
-                        p.Set(original);
-                        break;
-                    }
+                    var temporary = SketchPlane.Create(doc, Plane.CreateByNormalAndOrigin(XYZ.BasisZ, XYZ.Zero));
+                    if (temporary == null)
+                        throw new ToolFailure("Revit did not create a temporary SketchPlane element for warning cleanup.");
+                    doc.Delete(temporary.Id);
+                    var status = tx.Commit();
+                    if (status == TransactionStatus.Committed)
+                        committed = true;
+                    else
+                        error = "transaction status: " + status;
                 }
-                catch (Exception) { }
-                tx.Commit();
+                catch (Exception ex)
+                {
+                    error = ex.Message;
+                    try { if (tx.GetStatus() == TransactionStatus.Started) tx.RollBack(); } catch (Exception) { }
+                }
             }
             var after = before;
             try { after = doc.GetWarnings().Count; } catch (Exception) { }
             var removed = Math.Max(0, before - after);
             var result = new JObject
             {
-                ["applied"] = true,
+                ["applied"] = committed,
                 ["action"] = "clear",
                 ["before"] = before,
                 ["after"] = after,
                 ["removed"] = removed,
             };
+            if (error != null) result["error"] = error;
             if (after > 0)
             {
                 result["persistent"] = after;

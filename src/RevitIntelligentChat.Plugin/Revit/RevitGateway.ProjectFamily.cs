@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
@@ -225,7 +226,7 @@ namespace RevitIntelligentChat.Plugin.Revit
 
         private static string ResolveFamilyTemplatePath(UIApplication app, string template)
         {
-            var root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Autodesk", "RVT " + (app.Application.VersionNumber ?? ""), "Family Templates");
+            var root = FamilyTemplatesRoot(app);
             var name = string.IsNullOrWhiteSpace(template) ? "Metric Generic Model.rft" : template.Trim();
             var path = ResolveTemplateFile(root, name, ".rft");
             if (path == null)
@@ -244,24 +245,38 @@ namespace RevitIntelligentChat.Plugin.Revit
             if (File.Exists(path) && !overwrite)
                 throw new ToolFailure("The file already exists: " + path + ". Specify overwrite=true to replace it, or choose a different path.");
             JObject definition = null;
+            var definitionPathToken = args["definitionPath"];
+            if (definitionPathToken != null && definitionPathToken.Type != JTokenType.Null && definitionPathToken.Type != JTokenType.String)
+                throw new ToolFailure("Family definition path field \"definitionPath\" must be a string.");
             var definitionPath = Str(args, "definitionPath");
+            var definitionFromFile = false;
             if (!string.IsNullOrWhiteSpace(definitionPath))
             {
-                if (!File.Exists(definitionPath))
-                    throw new ToolFailure("Family definition file not found: " + definitionPath);
+                definitionPath = Path.GetFullPath(definitionPath);
+                var pathError = RevitFamilyDefinitionLimits.ValidateDefinitionFile(definitionPath);
+                if (pathError != null) throw new ToolFailure(pathError);
                 try { definition = JObject.Parse(File.ReadAllText(definitionPath, Encoding.UTF8)); }
                 catch (Exception ex) { throw new ToolFailure("Could not read family definition " + definitionPath + ": " + ex.Message); }
+                var defError = RevitFamilyDefinitionLimits.ValidateDefinition(definition, true);
+                if (defError != null) throw new ToolFailure(defError);
+                definitionFromFile = true;
             }
-            else if (args["definition"] is JObject inlineDefinition)
+            else if (args["definition"] != null && args["definition"].Type != JTokenType.Null)
             {
+                var inlineDefinition = args["definition"] as JObject;
+                if (inlineDefinition == null)
+                    throw new ToolFailure("Family definition field \"definition\" must be a JSON object returned by get_family_definition.");
                 definition = (JObject)inlineDefinition.DeepClone();
+                var defError = RevitFamilyDefinitionLimits.ValidateDefinition(definition, false);
+                if (defError != null) throw new ToolFailure(defError);
             }
             var explicitTemplate = Str(args, "template");
             string template;
+            string templateNotice = null;
             if (!string.IsNullOrWhiteSpace(explicitTemplate))
                 template = ResolveFamilyTemplatePath(app, explicitTemplate);
             else if (definition != null)
-                template = ResolveTemplateForDefinition(app, definition);
+                template = ResolveTemplateForDefinition(app, definition, out templateNotice);
             else
                 template = ResolveFamilyTemplatePath(app, null);
             var parameters = Objects(args, "parameters").ToList();
@@ -273,7 +288,6 @@ namespace RevitIntelligentChat.Plugin.Revit
             };
             if (definition != null)
             {
-                var summary = definition["summary"] as JObject;
                 var defParams = definition["parameters"] as JArray;
                 var defTypes = definition["types"] as JArray;
                 var defForms = definition["forms"] as JArray;
@@ -291,6 +305,8 @@ namespace RevitIntelligentChat.Plugin.Revit
             {
                 lines.Add("Parameters: " + parameters.Count + ", shapes: " + shapes.Count);
             }
+            if (!string.IsNullOrWhiteSpace(templateNotice)) lines.Add(templateNotice);
+            if (definition != null) lines.Add("Strict mode: " + (Bool(args, "strict", false) ? "fail and do not save on any reported problem" : "off"));
             lines.Add(Bool(args, "load", true) ? "Load into the active project: yes" : "Load into the active project: no");
             var payload = new JObject
             {
@@ -300,95 +316,28 @@ namespace RevitIntelligentChat.Plugin.Revit
                 ["overwrite"] = overwrite,
                 ["typeName"] = Str(args, "typeName") ?? name,
                 ["load"] = Bool(args, "load", true),
+                ["strict"] = Bool(args, "strict", false),
                 ["parameters"] = new JArray(parameters.Select(p => p.DeepClone())),
                 ["shapes"] = new JArray(shapes.Select(s => s.DeepClone())),
             };
+            if (!string.IsNullOrWhiteSpace(templateNotice)) payload["templateNotice"] = templateNotice;
             if (definition != null)
-                payload["definition"] = definition;
+            {
+                if (definitionFromFile) payload["definitionPath"] = definitionPath;
+                else payload["definition"] = definition;
+            }
             return Plan("Create family <" + name + ">", lines, payload);
         }
 
-        private static readonly Dictionary<string, string> FamilyTemplateRelativeMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-        {
-            { "-2009600|ViewBased", @"English\Metric Structural Trusses.rft" },
-            { "-2009061|ViewBased", @"English\Metric Rebar Coupler Tag Template.rft" },
-            { "-2009060|OneLevelBased", @"English\Metric Rebar Coupler Template.rft" },
-            { "-2009013|OneLevelBased", @"English\Metric Rebar Shape Template.rft" },
-            { "-2008165|ViewBased", @"English\Metric Division Profile.rft" },
-            { "-2008086|ViewBased", @"English\Annotations\Metric Fire Alarm Device Tag.rft" },
-            { "-2008085|OneLevelBased", @"English\Metric Fire Alarm Device.rft" },
-            { "-2008085|WorkPlaneBased", @"English\Metric Fire Alarm Device Hosted.rft" },
-            { "-2008084|ViewBased", @"English\Annotations\Metric Data Device Tag.rft" },
-            { "-2008083|OneLevelBased", @"English\Metric Data Device.rft" },
-            { "-2008083|WorkPlaneBased", @"English\Metric Data Device Hosted.rft" },
-            { "-2008076|ViewBased", @"English\Annotations\Metric Telephone Device Tag.rft" },
-            { "-2008075|OneLevelBased", @"English\Metric Telephone Device.rft" },
-            { "-2008075|WorkPlaneBased", @"English\Metric Telephone Device Hosted.rft" },
-            { "-2008010|OneLevelBased", @"English\Metric Duct Cross.rft" },
-            { "-2006045|ViewBased", @"English\Annotations\Metric Elevation Mark Body.rft" },
-            { "-2006040|ViewBased", @"English\Annotations\Metric Grid Head.rft" },
-            { "-2006020|ViewBased", @"English\Annotations\Metric Level Head.rft" },
-            { "-2005100|ViewBased", @"English\Annotations\Metric Spot Elevation Symbol.rft" },
-            { "-2005022|ViewBased", @"English\Annotations\Metric Multi-Category Tag.rft" },
-            { "-2005013|ViewBased", @"English\Annotations\Metric Generic Tag.rft" },
-            { "-2005004|ViewBased", @"English\Annotations\Metric Electrical Device Tag.rft" },
-            { "-2005003|ViewBased", @"English\Annotations\Metric Electrical Equipment Tag.rft" },
-            { "-2003400|WorkPlaneBased", @"English\Conceptual Mass\Metric Mass.rft" },
-            { "-2003000|ViewBased", @"English\Metric Profile.rft" },
-            { "-2002000|CurveBasedDetail", @"English\Metric Detail Item line based.rft" },
-            { "-2002000|ViewBased", @"English\Metric Detail Item.rft" },
-            { "-2001370|OneLevelBased", @"English\Metric Entourage.rft" },
-            { "-2001360|OneLevelBased", @"English\Metric Planting.rft" },
-            { "-2001354|CurveBased", @"English\Metric Structural Stiffener Line Based.rft" },
-            { "-2001354|OneLevelBased", @"English\Metric Structural Stiffener.rft" },
-            { "-2001350|OneLevelBased", @"English\Metric Specialty Equipment.rft" },
-            { "-2001350|OneLevelBasedHosted", @"English\Metric Specialty Equipment wall based.rft" },
-            { "-2001330|TwoLevelsBased", @"English\Metric Structural Column.rft" },
-            { "-2001320|CurveDrivenStructural", @"English\Metric Structural Framing - Beams and Braces.rft" },
-            { "-2001320|OneLevelBased", @"English\Metric Structural Framing - Complex and Trusses.rft" },
-            { "-2001300|OneLevelBased", @"English\Metric Structural Foundation.rft" },
-            { "-2001260|OneLevelBased", @"English\Metric Site.rft" },
-            { "-2001180|OneLevelBased", @"English\Metric Parking.rft" },
-            { "-2001160|OneLevelBased", @"English\Metric Plumbing Fixture.rft" },
-            { "-2001160|OneLevelBasedHosted", @"English\Metric Plumbing Fixture wall based.rft" },
-            { "-2001140|OneLevelBased", @"English\Metric Mechanical Equipment.rft" },
-            { "-2001140|OneLevelBasedHosted", @"English\Metric Mechanical Equipment ceiling based.rft" },
-            { "-2001120|OneLevelBased", @"English\Metric Lighting Fixture.rft" },
-            { "-2001120|OneLevelBasedHosted", @"English\Metric Lighting Fixture ceiling based.rft" },
-            { "-2001100|OneLevelBased", @"English\Metric Furniture System.rft" },
-            { "-2001060|OneLevelBased", @"English\Metric Electrical Fixture.rft" },
-            { "-2001060|OneLevelBasedHosted", @"English\Metric Electrical Fixture ceiling based.rft" },
-            { "-2001040|OneLevelBased", @"English\Metric Electrical Equipment.rft" },
-            { "-2001040|WorkPlaneBased", @"English\Metric Data Panel.rft" },
-            { "-2001000|OneLevelBased", @"English\Metric Casework.rft" },
-            { "-2001000|OneLevelBasedHosted", @"English\Metric Casework wall based.rft" },
-            { "-2000949|OneLevelBased", @"English\Metric Railing Termination.rft" },
-            { "-2000948|OneLevelBased", @"English\Metric Railing Support.rft" },
-            { "-2000538|ViewBased", @"English\Annotations\Metric Callout Head.rft" },
-            { "-2000515|ViewBased", @"English\Annotations\Metric View Title.rft" },
-            { "-2000480|ViewBased", @"English\Annotations\Metric Room Tag.rft" },
-            { "-2000460|ViewBased", @"English\Annotations\Metric Door Tag.rft" },
-            { "-2000450|ViewBased", @"English\Annotations\Metric Window Tag.rft" },
-            { "-2000400|ViewBased", @"English\Annotations\Metric Section Head.rft" },
-            { "-2000280|ViewBased", @"English\Titleblocks\A0 metric.rft" },
-            { "-2000170|OneLevelBased", @"English\Metric Generic Model Pattern Based.rft" },
-            { "-2000151|CurveBased", @"English\Metric Generic Model line based.rft" },
-            { "-2000151|OneLevelBased", @"English\Metric Generic Model.rft" },
-            { "-2000151|OneLevelBasedHosted", @"English\Metric Generic Model wall based.rft" },
-            { "-2000151|TwoLevelsBased", @"English\Metric Generic Model two level based.rft" },
-            { "-2000151|WorkPlaneBased", @"English\Metric Generic Model face based.rft" },
-            { "-2000150|ViewBased", @"English\Annotations\Metric Generic Annotation.rft" },
-            { "-2000127|OneLevelBased", @"English\Metric Baluster.rft" },
-            { "-2000100|TwoLevelsBased", @"English\Metric Column.rft" },
-            { "-2000080|OneLevelBased", @"English\Metric Furniture.rft" },
-            { "-2000023|OneLevelBased", @"English\Metric Door - Curtain Wall.rft" },
-            { "-2000023|OneLevelBasedHosted", @"English\Metric Door.rft" },
-            { "-2000014|OneLevelBased", @"English\Metric Window - Curtain Wall.rft" },
-            { "-2000014|OneLevelBasedHosted", @"English\Metric Window.rft" },
-        };
-
         private static string FamilyTemplatesRoot(UIApplication app)
         {
+            try
+            {
+                var configured = app.Application.FamilyTemplatePath;
+                if (!string.IsNullOrWhiteSpace(configured) && Directory.Exists(configured))
+                    return configured;
+            }
+            catch (Exception) { }
             return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Autodesk", "RVT " + (app.Application.VersionNumber ?? ""), "Family Templates");
         }
 
@@ -396,61 +345,81 @@ namespace RevitIntelligentChat.Plugin.Revit
         {
             if (string.IsNullOrWhiteSpace(relative)) return null;
             var root = FamilyTemplatesRoot(app);
-            var candidate = Path.GetFullPath(Path.Combine(root, relative));
-            if (RevitTemplatePaths.IsUnderRoot(candidate, root) && File.Exists(candidate))
-                return candidate;
+            if (!Directory.Exists(root)) return null;
+            var candidates = new List<string>();
+            try
+            {
+                candidates.Add(Path.GetFullPath(Path.Combine(root, relative)));
+                foreach (var languageDir in Directory.GetDirectories(root))
+                    candidates.Add(Path.GetFullPath(Path.Combine(languageDir, relative)));
+                var englishDir = Path.Combine(root, "English");
+                if (Directory.Exists(englishDir))
+                    candidates.Add(Path.GetFullPath(Path.Combine(englishDir, relative)));
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+            foreach (var candidate in candidates)
+            {
+                if (RevitTemplatePaths.IsUnderRoot(candidate, root) && File.Exists(candidate))
+                    return candidate;
+            }
+            var byName = ResolveTemplateFile(root, Path.GetFileName(relative), ".rft");
+            if (byName != null) return byName;
             return null;
         }
 
         private static string ResolveGenericTemplateForPlacement(UIApplication app, string placement)
         {
+            var relative = RevitFamilyTemplateCatalog.GetGenericForPlacement(placement);
+            return ResolveFamilyTemplateFromMap(app, relative)
+                ?? ResolveFamilyTemplateFromMap(app, RevitFamilyTemplateCatalog.GetGenericForPlacement(""));
+        }
+
+        private static string ResolveTemplateForDefinition(UIApplication app, JObject definition, out string notice, bool allowGeneric = true)
+        {
+            notice = null;
+            long categoryId = 0;
+            var categoryToken = definition != null ? definition["categoryId"] : null;
+            if (categoryToken != null && categoryToken.Type == JTokenType.Integer)
+                long.TryParse(categoryToken.ToString(), out categoryId);
+            var placement = definition != null ? ((string)definition["placementType"] ?? "") : "";
             string relative;
-            switch ((placement ?? "").Trim())
+            if (categoryId != 0 && RevitFamilyTemplateCatalog.TryGetExact(categoryId, placement, out relative))
             {
-                case "ViewBased":
-                    relative = @"English\Annotations\Metric Generic Annotation.rft";
-                    break;
-                case "WorkPlaneBased":
-                    relative = @"English\Metric Generic Model face based.rft";
-                    break;
-                case "TwoLevelsBased":
-                    relative = @"English\Metric Generic Model two level based.rft";
-                    break;
-                case "OneLevelBasedHosted":
-                    relative = @"English\Metric Generic Model wall based.rft";
-                    break;
-                case "CurveBased":
-                case "CurveDrivenStructural":
-                case "CurveBasedDetail":
-                    relative = @"English\Metric Generic Model line based.rft";
-                    break;
-                default:
-                    relative = @"English\Metric Generic Model.rft";
-                    break;
+                var exact = ResolveFamilyTemplateFromMap(app, relative);
+                if (exact != null) return exact;
+                notice = "Template note: exact template for category " + categoryId + " / " + placement + " was not found; searching fallbacks.";
             }
-            return ResolveFamilyTemplateFromMap(app, relative) ?? ResolveFamilyTemplateFromMap(app, @"English\Metric Generic Model.rft");
+            if (categoryId != 0)
+            {
+                foreach (var same in RevitFamilyTemplateCatalog.GetSameCategory(categoryId))
+                {
+                    var sameCategory = ResolveFamilyTemplateFromMap(app, same);
+                    if (sameCategory != null)
+                    {
+                        notice = "Template note: no exact template for category " + categoryId + " / " + placement + "; using same-category template " + Path.GetFileName(sameCategory) + " (placement may differ).";
+                        return sameCategory;
+                    }
+                }
+            }
+            if (allowGeneric)
+            {
+                var generic = ResolveGenericTemplateForPlacement(app, placement);
+                if (generic != null)
+                {
+                    notice = "Template note: category template not found; using generic placement template " + Path.GetFileName(generic) + " (category will be adjusted if allowed).";
+                    return generic;
+                }
+            }
+            return ResolveFamilyTemplatePath(app, null);
         }
 
         private static string ResolveTemplateForDefinition(UIApplication app, JObject definition)
         {
-            long categoryId = 0;
-            try { if (definition["categoryId"] != null) categoryId = (long)definition["categoryId"]; } catch (Exception) { }
-            var placement = (string)definition["placementType"] ?? "";
-            string relative;
-            if (FamilyTemplateRelativeMap.TryGetValue(categoryId + "|" + placement, out relative))
-            {
-                var exact = ResolveFamilyTemplateFromMap(app, relative);
-                if (exact != null) return exact;
-            }
-            foreach (var kv in FamilyTemplateRelativeMap)
-            {
-                if (!kv.Key.StartsWith(categoryId + "|", StringComparison.OrdinalIgnoreCase)) continue;
-                var sameCategory = ResolveFamilyTemplateFromMap(app, kv.Value);
-                if (sameCategory != null) return sameCategory;
-            }
-            var generic = ResolveGenericTemplateForPlacement(app, placement);
-            if (generic != null) return generic;
-            return ResolveFamilyTemplatePath(app, null);
+            string notice;
+            return ResolveTemplateForDefinition(app, definition, out notice);
         }
 
 #if REVIT2022_OR_LATER
@@ -643,7 +612,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             return count;
         }
 
-        private JObject ApplyCreateFamily(UIApplication app, JObject payload)
+        private JObject ApplyCreateFamily(UIApplication app, JObject payload, CancellationToken ct = default)
         {
             var projectDoc = RequireDoc(app);
             var path = (string)payload["path"];
@@ -652,6 +621,19 @@ namespace RevitIntelligentChat.Plugin.Revit
             var typeName = Str(payload, "typeName") ?? name;
             var load = payload["load"] == null || (bool)payload["load"];
             var definition = payload["definition"] as JObject;
+            var definitionPath = Str(payload, "definitionPath");
+            if (definition == null && !string.IsNullOrWhiteSpace(definitionPath))
+            {
+                definitionPath = Path.GetFullPath(definitionPath);
+                var pathError = RevitFamilyDefinitionLimits.ValidateDefinitionFile(definitionPath);
+                if (pathError != null) throw new ToolFailure(pathError);
+                try { definition = JObject.Parse(File.ReadAllText(definitionPath, Encoding.UTF8)); }
+                catch (Exception ex) { throw new ToolFailure("Could not read family definition " + definitionPath + ": " + ex.Message); }
+                var defError = RevitFamilyDefinitionLimits.ValidateDefinition(definition, true);
+                if (defError != null) throw new ToolFailure(defError);
+            }
+            var strict = payload["strict"] != null && payload["strict"].Type != JTokenType.Null && payload["strict"].Value<bool>();
+            var templateNotice = Str(payload, "templateNotice");
             Document familyDoc = null;
             List<string> warnings = new List<string>();
             var definitionWarnings = new List<string>();
@@ -659,6 +641,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             JObject definitionSummary = null;
             try
             {
+                if (!string.IsNullOrWhiteSpace(templateNotice)) warnings.Add(templateNotice);
                 familyDoc = app.Application.NewFamilyDocument(template);
                 if (familyDoc == null)
                     throw new ToolFailure("Revit did not create a family document from template " + template + ".");
@@ -666,8 +649,11 @@ namespace RevitIntelligentChat.Plugin.Revit
                 var shapeCount = 0;
                 if (definition != null)
                 {
-                    definitionSummary = ApplyFamilyDefinition(app, projectDoc, familyDoc, definition, payload, definitionWarnings, definitionProblems, 0);
+                    ct.ThrowIfCancellationRequested();
+                    definitionSummary = ApplyFamilyDefinition(app, projectDoc, familyDoc, definition, payload, definitionWarnings, definitionProblems, 0, ct);
                     if (definitionSummary["formsCreated"] != null) shapeCount = (int)definitionSummary["formsCreated"];
+                    if (strict && definitionProblems.Count > 0)
+                        throw new ToolFailure("Strict mode: family recreation reported " + definitionProblems.Count + " problem(s); the family was not saved. First problems: " + string.Join(" | ", definitionProblems.Take(5)));
                 }
                 else
                 {
@@ -708,7 +694,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                         return 0;
                     }, out warnings);
                 }
-                warnings.AddRange(definitionWarnings.Take(20));
+                ct.ThrowIfCancellationRequested();
                 var options = new SaveAsOptions { OverwriteExistingFile = overwrite };
                 familyDoc.SaveAs(path, options);
                 familyDoc.Close(false);
@@ -722,9 +708,9 @@ namespace RevitIntelligentChat.Plugin.Revit
                     ["loaded"] = false,
                 };
                 if (definitionSummary != null) result["definitionSummary"] = definitionSummary;
-                if (definitionProblems.Count > 0) result["problems"] = new JArray(definitionProblems.Take(100));
                 if (load)
                 {
+                    ct.ThrowIfCancellationRequested();
                     Family family = null;
                     var loadWarnings = new List<string>();
                     InTransaction(projectDoc, "RevitIntelligentChat: load created family", () =>
@@ -753,7 +739,20 @@ namespace RevitIntelligentChat.Plugin.Revit
                     result["familyName"] = family.Name ?? "";
                     result["types"] = types;
                 }
-                AddWarnings(result, warnings);
+                var allWarnings = new List<string>(warnings);
+                allWarnings.AddRange(definitionWarnings);
+                if (definition != null)
+                {
+                    var complete = definitionProblems.Count == 0;
+                    result["complete"] = complete;
+                    result["status"] = complete ? "complete" : "partial";
+                    result["problemCount"] = definitionProblems.Count;
+                    result["warningCount"] = allWarnings.Count;
+                    if (definitionProblems.Count > 100) result["problemsTruncated"] = definitionProblems.Count - 100;
+                    if (definitionProblems.Count > 0) result["problems"] = new JArray(definitionProblems.Take(100));
+                }
+                if (allWarnings.Count > 50) result["warningsTruncated"] = allWarnings.Count - 50;
+                AddWarnings(result, allWarnings.Take(50).ToList());
                 return result;
             }
             catch (Exception ex)
@@ -762,8 +761,8 @@ namespace RevitIntelligentChat.Plugin.Revit
                 {
                     try { familyDoc.Close(false); } catch (Exception) { }
                 }
-                if (ex is ToolFailure)
-                    throw;
+                if (ex is ToolFailure) throw;
+                if (ex is OperationCanceledException) throw;
                 throw new ToolFailure("Revit could not create family " + name + ": " + ex.Message);
             }
         }

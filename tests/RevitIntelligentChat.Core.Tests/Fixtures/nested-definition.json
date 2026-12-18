@@ -1,0 +1,28 @@
+﻿{
+  "format": 1,
+  "familyName": "NestedParent",
+  "categoryId": -2000151,
+  "placementType": "OneLevelBased",
+  "nestedFamilies": [
+    {
+      "familyName": "TestFamily",
+      "definition": {
+        "format": 1,
+        "familyName": "TestFamily",
+        "categoryId": -2000151,
+        "placementType": "OneLevelBased",
+        "parameters": [],
+        "types": [],
+        "referencePlanes": [],
+        "curves": [],
+        "forms": [],
+        "connectors": [],
+        "nestedInstances": [],
+        "filledRegions": [],
+        "texts": [],
+        "nestedFamilies": [],
+        "profileFamilies": []
+      }
+    }
+  ]
+}

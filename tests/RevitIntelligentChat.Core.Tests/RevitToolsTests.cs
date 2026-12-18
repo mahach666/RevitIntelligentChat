@@ -179,6 +179,7 @@ namespace RevitIntelligentChat.Core.Tests
             Assert.Contains("shapes", props("create_family"));
             Assert.Contains("definition", props("create_family"));
             Assert.Contains("definitionPath", props("create_family"));
+            Assert.Contains("strict", props("create_family"));
             Assert.True(byName["get_family_definition"].ReadOnly);
             Assert.Equal(RevitToolGroups.Families, tools.GroupOf("get_family_definition"));
             Assert.Contains("path", props("get_family_definition"));

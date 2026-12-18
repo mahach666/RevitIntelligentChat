@@ -99,7 +99,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- The Revit tools core sources are compiled into the module assembly (as in PilotIntelligentChat). -->
+    <!-- The Revit tools core sources are compiled into the module assembly. -->
     <Compile Include="..\RevitIntelligentChat.Core\**\*.cs" Exclude="..\RevitIntelligentChat.Core\obj\**;..\RevitIntelligentChat.Core\bin\**" LinkBase="RevitCore" />
   </ItemGroup>
 

@@ -23,7 +23,6 @@ Additionally, **NonicaTab PRO 4.8.0.14** (a closed-source product) was decompile
 | [mcp-servers-for-revit (Python)](https://github.com/mcp-servers-for-revit/mcp-server-for-revit-python) | Open-source, pyRevit Routes | 20 | Local binding, confirmation of modifying requests, loopback only; ours — NetIntelligentChat card confirmations and file policy |
 | [Oakplank RevitMCP](https://github.com/oakplank/RevitMCP) | Open-source C# add-in | Read/edit/visualization tools | Standalone C# plugin and local bridge without background services; ours — a single plugin and built-in chat |
 | [Nonica AI Connector for Revit](https://github.com/NonicaTeam/AI-Connector-for-Revit) | Closed-source, NonicaTab PRO 4.8.0.14 | 65 tools in the Revit part (`ExtEventWithResponse.cs`) + server-side report/wrapper tools | Decompiled; ideas taken and implemented: `select_elements`, `get_material_layers`, `inspect_view_graphics`, `copy_view_filters`, `isolate_elements`, `create_room_elevations`; see the "NonicaTab PRO Decompilation" section |
-| PilotIntelligentChat / NetIntelligentChat / EzRag | Open Apache-2.0 | Shared chat, MCP extensions, RAG server | Foundation of the interface, agent, settings, confirmations, datasets, MCP client, and knowledge base |
 
 ## NonicaTab PRO 4.8.0.14 Decompilation
 
@@ -94,4 +93,4 @@ The analysis showed that popular MCP servers are strong in different areas but o
 - mcp-servers-for-revit: https://github.com/mcp-servers-for-revit
 - oakplank/RevitMCP: https://github.com/oakplank/RevitMCP
 - NonicaTeam/AI-Connector-for-Revit: https://github.com/NonicaTeam/AI-Connector-for-Revit (README, `.mcpb`, public documentation); NonicaTab PRO 4.8.0.14 installer: `https://nonica.io/pro_download_web` (redirect to `wp-content/uploads/2026/11/NonicaTab-PRO-Installer-v4.8.0.14.exe`), decompiled assemblies are stored locally outside the project repository
-- PilotOpenTools/PilotIntelligentChat, NetIntelligentChat, EzRag: https://github.com/PilotOpenTools/PilotIntelligentChat, https://github.com/mahach666/NetIntelligentChat, https://github.com/mahach666/EzRag
+- NetIntelligentChat, EzRag: https://github.com/mahach666/NetIntelligentChat, https://github.com/mahach666/EzRag

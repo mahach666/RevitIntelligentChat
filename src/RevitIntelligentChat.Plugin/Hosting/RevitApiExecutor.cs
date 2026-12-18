@@ -14,7 +14,7 @@ namespace RevitIntelligentChat.Plugin.Hosting
     {
         private sealed class WorkItem
         {
-            public Func<UIApplication, object> Work;
+            public Func<UIApplication, CancellationToken, object> Work;
             public TaskCompletionSource<object> Completion;
             public CancellationToken Cancellation;
         }
@@ -34,12 +34,12 @@ namespace RevitIntelligentChat.Plugin.Hosting
             return executor;
         }
 
-        public async Task<T> InvokeAsync<T>(Func<UIApplication, T> work, CancellationToken cancellation)
+        public async Task<T> InvokeAsync<T>(Func<UIApplication, CancellationToken, T> work, CancellationToken cancellation)
         {
             if (work == null)
                 throw new ArgumentNullException(nameof(work));
             var completion = new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);
-            var item = new WorkItem { Work = app => work(app), Completion = completion, Cancellation = cancellation };
+            var item = new WorkItem { Work = (app, token) => work(app, token), Completion = completion, Cancellation = cancellation };
             _queue.Enqueue(item);
             try
             {
@@ -70,7 +70,7 @@ namespace RevitIntelligentChat.Plugin.Hosting
                 }
                 try
                 {
-                    var result = item.Work(app);
+                    var result = item.Work(app, item.Cancellation);
                     item.Completion.TrySetResult(result);
                 }
                 catch (Exception ex)

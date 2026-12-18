@@ -41,7 +41,7 @@ Does not reference the Revit API or WPF. Depends on `NetIntelligentChat.Core` `0
 
 Multi-target project: `net48` (R20–R24), `net8.0-windows` (R25–R26), `net10.0-windows` (R27). Compiled into a single assembly `RevitIntelligentChat.dll`:
 
-- `Core` sources (as in PilotIntelligentChat);
+- `Core` sources;
 - `NetIntelligentChat.Sources` sources (core, WPF chat, modules);
 - Revit add-in code.
 

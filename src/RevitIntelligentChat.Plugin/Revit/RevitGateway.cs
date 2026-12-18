@@ -26,15 +26,15 @@ namespace RevitIntelligentChat.Plugin.Revit
         partial void RegisterReadHandlers();
 
         public Task<RevitReadResult> ReadAsync(string tool, JObject arguments, CancellationToken cancellation) =>
-            _executor.InvokeAsync(app => ReadOnUiThread(app, tool, arguments), cancellation);
+            _executor.InvokeAsync((app, ct) => ReadOnUiThread(app, tool, arguments, ct), cancellation);
 
         public Task<RevitWritePlan> PrepareWriteAsync(string tool, JObject arguments, CancellationToken cancellation) =>
-            _executor.InvokeAsync(app => PrepareWriteOnUiThread(app, tool, arguments), cancellation);
+            _executor.InvokeAsync((app, ct) => PrepareWriteOnUiThread(app, tool, arguments), cancellation);
 
         public Task<JObject> ApplyWriteAsync(string tool, RevitWritePlan plan, CancellationToken cancellation) =>
-            _executor.InvokeAsync(app => ApplyWriteOnUiThread(app, tool, plan), cancellation);
+            _executor.InvokeAsync((app, ct) => ApplyWriteOnUiThread(app, tool, plan, ct), cancellation);
 
-        private RevitReadResult ReadOnUiThread(UIApplication app, string tool, JObject args)
+        private RevitReadResult ReadOnUiThread(UIApplication app, string tool, JObject args, CancellationToken ct)
         {
             args = args ?? new JObject();
             switch (tool)
@@ -67,6 +67,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 case "inspect_view_graphics": return InspectViewGraphics(app, args);
                 case "select_elements": return SelectElements(app, args);
                 case "get_material_layers": return GetMaterialLayers(app, args);
+                case "get_family_definition": return GetFamilyDefinition(app, args, ct);
                 default:
                     if (_readHandlers.TryGetValue(tool, out var handler))
                         return handler(app, args);

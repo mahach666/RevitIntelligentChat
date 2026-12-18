@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.DB.Electrical;
 using Autodesk.Revit.DB.Mechanical;
@@ -18,6 +19,17 @@ namespace RevitIntelligentChat.Plugin.Revit
 {
     internal sealed partial class RevitGateway
     {
+        [ThreadStatic]
+        private static List<string> _defCreateActiveProblems;
+
+        private static void DefCreateNote(Exception ex, string context)
+        {
+            var list = _defCreateActiveProblems;
+            if (list == null) return;
+            var message = context + ": " + (ex != null ? ex.Message : "unknown error");
+            if (list.Count < 200 && !list.Contains(message)) list.Add(message);
+        }
+
         private static XYZ DefDir(JToken token)
         {
             if (token == null || token.Type == JTokenType.Null) return null;
@@ -78,7 +90,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                     var p0 = ToXyz(c["p0"]);
                     var p1 = ToXyz(c["p1"]);
                     var mid = ToXyz(c["mid"]);
-                    try { plane = DefPlane(Plane.CreateByThreePoints(p0, mid, p1)); } catch (Exception) { }
+                    try { plane = DefPlane(Plane.CreateByThreePoints(p0, mid, p1)); } catch (Exception defEx) { DefCreateNote(defEx, "DefPlaneJsonForCurve"); }
                 }
                 else
                 {
@@ -178,10 +190,10 @@ namespace RevitIntelligentChat.Plugin.Revit
                         if (Math.Abs(pl.Normal.DotProduct(plane.Normal)) > 0.999 && pl.Origin.DistanceTo(plane.Origin) < 1e-3)
                             return sp;
                     }
-                    catch (Exception) { }
+                    catch (Exception defEx) { DefCreateNote(defEx, "DefFindExistingSketchPlane"); }
                 }
             }
-            catch (Exception) { }
+            catch (Exception defEx) { DefCreateNote(defEx, "DefFindExistingSketchPlane"); }
             return null;
         }
 
@@ -302,10 +314,10 @@ namespace RevitIntelligentChat.Plugin.Revit
                 foreach (Curve c in loop)
                 {
                     IEnumerable<XYZ> pts = null;
-                    try { pts = c.Tessellate(); } catch (Exception) { }
+                    try { pts = c.Tessellate(); } catch (Exception defEx) { DefCreateNote(defEx, "DefLoopsAreDisjoint"); }
                     if (pts == null)
                     {
-                        try { pts = new[] { c.GetEndPoint(0), c.Evaluate(0.5, true), c.GetEndPoint(1) }; } catch (Exception) { pts = new XYZ[0]; }
+                        try { pts = new[] { c.GetEndPoint(0), c.Evaluate(0.5, true), c.GetEndPoint(1) }; } catch (Exception defEx) { DefCreateNote(defEx, "DefLoopsAreDisjoint"); pts = new XYZ[0]; }
                     }
                     foreach (var p in pts)
                     {
@@ -403,7 +415,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                     if (fp != null && fp.Definition != null && string.Equals(fp.Definition.Name ?? "", name, StringComparison.OrdinalIgnoreCase))
                         return fp;
             }
-            catch (Exception) { }
+            catch (Exception defEx) { DefCreateNote(defEx, "FindFamilyParameter"); }
             return null;
         }
 
@@ -416,7 +428,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                     if (ft != null && string.Equals(ft.Name ?? "", name, StringComparison.OrdinalIgnoreCase))
                         return ft;
             }
-            catch (Exception) { }
+            catch (Exception defEx) { DefCreateNote(defEx, "FindFamilyType"); }
             return null;
         }
 
@@ -445,24 +457,25 @@ namespace RevitIntelligentChat.Plugin.Revit
 
         private string DefCreateDummyCategoryFamilyFile(UIApplication app, BuiltInCategory bic)
         {
-            var root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Autodesk", "RVT " + (app.Application.VersionNumber ?? ""), "Family Templates");
-            string templateName = null;
             var token = bic.ToString().Replace("OST_", "");
-            if (string.Equals(token, "Doors", StringComparison.OrdinalIgnoreCase)) templateName = "Metric Door.rft";
-            else if (string.Equals(token, "Windows", StringComparison.OrdinalIgnoreCase)) templateName = "Metric Window.rft";
-            else if (string.Equals(token, "Entourage", StringComparison.OrdinalIgnoreCase)) templateName = "Metric Entourage.rft";
-            else if (string.Equals(token, "GenericAnnotation", StringComparison.OrdinalIgnoreCase)) templateName = @"Annotations\Metric Generic Annotation.rft";
-            string template = null;
-            if (templateName != null)
-            {
-                var p = Path.Combine(root, "English", templateName);
-                if (File.Exists(p)) template = p;
-            }
+            string placement = null;
+            if (string.Equals(token, "Doors", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(token, "Windows", StringComparison.OrdinalIgnoreCase))
+                placement = "OneLevelBasedHosted";
+            else if (string.Equals(token, "Entourage", StringComparison.OrdinalIgnoreCase))
+                placement = "OneLevelBased";
+            else if (string.Equals(token, "GenericAnnotation", StringComparison.OrdinalIgnoreCase))
+                placement = "ViewBased";
+            string relative;
+            var template = placement != null && RevitFamilyTemplateCatalog.TryGetExact((long)(int)bic, placement, out relative)
+                ? ResolveFamilyTemplateFromMap(app, relative)
+                : null;
+            if (template == null && placement != null)
+                template = ResolveGenericTemplateForPlacement(app, placement);
             if (template == null)
-            {
-                template = Path.Combine(root, "English", "Metric Generic Model.rft");
-                if (!File.Exists(template)) throw new ToolFailure("Generic Model family template was not found.");
-            }
+                template = ResolveGenericTemplateForPlacement(app, "");
+            if (template == null)
+                throw new ToolFailure("A family template was not found for category placeholder " + bic + ".");
             var dir = Path.Combine(Path.GetTempPath(), "RevitIntelligentChat");
             Directory.CreateDirectory(dir);
             var path = Path.Combine(dir, "cat_" + Guid.NewGuid().ToString("N") + ".rfa");
@@ -475,7 +488,9 @@ namespace RevitIntelligentChat.Plugin.Revit
                 InTransaction(d, "RevitIntelligentChat: category placeholder", () =>
                 {
                     var fm = d.FamilyManager;
-                    if (templateName == null) d.OwnerFamily.FamilyCategoryId = MakeId((long)(int)bic);
+                    var wanted = MakeId((long)(int)bic);
+                    if (d.OwnerFamily.FamilyCategory == null || IdValue(d.OwnerFamily.FamilyCategory.Id) != IdValue(wanted))
+                        d.OwnerFamily.FamilyCategoryId = wanted;
                     if (fm.CurrentType == null) fm.NewType("Placeholder");
                     return 0;
                 }, out w);
@@ -486,8 +501,8 @@ namespace RevitIntelligentChat.Plugin.Revit
             }
             catch (Exception)
             {
-                if (d != null) { try { d.Close(false); } catch (Exception) { } }
-                try { if (File.Exists(path)) File.Delete(path); } catch (Exception) { }
+                if (d != null) { try { d.Close(false); } catch (Exception defEx) { DefCreateNote(defEx, "DefCreateDummyCategoryFamilyFile"); } }
+                try { if (File.Exists(path)) File.Delete(path); } catch (Exception defEx) { DefCreateNote(defEx, "DefCreateDummyCategoryFamilyFile"); }
                 throw;
             }
         }
@@ -528,7 +543,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                     }
                 }
             }
-            catch (Exception) { }
+            catch (Exception defEx) { DefCreateNote(defEx, "ResolveDefinitionCategory"); }
             return null;
         }
 
@@ -594,8 +609,9 @@ namespace RevitIntelligentChat.Plugin.Revit
             {
                 groupId = string.IsNullOrWhiteSpace(group) ? GroupTypeId.Data : new ForgeTypeId(group);
             }
-            catch (Exception)
+            catch (Exception defEx)
             {
+                DefCreateNote(defEx, "AddDefinitionParameter group");
                 groupId = GroupTypeId.Data;
             }
             if (isCategorySpec)
@@ -609,8 +625,9 @@ namespace RevitIntelligentChat.Plugin.Revit
             {
                 specId = string.IsNullOrWhiteSpace(spec) ? SpecTypeId.String.Text : new ForgeTypeId(spec);
             }
-            catch (Exception)
+            catch (Exception defEx)
             {
+                DefCreateNote(defEx, "AddDefinitionParameter spec");
                 specId = FamilySpecTypeId(storage == "Double" ? "Number" : spec);
             }
             try
@@ -646,7 +663,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 if (n.Length == 0 && e is ElementType et) n = et.Name ?? "";
                 return n.Trim();
             }
-            catch (Exception) { return ""; }
+            catch (Exception defEx) { DefCreateNote(defEx, "DefElementKey"); return ""; }
         }
 
         private static ElementId DefResolveElementIdByName(Document doc, string name, string spec)
@@ -673,7 +690,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                     if (string.Equals(DefElementKey(e), wanted, StringComparison.OrdinalIgnoreCase)) return e.Id;
                 }
             }
-            catch (Exception) { }
+            catch (Exception defEx) { DefCreateNote(defEx, "DefResolveElementIdByName"); }
             return null;
         }
 
@@ -695,7 +712,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                     long rawId;
                     if (long.TryParse(value.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out rawId) && rawId > 0)
                     {
-                        try { if (doc.GetElement(MakeId(rawId)) != null) resolved = MakeId(rawId); } catch (Exception) { }
+                        try { if (doc.GetElement(MakeId(rawId)) != null) resolved = MakeId(rawId); } catch (Exception defEx) { DefCreateNote(defEx, "SetFamilyRawValue"); }
                     }
                 }
                 if (resolved != null) fm.Set(fp, resolved);
@@ -760,7 +777,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 score = d;
                 return true;
             }
-            catch (Exception) { return false; }
+            catch (Exception defEx) { DefCreateNote(defEx, "DefCurvesMatch"); return false; }
         }
 
         private static bool ReferencePlaneMatchesDef(ReferencePlane rp, JObject def)
@@ -775,7 +792,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 if (n != null && n.GetLength() > 1e-9 && Math.Abs(plane.Normal.DotProduct(n.Normalize())) > 0.999
                     && plane.Origin.DistanceTo(b) < 1e-3) return true;
             }
-            catch (Exception) { }
+            catch (Exception defEx) { DefCreateNote(defEx, "ReferencePlaneMatchesDef"); }
             return false;
         }
 
@@ -789,9 +806,9 @@ namespace RevitIntelligentChat.Plugin.Revit
             xAxis = xAxis.Normalize();
             var yAxis = dir.CrossProduct(xAxis).Normalize();
             double halfMm = 5.0;
-            try { if (cDef["radius"] != null) halfMm = Math.Max(halfMm, (double)cDef["radius"] + 2.0); } catch (Exception) { }
-            try { if (cDef["width"] != null) halfMm = Math.Max(halfMm, (double)cDef["width"] / 2.0 + 2.0); } catch (Exception) { }
-            try { if (cDef["height"] != null) halfMm = Math.Max(halfMm, (double)cDef["height"] / 2.0 + 2.0); } catch (Exception) { }
+            try { if (cDef["radius"] != null) halfMm = Math.Max(halfMm, (double)cDef["radius"] + 2.0); } catch (Exception defEx) { DefCreateNote(defEx, "DefCreateConnectorHelperFace"); }
+            try { if (cDef["width"] != null) halfMm = Math.Max(halfMm, (double)cDef["width"] / 2.0 + 2.0); } catch (Exception defEx) { DefCreateNote(defEx, "DefCreateConnectorHelperFace"); }
+            try { if (cDef["height"] != null) halfMm = Math.Max(halfMm, (double)cDef["height"] / 2.0 + 2.0); } catch (Exception defEx) { DefCreateNote(defEx, "DefCreateConnectorHelperFace"); }
             var h = FromMm(halfMm);
             var p0 = origin + xAxis * h + yAxis * h;
             var p1 = origin - xAxis * h + yAxis * h;
@@ -807,7 +824,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             var sp = SketchPlane.Create(doc, Plane.CreateByOriginAndBasis(origin, xAxis, yAxis));
             var form = doc.FamilyCreate.NewExtrusion(true, profile, sp, FromMm(5.0));
             if (form == null) return null;
-            try { doc.Regenerate(); } catch (Exception) { }
+            try { doc.Regenerate(); } catch (Exception defEx) { DefCreateNote(defEx, "DefCreateConnectorHelperFace"); }
             try
             {
                 var fv = new FamilyElementVisibility(FamilyElementVisibilityType.Model)
@@ -822,7 +839,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 };
                 form.SetVisibility(fv);
             }
-            catch (Exception) { }
+            catch (Exception defEx) { DefCreateNote(defEx, "DefCreateConnectorHelperFace"); }
             return DefFindConnectorFace(doc, origin, dir);
         }
 
@@ -835,7 +852,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             {
                 if (!(e is GenericForm)) continue;
                 GeometryElement geo = null;
-                try { geo = e.get_Geometry(opts); } catch (Exception) { continue; }
+                try { geo = e.get_Geometry(opts); } catch (Exception defEx) { DefCreateNote(defEx, "DefFindConnectorFace"); continue; }
                 if (geo == null) continue;
                 foreach (GeometryObject go in geo)
                 {
@@ -861,7 +878,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                                 bestRef = pf.Reference;
                             }
                         }
-                        catch (Exception) { }
+                        catch (Exception defEx) { DefCreateNote(defEx, "DefFindConnectorFace"); }
                     }
                 }
             }
@@ -876,7 +893,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 foreach (FilledRegionType t in new FilteredElementCollector(doc).OfClass(typeof(FilledRegionType)).Cast<FilledRegionType>())
                     if (t != null) types.Add(t);
             }
-            catch (Exception) { }
+            catch (Exception defEx) { DefCreateNote(defEx, "DefFilledRegionTypeId"); }
             if (!string.IsNullOrEmpty(typeName))
             {
                 var named = types.FirstOrDefault(t => string.Equals(t.Name ?? "", typeName, StringComparison.OrdinalIgnoreCase));
@@ -892,7 +909,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                         var dup = defaultType.Duplicate(typeName) as FilledRegionType;
                         if (dup != null) return dup.Id;
                     }
-                    catch (Exception) { }
+                    catch (Exception defEx) { DefCreateNote(defEx, "DefFilledRegionTypeId"); }
                 }
                 return defaultType.Id;
             }
@@ -905,7 +922,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                     if (type != null) return type.Id;
                 }
             }
-            catch (Exception) { }
+            catch (Exception defEx) { DefCreateNote(defEx, "DefFilledRegionTypeId"); }
             return null;
         }
 
@@ -917,7 +934,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 foreach (ElementType et in new FilteredElementCollector(doc).OfClass(typeof(TextNoteType)).Cast<ElementType>())
                     if (et != null) types.Add(et);
             }
-            catch (Exception) { }
+            catch (Exception defEx) { DefCreateNote(defEx, "DefTextTypeId"); }
             if (types.Count == 0) return null;
             if (!string.IsNullOrEmpty(typeName))
             {
@@ -932,7 +949,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                     var dup = fallback.Duplicate(typeName);
                     if (dup != null) return dup.Id;
                 }
-                catch (Exception) { }
+                catch (Exception defEx) { DefCreateNote(defEx, "DefTextTypeId"); }
             }
             return fallback.Id;
         }
@@ -950,7 +967,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             return DefActiveView(doc);
         }
 
-        private string DefCreateTempFamilyFile(UIApplication app, JObject definition, List<string> warnings, List<string> problems, int depth, bool preferGenericTemplate = false)
+        private string DefCreateTempFamilyFile(UIApplication app, JObject definition, List<string> warnings, List<string> problems, int depth, bool preferGenericTemplate = false, CancellationToken ct = default)
         {
             var dir = Path.Combine(Path.GetTempPath(), "RevitIntelligentChat");
             Directory.CreateDirectory(dir);
@@ -958,12 +975,21 @@ namespace RevitIntelligentChat.Plugin.Revit
             Document nd = null;
             try
             {
-                var template = preferGenericTemplate
-                    ? (ResolveGenericTemplateForPlacement(app, (string)definition["placementType"] ?? "") ?? ResolveTemplateForDefinition(app, definition))
-                    : ResolveTemplateForDefinition(app, definition);
+                ct.ThrowIfCancellationRequested();
+                string templateNotice = null;
+                string template = null;
+                if (preferGenericTemplate)
+                    template = ResolveGenericTemplateForPlacement(app, (string)definition["placementType"] ?? "");
+                if (string.IsNullOrWhiteSpace(template))
+                {
+                    template = ResolveTemplateForDefinition(app, definition, out templateNotice);
+                    if (!preferGenericTemplate && !string.IsNullOrWhiteSpace(templateNotice) && !warnings.Contains(templateNotice))
+                        warnings.Add(templateNotice);
+                }
+                if (string.IsNullOrWhiteSpace(template)) throw new ToolFailure("A family template for the nested family could not be resolved.");
                 nd = app.Application.NewFamilyDocument(template);
                 if (nd == null) throw new ToolFailure("Revit did not create a temporary family document.");
-                ApplyFamilyDefinition(app, null, nd, definition, new JObject(), warnings, problems, depth);
+                ApplyFamilyDefinition(app, null, nd, definition, new JObject(), warnings, problems, depth, ct);
                 nd.SaveAs(path, new SaveAsOptions { OverwriteExistingFile = true });
                 nd.Close(false);
                 nd = null;
@@ -971,21 +997,40 @@ namespace RevitIntelligentChat.Plugin.Revit
             }
             catch (Exception)
             {
-                if (nd != null) { try { nd.Close(false); } catch (Exception) { } }
-                try { if (File.Exists(path)) File.Delete(path); } catch (Exception) { }
+                if (nd != null) { try { nd.Close(false); } catch (Exception defEx) { DefCreateNote(defEx, "DefCreateTempFamilyFile"); } }
+                try { if (File.Exists(path)) File.Delete(path); } catch (Exception defEx) { DefCreateNote(defEx, "DefCreateTempFamilyFile"); }
                 throw;
             }
         }
 
-        private JObject ApplyFamilyDefinition(UIApplication app, Document projectDoc, Document familyDoc, JObject definition, JObject payload, List<string> warnings, List<string> problems, int depth)
+        private JObject ApplyFamilyDefinition(UIApplication app, Document projectDoc, Document familyDoc, JObject definition, JObject payload, List<string> warnings, List<string> problems, int depth, CancellationToken ct = default)
         {
+            var tempFiles = new List<string>();
+            var previousProblems = _defCreateActiveProblems;
+            _defCreateActiveProblems = problems;
+            try
+            {
+                return ApplyFamilyDefinitionCore(app, projectDoc, familyDoc, definition, payload, warnings, problems, depth, tempFiles, ct);
+            }
+            finally
+            {
+                foreach (var tf in tempFiles)
+                {
+                    try { if (File.Exists(tf)) File.Delete(tf); } catch (Exception defEx) { DefCreateNote(defEx, "TempCleanup"); }
+                }
+                _defCreateActiveProblems = previousProblems;
+            }
+        }
+
+        private JObject ApplyFamilyDefinitionCore(UIApplication app, Document projectDoc, Document familyDoc, JObject definition, JObject payload, List<string> warnings, List<string> problems, int depth, List<string> tempFiles, CancellationToken ct)
+        {
+            ct.ThrowIfCancellationRequested();
             var fm = familyDoc.FamilyManager;
             if (fm == null) throw new ToolFailure("The new family has no FamilyManager.");
             var summary = new JObject();
             var loadedFamilies = new Dictionary<string, Dictionary<string, FamilySymbol>>(StringComparer.OrdinalIgnoreCase);
-            var tempFamilyFiles = new List<string>();
             long wantedCategoryId = 0;
-            try { if (definition["categoryId"] != null) wantedCategoryId = (long)definition["categoryId"]; } catch (Exception) { }
+            try { if (definition["categoryId"] != null) wantedCategoryId = (long)definition["categoryId"]; } catch (Exception defEx) { DefCreateNote(defEx, "ApplyFamilyDefinitionCore"); }
             if (wantedCategoryId != 0)
             {
                 try
@@ -1051,7 +1096,6 @@ namespace RevitIntelligentChat.Plugin.Revit
                 return (name ?? "").Trim();
             };
             int addedTypes = 0, formulasSet = 0, formulasFailed = 0;
-            var categoryDummyFiles = new List<string>();
             var categoryDummyFamilyIds = new List<ElementId>();
             if (app != null)
             {
@@ -1062,6 +1106,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                     .ToList();
                 foreach (var spec in neededCategorySpecs)
                 {
+                    ct.ThrowIfCancellationRequested();
                     var bic = ResolveDefinitionBuiltInCategory(spec);
                     if (!bic.HasValue) continue;
                     try
@@ -1077,10 +1122,10 @@ namespace RevitIntelligentChat.Plugin.Revit
                                 if (existingFam.FamilyCategory != null && existingFam.FamilyCategory.Id == MakeId((long)(int)bic.Value)) { exists = true; break; }
                             }
                         }
-                        catch (Exception) { }
+                        catch (Exception defEx) { DefCreateNote(defEx, "ApplyFamilyDefinitionCore"); }
                         if (exists) continue;
                         var dummyPath = DefCreateDummyCategoryFamilyFile(app, bic.Value);
-                        categoryDummyFiles.Add(dummyPath);
+                        tempFiles.Add(dummyPath);
                         var dummyPathLocal = dummyPath;
                         TryDefTransaction(familyDoc, "RevitIntelligentChat: load category placeholder", () =>
                         {
@@ -1141,7 +1186,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                         problems.Add("Type \"" + tn + "\": " + ex.Message);
                         var retryName = tn + " " + (++addedTypes);
                         try { fm.NewType(retryName); usedSafeNames.Add(retryName); addedTypes++; }
-                        catch (Exception) { }
+                        catch (Exception defEx) { DefCreateNote(defEx, "ApplyFamilyDefinitionCore"); }
                     }
                 }
                 foreach (var defType in typeObjs)
@@ -1194,14 +1239,14 @@ namespace RevitIntelligentChat.Plugin.Revit
                 if (wantedCurrent.Length > 0)
                 {
                     var curType = FindFamilyType(fm, safeTypeName(wantedCurrent));
-                    if (curType != null) { try { fm.CurrentType = curType; } catch (Exception) { } }
+                    if (curType != null) { try { fm.CurrentType = curType; } catch (Exception defEx) { DefCreateNote(defEx, "ApplyFamilyDefinitionCore"); } }
                 }
                 try
                 {
                     var desiredTypes = new HashSet<string>(typeEntries.Select(kv => kv.Value), StringComparer.OrdinalIgnoreCase);
                     var currentTypes = fm.Types.Cast<FamilyType>().Where(ft => ft != null).ToList();
                     var keep = currentTypes.FirstOrDefault(ft => desiredTypes.Contains(ft.Name ?? "")) ?? currentTypes.FirstOrDefault();
-                    if (keep != null) { try { fm.CurrentType = keep; } catch (Exception) { } }
+                    if (keep != null) { try { fm.CurrentType = keep; } catch (Exception defEx) { DefCreateNote(defEx, "ApplyFamilyDefinitionCore"); } }
                     foreach (var ft in currentTypes)
                     {
                         if (ft == null || desiredTypes.Contains(ft.Name ?? "")) continue;
@@ -1210,11 +1255,11 @@ namespace RevitIntelligentChat.Plugin.Revit
                             fm.CurrentType = ft;
                             fm.DeleteCurrentType();
                         }
-                        catch (Exception) { }
+                        catch (Exception defEx) { DefCreateNote(defEx, "ApplyFamilyDefinitionCore"); }
                     }
-                    if (keep != null) { try { fm.CurrentType = keep; } catch (Exception) { } }
+                    if (keep != null) { try { fm.CurrentType = keep; } catch (Exception defEx) { DefCreateNote(defEx, "ApplyFamilyDefinitionCore"); } }
                 }
-                catch (Exception) { }
+                catch (Exception defEx) { DefCreateNote(defEx, "ApplyFamilyDefinitionCore"); }
             }, warnings, problems, "Family parameters/types");
             summary["parametersAdded"] = addedParams;
             summary["sharedParametersCreatedAsNormal"] = sharedAsNormal;
@@ -1222,12 +1267,8 @@ namespace RevitIntelligentChat.Plugin.Revit
             summary["typesCreated"] = addedTypes + 1;
             summary["formulasSet"] = formulasSet;
             summary["formulasFailed"] = formulasFailed;
-            // Category placeholder families are intentionally kept: removing them would also remove the
-            // category-bound family parameters that were just created.
-            foreach (var tf in categoryDummyFiles)
-            {
-                try { if (File.Exists(tf)) File.Delete(tf); } catch (Exception) { }
-            }
+            // Category placeholder families are intentionally kept in the document: removing them would also
+            // remove the category-bound family parameters, but their temporary files are cleaned by the wrapper.
 
             var view = DefActiveView(familyDoc);
             if (view == null)
@@ -1248,7 +1289,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                         List<string> w;
                         InTransaction(familyDoc, "RevitIntelligentChat: remove template element", () => { familyDoc.Delete(eid); return 0; }, out w);
                     }
-                    catch (Exception) { }
+                    catch (Exception defEx) { DefCreateNote(defEx, "ApplyFamilyDefinitionCore"); }
                 };
                 var formIds = new List<long>();
                 var curveIds = new List<long>();
@@ -1270,13 +1311,6 @@ namespace RevitIntelligentChat.Plugin.Revit
                 foreach (var id in filledIds) silentDelete(id);
                 foreach (var id in dimIds) silentDelete(id);
                 foreach (var id in instIds) silentDelete(id);
-                bool hasCreatableText = false;
-                foreach (JObject tj in (definition["texts"] as JArray ?? new JArray()).OfType<JObject>())
-                {
-                    var tc = (string)tj["typeClass"] ?? "";
-                    var tk = ((string)tj["kind"] ?? "").ToLowerInvariant();
-                    if (!string.Equals(tc, "TextElementType", StringComparison.OrdinalIgnoreCase) && tk != "textelement") { hasCreatableText = true; break; }
-                }
                 // Template text notes are kept and updated by the text recreation step when possible.
             }
             catch (Exception ex) { problems.Add("Template cleanup: " + ex.Message); }
@@ -1303,16 +1337,17 @@ namespace RevitIntelligentChat.Plugin.Revit
                     if (removed) paramsByName.Remove(pn);
                 }
             }
-            catch (Exception) { }
+            catch (Exception defEx) { DefCreateNote(defEx, "ApplyFamilyDefinitionCore"); }
 
             // Recreate and load nested families from embedded definitions.
             var embeddedToLoad = new List<KeyValuePair<JObject, bool>>();
             foreach (JObject nf in (definition["nestedFamilies"] as JArray ?? new JArray()).OfType<JObject>()) embeddedToLoad.Add(new KeyValuePair<JObject, bool>(nf, false));
             foreach (JObject pf in (definition["profileFamilies"] as JArray ?? new JArray()).OfType<JObject>()) embeddedToLoad.Add(new KeyValuePair<JObject, bool>(pf, true));
-            if (app != null && depth < 8)
+            if (app != null && depth < RevitFamilyDefinitionLimits.MaxNestingDepth)
             {
                 foreach (var pair in embeddedToLoad)
                 {
+                    ct.ThrowIfCancellationRequested();
                     var embedded = pair.Key;
                     var isProfileFamily = pair.Value;
                     var famName = (string)embedded["familyName"] ?? "";
@@ -1321,8 +1356,8 @@ namespace RevitIntelligentChat.Plugin.Revit
                     if (loadedFamilies.ContainsKey(famName)) continue;
                     try
                     {
-                        var tempPath = DefCreateTempFamilyFile(app, famDef, warnings, problems, depth + 1, !isProfileFamily);
-                        tempFamilyFiles.Add(tempPath);
+                        var tempPath = DefCreateTempFamilyFile(app, famDef, warnings, problems, depth + 1, !isProfileFamily, ct);
+                        tempFiles.Add(tempPath);
                         var tempPathLocal = tempPath;
                         var symbols = new Dictionary<string, FamilySymbol>(StringComparer.OrdinalIgnoreCase);
                         Family loadedResult = null;
@@ -1354,7 +1389,7 @@ namespace RevitIntelligentChat.Plugin.Revit
 
             // Reference planes: keep matching template planes, remove unmatched template planes, create the rest.
             var existingRefPlanes = new List<ReferencePlane>();
-            try { foreach (var rp in new FilteredElementCollector(familyDoc).OfClass(typeof(ReferencePlane)).Cast<ReferencePlane>()) if (rp != null) existingRefPlanes.Add(rp); } catch (Exception) { }
+            try { foreach (var rp in new FilteredElementCollector(familyDoc).OfClass(typeof(ReferencePlane)).Cast<ReferencePlane>()) if (rp != null) existingRefPlanes.Add(rp); } catch (Exception defEx) { DefCreateNote(defEx, "ApplyFamilyDefinitionCore"); }
             var defRefPlanes = (definition["referencePlanes"] as JArray ?? new JArray()).OfType<JObject>().ToList();
             var matchedPlanes = new Dictionary<int, ReferencePlane>();
             var usedExisting = new HashSet<ElementId>();
@@ -1369,6 +1404,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             }
             foreach (var rp in existingRefPlanes.ToList())
             {
+                ct.ThrowIfCancellationRequested();
                 if (usedExisting.Contains(rp.Id)) continue;
                 var planeToDelete = rp;
                 var deleted = TryDefTransaction(familyDoc, "RevitIntelligentChat: remove template reference plane", () =>
@@ -1411,11 +1447,11 @@ namespace RevitIntelligentChat.Plugin.Revit
                     var third = bubble + v * u.GetLength();
                     var rp = familyDoc.FamilyCreate.NewReferencePlane2(bubble, free, third, view);
                     if (rp == null) throw new ToolFailure("Revit did not create the reference plane.");
-                    try { var rn = rp.Normal; if (rn != null && rn.DotProduct(normal) < 0) rp.Flip(); } catch (Exception) { }
+                    try { var rn = rp.Normal; if (rn != null && rn.DotProduct(normal) < 0) rp.Flip(); } catch (Exception defEx) { DefCreateNote(defEx, "ApplyFamilyDefinitionCore"); }
                     var name = (string)rpJson["name"] ?? "";
                     if (name.Length > 0 && !existingRefPlanes.Any(p => string.Equals(p.Name ?? "", name, StringComparison.OrdinalIgnoreCase)))
                     {
-                        try { rp.Name = name; } catch (Exception) { }
+                        try { rp.Name = name; } catch (Exception defEx) { DefCreateNote(defEx, "ApplyFamilyDefinitionCore"); }
                     }
                     createdPlane = rp;
                 }, warnings, problems, "ReferencePlane");
@@ -1432,9 +1468,10 @@ namespace RevitIntelligentChat.Plugin.Revit
             var sketchPlanes = new Dictionary<string, SketchPlane>(StringComparer.Ordinal);
             int curvesCreated = 0, curvesSkipped3dDetail = 0;
             bool is2DFamily = false;
-            try { is2DFamily = familyDoc.OwnerFamily != null && familyDoc.OwnerFamily.FamilyPlacementType == FamilyPlacementType.ViewBased; } catch (Exception) { }
+            try { is2DFamily = familyDoc.OwnerFamily != null && familyDoc.OwnerFamily.FamilyPlacementType == FamilyPlacementType.ViewBased; } catch (Exception defEx) { DefCreateNote(defEx, "ApplyFamilyDefinitionCore"); }
             foreach (JObject cJson in (definition["curves"] as JArray ?? new JArray()).OfType<JObject>())
             {
+                ct.ThrowIfCancellationRequested();
                 var cDef = cJson["curve"] as JObject;
                 if (cDef == null) continue;
                 var kind = ((string)cJson["kind"] ?? "").ToLowerInvariant();
@@ -1493,7 +1530,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                             var mc = familyDoc.FamilyCreate.NewModelCurve(curve, sp);
                             if (cJson["referenceLine"] != null && (bool)cJson["referenceLine"] && mc != null)
                             {
-                                try { mc.ChangeToReferenceLine(); } catch (Exception) { }
+                                try { mc.ChangeToReferenceLine(); } catch (Exception defEx) { DefCreateNote(defEx, "ApplyFamilyDefinitionCore"); }
                             }
                         }
                     }
@@ -1512,6 +1549,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             int formsCreated = 0, formsFailed = 0;
             foreach (JObject form in (definition["forms"] as JArray ?? new JArray()).OfType<JObject>())
             {
+                ct.ThrowIfCancellationRequested();
                 var formKind = ((string)form["kind"] ?? "").ToLowerInvariant();
                 ReferenceArray preparedSweepRefs = null;
                 List<ModelCurve> preparedSweepHelpers = null;
@@ -1666,7 +1704,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                         }
                         var curveIndex = form["profileCurveIndex"] != null ? (int)form["profileCurveIndex"] : 0;
                         var planeLocation = ProfilePlaneLocation.Start;
-                        try { Enum.TryParse((string)form["profilePlaneLocation"] ?? "Start", true, out planeLocation); } catch (Exception) { }
+                        try { Enum.TryParse((string)form["profilePlaneLocation"] ?? "Start", true, out planeLocation); } catch (Exception defEx) { DefCreateNote(defEx, "ApplyFamilyDefinitionCore"); }
 
                         if (pathSketch != null)
                         {
@@ -1704,7 +1742,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                                             IsShownInPlanRCPCut = false,
                                         });
                                     }
-                                    catch (Exception) { }
+                                    catch (Exception defEx) { DefCreateNote(defEx, "ApplyFamilyDefinitionCore"); }
                                 }
                             }
                         }
@@ -1724,7 +1762,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                             var pathArrs = pathSketch["profile"] as JArray;
                             var pathCurves = DefCurveArrayToCurves(pathArrs != null && pathArrs.Count > 0 ? pathArrs[0] as JArray : null);
                             if (pathCurves.Size > 0) pathCurve = pathCurves.Cast<Curve>().First();
-                            try { pathSp = SketchPlane.Create(familyDoc, DefPlaneFromJson(pathSketch["plane"] as JObject)); } catch (Exception) { }
+                            try { pathSp = SketchPlane.Create(familyDoc, DefPlaneFromJson(pathSketch["plane"] as JObject)); } catch (Exception defEx) { DefCreateNote(defEx, "ApplyFamilyDefinitionCore"); }
                         }
                         if (pathCurve == null && form["selectedPath"] is JObject selectedPathJson)
                         {
@@ -1736,7 +1774,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                                     var cpl = DefPlaneForCurve(pathCurve);
                                     if (cpl != null) pathSp = SketchPlane.Create(familyDoc, cpl);
                                 }
-                                catch (Exception) { }
+                                catch (Exception defEx) { DefCreateNote(defEx, "ApplyFamilyDefinitionCore"); }
                             }
                         }
                         if (pathCurve == null) throw new ToolFailure("Swept blend has no path curve.");
@@ -1800,6 +1838,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             int connectorsCreated = 0, connectorsFailed = 0;
             foreach (JObject cDef in (definition["connectors"] as JArray ?? new JArray()).OfType<JObject>())
             {
+                ct.ThrowIfCancellationRequested();
                 var ok = TryDefTransaction(familyDoc, "RevitIntelligentChat: family connector", () =>
                 {
                     var origin = ToXyz(cDef["origin"]);
@@ -1819,21 +1858,21 @@ namespace RevitIntelligentChat.Plugin.Revit
                     if (domain == "DomainPiping")
                     {
                         var pst = PipeSystemType.DomesticColdWater;
-                        try { Enum.TryParse(sysClass, true, out pst); } catch (Exception) { }
+                        try { Enum.TryParse(sysClass, true, out pst); } catch (Exception defEx) { DefCreateNote(defEx, "ApplyFamilyDefinitionCore"); }
                         connector = ConnectorElement.CreatePipeConnector(familyDoc, pst, faceRef);
                     }
                     else if (domain == "DomainHvac")
                     {
                         var dst = DuctSystemType.SupplyAir;
-                        try { Enum.TryParse(sysClass, true, out dst); } catch (Exception) { }
+                        try { Enum.TryParse(sysClass, true, out dst); } catch (Exception defEx) { DefCreateNote(defEx, "ApplyFamilyDefinitionCore"); }
                         var shape = ConnectorProfileType.Round;
-                        try { Enum.TryParse((string)cDef["shape"] ?? "", true, out shape); } catch (Exception) { }
+                        try { Enum.TryParse((string)cDef["shape"] ?? "", true, out shape); } catch (Exception defEx) { DefCreateNote(defEx, "ApplyFamilyDefinitionCore"); }
                         connector = ConnectorElement.CreateDuctConnector(familyDoc, dst, shape, faceRef);
                     }
                     else if (domain == "DomainElectrical")
                     {
                         var est = ElectricalSystemType.PowerBalanced;
-                        try { Enum.TryParse(sysClass, true, out est); } catch (Exception) { }
+                        try { Enum.TryParse(sysClass, true, out est); } catch (Exception defEx) { DefCreateNote(defEx, "ApplyFamilyDefinitionCore"); }
                         var assocPre = cDef["associations"] as JObject;
                         if (assocPre != null && assocPre["Load Classification"] != null)
                         {
@@ -1846,7 +1885,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                                     if (lc == null) lc = ElectricalLoadClassification.Create(familyDoc, "Default");
                                     if (lc != null) fm.Set(loadFp, lc.Id);
                                 }
-                                catch (Exception) { }
+                                catch (Exception defEx) { DefCreateNote(defEx, "ApplyFamilyDefinitionCore"); }
                             }
                         }
                         connector = ConnectorElement.CreateElectricalConnector(familyDoc, est, faceRef);
@@ -1866,10 +1905,10 @@ namespace RevitIntelligentChat.Plugin.Revit
                         var cd = connector.CoordinateSystem.BasisZ;
                         if (cd != null && cd.DotProduct(dir) < 0) connector.FlipDirection();
                     }
-                    catch (Exception) { }
+                    catch (Exception defEx) { DefCreateNote(defEx, "ApplyFamilyDefinitionCore"); }
                     if (cDef["isPrimary"] != null && (bool)cDef["isPrimary"])
                     {
-                        try { connector.AssignAsPrimary(); } catch (Exception) { }
+                        try { connector.AssignAsPrimary(); } catch (Exception defEx) { DefCreateNote(defEx, "ApplyFamilyDefinitionCore"); }
                     }
                     var assoc = cDef["associations"] as JObject;
                     if (assoc != null)
@@ -1885,7 +1924,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                                     if (pp != null && pp.Definition != null && string.Equals(pp.Definition.Name ?? "", prop.Name, StringComparison.OrdinalIgnoreCase))
                                     { cp = pp; break; }
                             }
-                            catch (Exception) { }
+                            catch (Exception defEx) { DefCreateNote(defEx, "ApplyFamilyDefinitionCore"); }
                             if (cp == null)
                             {
                                 try
@@ -1894,11 +1933,11 @@ namespace RevitIntelligentChat.Plugin.Revit
                                     if (Enum.TryParse(prop.Name, true, out bip))
                                         cp = connector.get_Parameter(bip);
                                 }
-                                catch (Exception) { }
+                                catch (Exception defEx) { DefCreateNote(defEx, "ApplyFamilyDefinitionCore"); }
                             }
                             if (cp != null)
                             {
-                                try { fm.AssociateElementParameterToFamilyParameter(cp, fp); } catch (Exception) { }
+                                try { fm.AssociateElementParameterToFamilyParameter(cp, fp); } catch (Exception defEx) { DefCreateNote(defEx, "ApplyFamilyDefinitionCore"); }
                             }
                         }
                     }
@@ -1912,6 +1951,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             var placeView = DefActiveView(familyDoc);
             foreach (JObject niJson in (definition["nestedInstances"] as JArray ?? new JArray()).OfType<JObject>())
             {
+                ct.ThrowIfCancellationRequested();
                 var ok = TryDefTransaction(familyDoc, "RevitIntelligentChat: family nested instance", () =>
                 {
                     var famName = (string)niJson["family"] ?? "";
@@ -1923,7 +1963,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                     if (!syms.TryGetValue(typeName, out sym)) sym = syms.Values.FirstOrDefault();
                     if (sym == null) throw new ToolFailure("Nested family type \"" + typeName + "\" was not found.");
                     if (placeView == null) throw new ToolFailure("No view is available for nested family placement.");
-                    try { if (!sym.IsActive) sym.Activate(); } catch (Exception) { }
+                    try { if (!sym.IsActive) sym.Activate(); } catch (Exception defEx) { DefCreateNote(defEx, "ApplyFamilyDefinitionCore"); }
                     var origin = ToXyz(niJson["origin"]);
                     var bx = DefDir(niJson["basisX"]);
                     var by = DefDir(niJson["basisY"]);
@@ -1936,7 +1976,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                         var views = new FilteredElementCollector(familyDoc).OfClass(typeof(View)).Cast<View>()
                             .Where(v => v != null && !v.IsTemplate && v.ViewType != ViewType.ProjectBrowser && v.ViewType != ViewType.ThreeD).ToList();
                         bool parentIs2D = false;
-                        try { parentIs2D = familyDoc.OwnerFamily != null && familyDoc.OwnerFamily.FamilyPlacementType == FamilyPlacementType.ViewBased; } catch (Exception) { }
+                        try { parentIs2D = familyDoc.OwnerFamily != null && familyDoc.OwnerFamily.FamilyPlacementType == FamilyPlacementType.ViewBased; } catch (Exception defEx) { DefCreateNote(defEx, "ApplyFamilyDefinitionCore"); }
                         if (parentIs2D)
                         {
                             annotationView = views.FirstOrDefault(v => v.ViewType == ViewType.DrawingSheet)
@@ -1968,10 +2008,10 @@ namespace RevitIntelligentChat.Plugin.Revit
                                     hostPlane = rp;
                                     break;
                                 }
-                                catch (Exception) { }
+                                catch (Exception defEx) { DefCreateNote(defEx, "ApplyFamilyDefinitionCore"); }
                             }
                         }
-                        catch (Exception) { }
+                        catch (Exception defEx) { DefCreateNote(defEx, "ApplyFamilyDefinitionCore"); }
                         var createdHostPlane = false;
                         if (hostPlane == null)
                         {
@@ -2015,7 +2055,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                             // Mirror in place to keep a single instance; the basis rotation above already aligns its orientation.
                             ElementTransformUtils.MirrorElements(familyDoc, new List<ElementId> { inst.Id }, Plane.CreateByNormalAndOrigin(XYZ.BasisX, origin), false);
                         }
-                        catch (Exception) { }
+                        catch (Exception defEx) { DefCreateNote(defEx, "ApplyFamilyDefinitionCore"); }
                     }
                 }, warnings, problems, "Nested instance " + ((string)niJson["family"] ?? ""));
                 if (ok) nestedCreated++; else nestedFailed++;
@@ -2025,6 +2065,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             int filledCreated = 0, filledFailed = 0, filledSkipped = 0;
             foreach (JObject frJson in (definition["filledRegions"] as JArray ?? new JArray()).OfType<JObject>())
             {
+                ct.ThrowIfCancellationRequested();
                 var frTypeName = (string)frJson["typeName"] ?? "";
                 var frMasking = frJson["isMasking"] != null && (bool)frJson["isMasking"];
                 var frTypeId = DefFilledRegionTypeId(familyDoc, frTypeName, frMasking);
@@ -2063,10 +2104,11 @@ namespace RevitIntelligentChat.Plugin.Revit
                 foreach (TextNote tn in new FilteredElementCollector(familyDoc).OfClass(typeof(TextNote)).Cast<TextNote>())
                     if (tn != null) existingTextNotes.Add(tn);
             }
-            catch (Exception) { }
+            catch (Exception defEx) { DefCreateNote(defEx, "ApplyFamilyDefinitionCore"); }
             int reuseIndex = 0;
             foreach (JObject textJson in (definition["texts"] as JArray ?? new JArray()).OfType<JObject>())
             {
+                ct.ThrowIfCancellationRequested();
                 var kind = ((string)textJson["kind"] ?? "").ToLowerInvariant();
                 var typeClass = (string)textJson["typeClass"] ?? "";
                 var className = (string)textJson["class"] ?? "";
@@ -2092,17 +2134,12 @@ namespace RevitIntelligentChat.Plugin.Revit
                         var okReuse = TryDefTransaction(familyDoc, "RevitIntelligentChat: update family text", () =>
                         {
                             existingTn.Text = text;
-                            try { existingTn.Coord = coord; } catch (Exception) { }
+                            try { existingTn.Coord = coord; } catch (Exception defEx) { DefCreateNote(defEx, "ApplyFamilyDefinitionCore"); }
                             var typeId = DefTextTypeId(familyDoc, typeName);
                             if (typeId != null)
                             {
-                                try
-                                {
-                                    var typeElem = familyDoc.GetElement(typeId);
-                                    var prop = existingTn.GetType().GetProperty("TextNoteType");
-                                    if (prop != null && prop.CanWrite) prop.SetValue(existingTn, typeElem, null);
-                                }
-                                catch (Exception) { }
+                                try { existingTn.ChangeTypeId(typeId); }
+                                catch (Exception defEx) { DefCreateNote(defEx, "Text type"); }
                             }
                         }, warnings, problems, "Text");
                         if (okReuse) { textsReused++; textsCreated++; continue; }
@@ -2124,10 +2161,6 @@ namespace RevitIntelligentChat.Plugin.Revit
             summary["textsCreated"] = textsCreated;
             summary["textsReused"] = textsReused;
             summary["textsFailed"] = textsFailed;
-            foreach (var tf in tempFamilyFiles)
-            {
-                try { if (File.Exists(tf)) File.Delete(tf); } catch (Exception) { }
-            }
             return summary;
         }
 
@@ -2135,7 +2168,7 @@ namespace RevitIntelligentChat.Plugin.Revit
         {
             var t = obj?[name];
             if (t == null || t.Type == JTokenType.Null) return fallback;
-            try { return t.Value<double>(); } catch (Exception) { return fallback; }
+            try { return t.Value<double>(); } catch (Exception defEx) { DefCreateNote(defEx, "FormDouble"); return fallback; }
         }
     }
 }

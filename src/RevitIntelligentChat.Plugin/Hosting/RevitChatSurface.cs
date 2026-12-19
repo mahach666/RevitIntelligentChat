@@ -1,6 +1,6 @@
 using System;
-using System.Linq;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Interop;
 using Autodesk.Revit.UI;
 using NetIntelligentChat.Wpf.Hosting;
@@ -11,11 +11,12 @@ namespace RevitIntelligentChat.Plugin.Hosting
     /// Where the chat is shown in Revit: a dockable pane on the right (or a separate window if the pane is not registered).
     /// Called only from the Revit UI thread.
     /// </summary>
-    internal sealed class RevitChatSurface : IChatSurface
+    internal sealed class RevitChatSurface : IChatSurface, IDisposable
     {
         private readonly UIApplication _uiApp;
         private Window _window;
         private bool _windowOpen;
+        private FrameworkElement _view;
 
         public RevitChatSurface(UIApplication uiApp)
         {
@@ -63,6 +64,7 @@ namespace RevitIntelligentChat.Plugin.Hosting
 
         public void Open(string title, FrameworkElement view)
         {
+            _view = view;
             var provider = RevitPaneProvider.Current;
             var pane = Pane();
             if (provider != null && pane != null)
@@ -110,6 +112,16 @@ namespace RevitIntelligentChat.Plugin.Hosting
             if (!_window.IsVisible)
                 _window.Show();
             _window.Activate();
+        }
+
+        public void Dispose()
+        {
+            if (_view != null && RevitPaneProvider.Current?.Root is Grid root)
+                root.Children.Remove(_view);
+            _view = null;
+            if (_windowOpen)
+                _window.Close();
+            _window = null;
         }
     }
 }

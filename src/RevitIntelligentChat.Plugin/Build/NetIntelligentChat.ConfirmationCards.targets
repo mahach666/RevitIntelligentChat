@@ -1,0 +1,58 @@
+<Project>
+  <!-- NetIntelligentChat 0.1.13 can scroll past a new decision card and leave the footer waiting after it closes. -->
+  <UsingTask TaskName="PatchNicConfirmationCards" TaskFactory="RoslynCodeTaskFactory"
+             AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <SourcePath ParameterType="System.String" Required="true" />
+      <OutputPath ParameterType="System.String" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System.IO" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        const string resolved = "                _openCards.Remove(card);";
+        const string added = "\n            Add(card);";
+        var source = File.ReadAllText(SourcePath);
+        bool IsUnique(string anchor)
+        {
+            var index = source.IndexOf(anchor, StringComparison.Ordinal);
+            return index >= 0 && source.IndexOf(anchor, index + anchor.Length, StringComparison.Ordinal) < 0;
+        }
+        if (!IsUnique(resolved) || !IsUnique(added))
+        {
+            Log.LogError("The NetIntelligentChat decision-card method changed. Review the Revit card fixes.");
+            return false;
+        }
+
+        var newline = source.Contains("\r\n") ? "\r\n" : "\n";
+        var updated = source
+            .Replace(resolved, resolved + newline +
+                "                if (_openCards.Count == 0 && _status.Text == Loc.T(\"Waiting for your decision.\"))" + newline +
+                "                    SetStatus(_busy ? Loc.T(\"The agent is answering… Esc to stop\") : IdleHint);")
+            .Replace(added, added + newline +
+                "            _ui.BeginInvoke(new Action(() =>" + newline +
+                "            {" + newline +
+                "                if (!card.Result.IsCompleted)" + newline +
+                "                    _scroll.ScrollToEnd();" + newline +
+                "            }), DispatcherPriority.Background);");
+        if (!File.Exists(OutputPath) || File.ReadAllText(OutputPath) != updated)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(OutputPath));
+            File.WriteAllText(OutputPath, updated);
+        }
+      ]]></Code>
+    </Task>
+  </UsingTask>
+
+  <Target Name="UseNicConfirmationCardFix" BeforeTargets="CoreCompile" Condition="'$(DesignTimeBuild)' != 'true'">
+    <PropertyGroup>
+      <_RevitChatView>$([System.IO.Path]::Combine('$(IntermediateOutputPath)', 'NetIntelligentChat.ChatView.g.cs'))</_RevitChatView>
+    </PropertyGroup>
+    <ItemGroup>
+      <_NicChatView Include="$(NicRoot)src/NetIntelligentChat.Wpf/ChatView.cs" />
+      <Compile Remove="@(_NicChatView)" MatchOnMetadata="FullPath" MatchOnMetadataOptions="PathLike" />
+      <Compile Include="$(_RevitChatView)" />
+      <FileWrites Include="$(_RevitChatView)" />
+    </ItemGroup>
+    <PatchNicConfirmationCards SourcePath="@(_NicChatView->'%(FullPath)')" OutputPath="$(_RevitChatView)" />
+  </Target>
+</Project>

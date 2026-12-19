@@ -177,9 +177,8 @@ namespace RevitIntelligentChat.Plugin.Revit
             return matches[0];
         }
 
-        private RevitWritePlan PrepareCloseDocument(UIApplication app, JObject args)
+        private RevitWritePlan PrepareCloseDocument(Document doc, JObject args)
         {
-            var doc = FindDocument(app, Str(args, "document"));
             if (doc == null) throw new ToolFailure("No document is open.");
             var saveChanges = Bool(args, "saveChanges", false);
             if (saveChanges && string.IsNullOrWhiteSpace(doc.PathName))
@@ -192,37 +191,24 @@ namespace RevitIntelligentChat.Plugin.Revit
             return Plan("Close document \"" + (doc.Title ?? "") + "\"", lines, new JObject
             {
                 ["saveChanges"] = saveChanges,
-                [PlanDocumentKey] = DocumentIdentity(doc),
             });
         }
 
-        private JObject ApplyCloseDocument(UIApplication app, JObject payload)
+        private JObject ApplyCloseDocument(UIApplication app, JObject payload, WriteTarget target)
         {
-            var doc = ResolvePlanDocument(app, payload, false);
-            if (doc == null) throw new ToolFailure("Document not found.");
-            var identity = payload[PlanDocumentKey] as JObject;
-            if (identity != null && identity["isModified"] != null && identity["isModified"].Type != JTokenType.Null)
-            {
-                var expectedModified = (bool)identity["isModified"];
-                if (doc.IsModified != expectedModified)
-                    throw new ToolFailure("The document changed after the plan was shown; close was refused.");
-            }
+            var doc = target.Document;
+            if (doc.IsModified != target.WasModified)
+                throw new ToolFailure("The document changed after the plan was shown; close was refused.");
             var title = doc.Title ?? "";
             var saveChanges = payload["saveChanges"] != null && (bool)payload["saveChanges"];
-            if (saveChanges && doc.IsModified)
-                doc.Save(new SaveOptions());
             var activeDoc = app.ActiveUIDocument?.Document;
-            var isActive = activeDoc != null && (ReferenceEquals(doc, activeDoc) || doc.Equals(activeDoc)
-                || (!string.IsNullOrWhiteSpace(doc.PathName) && string.Equals(doc.PathName, activeDoc.PathName, StringComparison.OrdinalIgnoreCase)));
-            if (isActive)
+            if (doc.Equals(activeDoc))
             {
                 // Revit does not allow closing the active document directly: switch to another open document first.
                 var candidates = new List<Document>();
                 foreach (Document open in app.Application.Documents)
                 {
-                    var same = open.Equals(doc) || open.Equals(activeDoc)
-                        || (!string.IsNullOrWhiteSpace(open.PathName) && string.Equals(open.PathName, doc.PathName, StringComparison.OrdinalIgnoreCase));
-                    if (!same && !open.IsLinked && !string.IsNullOrWhiteSpace(open.PathName))
+                    if (!open.Equals(doc) && !open.IsLinked && !string.IsNullOrWhiteSpace(open.PathName))
                         candidates.Add(open);
                 }
                 if (candidates.Count == 0)
@@ -235,7 +221,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                     {
                         app.OpenAndActivateDocument(other.PathName);
                         var now = app.ActiveUIDocument?.Document;
-                        if (now != null && (now.Equals(other) || string.Equals(now.PathName, other.PathName, StringComparison.OrdinalIgnoreCase)))
+                        if (other.Equals(now))
                         {
                             switched = true;
                             break;
@@ -249,7 +235,10 @@ namespace RevitIntelligentChat.Plugin.Revit
                 if (!switched)
                     throw new ToolFailure("Revit could not activate another open document to close the active document. Close it from the Revit interface." + (lastSwitchError != null ? " (" + lastSwitchError + ")" : ""));
             }
-            doc.Close(false);
+            if (saveChanges && doc.IsModified)
+                doc.Save(new SaveOptions());
+            if (!doc.Close(false))
+                throw new ToolFailure("Revit cancelled closing the document.");
             return new JObject { ["closed"] = true, ["title"] = title };
         }
 

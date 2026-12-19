@@ -171,4 +171,6 @@
     <Copy SourceFiles="@(BridgeDeployFile)" DestinationFolder="$(AddinDir)\bridge" SkipUnchangedFiles="true" Condition="'@(_SkipDeploy)' == '' And '@(BridgeDeployFile)' != ''" />
   </Target>
 
+  <Import Project="Build/NetIntelligentChat.ConfirmationCards.targets" Condition="'$(NicVersion)' == '0.1.13'" />
+
 </Project>

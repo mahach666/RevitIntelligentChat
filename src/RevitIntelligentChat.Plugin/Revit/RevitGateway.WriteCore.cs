@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.DB.Architecture;
@@ -132,150 +133,51 @@ namespace RevitIntelligentChat.Plugin.Revit
             }
         }
 
-        private const string PlanDocumentKey = "_targetDocument";
-
-        private static string ProjectUniqueId(Document doc, out string error)
+        private sealed class WriteTarget
         {
-            error = null;
-            try
+            public WriteTarget(string tool, Document document)
             {
-                var info = doc?.ProjectInformation;
-                return info?.UniqueId ?? "";
+                Tool = tool;
+                Document = document;
+                WasModified = tool == "close_document" && document.IsModified;
             }
-            catch (Exception ex)
-            {
-                error = ex.Message;
-                return "";
-            }
+
+            public string Tool { get; }
+            public Document Document { get; }
+            public bool WasModified { get; }
         }
 
-        private static JObject DocumentIdentity(Document doc)
-        {
-            var identity = new JObject
-            {
-                ["title"] = doc?.Title ?? "",
-                ["path"] = doc?.PathName ?? "",
-                ["isFamily"] = doc != null && doc.IsFamilyDocument,
-                ["isModified"] = doc != null && doc.IsModified,
-            };
-            var uniqueId = ProjectUniqueId(doc, out var uniqueIdError);
-            if (!string.IsNullOrEmpty(uniqueId))
-                identity["uniqueId"] = uniqueId;
-            if (uniqueIdError != null)
-                identity["uniqueIdError"] = uniqueIdError;
-            return identity;
-        }
-
-        private static bool SameDocument(Document a, Document b)
-        {
-            if (a == null || b == null)
-                return false;
-            if (ReferenceEquals(a, b))
-                return true;
-            string compareError = null;
-            try
-            {
-                if (a.Equals(b))
-                    return true;
-            }
-            catch (Exception ex)
-            {
-                compareError = ex.Message;
-            }
-            if (!string.IsNullOrWhiteSpace(a.PathName) && !string.IsNullOrWhiteSpace(b.PathName))
-            {
-                var samePath = string.Equals(a.PathName, b.PathName, StringComparison.OrdinalIgnoreCase);
-                if (!samePath && !string.IsNullOrEmpty(compareError))
-                    throw new ToolFailure("Could not compare the active document with the plan: " + compareError);
-                return samePath;
-            }
-            if (!string.IsNullOrEmpty(compareError))
-                throw new ToolFailure("Could not compare the active document with the plan: " + compareError);
-            return false;
-        }
-
-        /// <summary>
-        /// Resolves the document recorded in the prepared plan. PathName is matched first, then Title + IsFamilyDocument,
-        /// with ProjectInformation.UniqueId used only to break ties; an ambiguous match is refused.
-        /// </summary>
-        private static Document ResolvePlanDocument(UIApplication app, JObject payload, bool requireActive)
-        {
-            var identity = payload?[PlanDocumentKey] as JObject;
-            if (identity == null)
-                return null;
-            var targetPath = (string)identity["path"] ?? "";
-            var targetTitle = (string)identity["title"] ?? "";
-            var targetUnique = (string)identity["uniqueId"] ?? "";
-            var targetIsFamily = identity["isFamily"] != null && (bool)identity["isFamily"];
-            var docs = new List<Document>();
-            try
-            {
-                foreach (Document d in app.Application.Documents)
-                    if (d != null)
-                        docs.Add(d);
-            }
-            catch (Exception ex)
-            {
-                throw new ToolFailure("Could not inspect open documents against the plan: " + ex.Message);
-            }
-            var matches = new List<Document>();
-            if (!string.IsNullOrEmpty(targetPath))
-            {
-                foreach (var d in docs)
-                    if (string.Equals(d.PathName ?? "", targetPath, StringComparison.OrdinalIgnoreCase))
-                        matches.Add(d);
-            }
-            if (matches.Count == 0)
-            {
-                foreach (var d in docs)
-                    if (string.Equals(d.Title ?? "", targetTitle, StringComparison.OrdinalIgnoreCase) && d.IsFamilyDocument == targetIsFamily)
-                        matches.Add(d);
-            }
-            var uniqueErrors = new List<string>();
-            if (matches.Count > 1 && !string.IsNullOrEmpty(targetUnique))
-            {
-                var uniqueMatches = new List<Document>();
-                foreach (var d in matches)
-                {
-                    var uid = ProjectUniqueId(d, out var uidError);
-                    if (uidError != null) uniqueErrors.Add(uidError);
-                    else if (!string.IsNullOrEmpty(uid) && string.Equals(uid, targetUnique, StringComparison.OrdinalIgnoreCase))
-                        uniqueMatches.Add(d);
-                }
-                if (uniqueMatches.Count > 0)
-                    matches = uniqueMatches;
-            }
-            if (matches.Count == 0)
-            {
-                var detail = uniqueErrors.Count > 0 ? " (" + string.Join("; ", uniqueErrors.Take(2)) + ")" : "";
-                throw new ToolFailure("Active document changed since the plan was shown." + detail);
-            }
-            if (matches.Count > 1)
-                throw new ToolFailure("Several open documents match the plan; refusing to close");
-            var match = matches[0];
-            if (requireActive)
-            {
-                var active = app?.ActiveUIDocument?.Document;
-                if (active == null || !SameDocument(match, active))
-                    throw new ToolFailure("Active document changed since the plan was shown.");
-            }
-            return match;
-        }
+        // Plans travel in memory between Prepare and Apply. The native Document wrapper becomes
+        // invalid on close, even when the same file is later reopened in the same Revit session.
+        private readonly ConditionalWeakTable<RevitWritePlan, WriteTarget> _writeTargets =
+            new ConditionalWeakTable<RevitWritePlan, WriteTarget>();
 
         private RevitWritePlan PrepareWriteOnUiThread(UIApplication app, string tool, JObject args)
         {
             args = args ?? new JObject();
-            var plan = PrepareWriteOnUiThreadCore(app, tool, args);
-            if (plan != null && plan.Payload != null && plan.Payload[PlanDocumentKey] == null)
-            {
-                var doc = app?.ActiveUIDocument?.Document;
-                if (doc != null)
-                    plan.Payload[PlanDocumentKey] = DocumentIdentity(doc);
-            }
+            var target = tool == "close_document"
+                ? FindDocument(app, Str(args, "document"))
+                : app.ActiveUIDocument?.Document;
+            var plan = PrepareWriteOnUiThreadCore(app, tool, args, target);
+            if (plan != null)
+                _writeTargets.Add(plan, new WriteTarget(tool, target));
             return plan;
         }
 
-        private RevitWritePlan PrepareWriteOnUiThreadCore(UIApplication app, string tool, JObject args)
+        private WriteTarget RequireWriteTarget(UIApplication app, string tool, RevitWritePlan plan)
+        {
+            if (plan == null || !_writeTargets.TryGetValue(plan, out var target) || target.Tool != tool)
+                throw new ToolFailure("No matching prepared write plan was provided.");
+
+            var document = target.Document;
+            if (document != null && !document.IsValidObject)
+                throw new ToolFailure("The document was closed after the change plan was prepared.");
+            if (tool != "close_document" && !Equals(document, app.ActiveUIDocument?.Document))
+                throw new ToolFailure("The active document changed after the change plan was prepared.");
+            return target;
+        }
+
+        private RevitWritePlan PrepareWriteOnUiThreadCore(UIApplication app, string tool, JObject args, Document target)
         {
             switch (tool)
             {
@@ -374,7 +276,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 case "open_document": return PrepareOpenDocument(app, args);
                 case "save_document": return PrepareSaveDocument(app, args);
                 case "save_document_as": return PrepareSaveDocumentAs(app, args);
-                case "close_document": return PrepareCloseDocument(app, args);
+                case "close_document": return PrepareCloseDocument(target, args);
                 case "sync_with_central": return PrepareSyncWithCentral(app, args);
                 case "export_document": return PrepareExportDocument(app, args);
                 case "purge_unused": return PreparePurgeUnused(app, args);
@@ -401,10 +303,9 @@ namespace RevitIntelligentChat.Plugin.Revit
 
         private JObject ApplyWriteOnUiThread(UIApplication app, string tool, RevitWritePlan plan, CancellationToken ct)
         {
-            if (plan == null)
-                throw new ToolFailure("No write plan provided.");
+            ct.ThrowIfCancellationRequested();
+            var target = RequireWriteTarget(app, tool, plan);
             var payload = plan.Payload ?? new JObject();
-            ResolvePlanDocument(app, payload, tool != "close_document");
             switch (tool)
             {
                 case "set_parameters": return ApplyParameterItems(app, payload);
@@ -502,7 +403,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 case "open_document": return ApplyOpenDocument(app, payload);
                 case "save_document": return ApplySaveDocument(app, payload);
                 case "save_document_as": return ApplySaveDocumentAs(app, payload);
-                case "close_document": return ApplyCloseDocument(app, payload);
+                case "close_document": return ApplyCloseDocument(app, payload, target);
                 case "sync_with_central": return ApplySyncWithCentral(app, payload);
                 case "export_document": return ApplyExportDocument(app, payload);
                 case "purge_unused": return ApplyPurgeUnused(app, payload);

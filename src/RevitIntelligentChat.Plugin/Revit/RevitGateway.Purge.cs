@@ -82,26 +82,37 @@ namespace RevitIntelligentChat.Plugin.Revit
             return vt != ViewType.ProjectBrowser && vt != ViewType.SystemBrowser && vt != ViewType.Internal && vt != ViewType.Report;
         }
 
-        private static void AddOverrideGraphicPatterns(OverrideGraphicSettings ogs, bool fill, HashSet<long> referenced)
+        private sealed class PurgePatternReferences
+        {
+            public readonly HashSet<long> Fill = new HashSet<long>();
+            public readonly HashSet<long> Line = new HashSet<long>();
+        }
+
+        private static void AddOverrideGraphicPatterns(OverrideGraphicSettings ogs, HashSet<long> fill, HashSet<long> line)
         {
             if (ogs == null) return;
-            if (fill)
+            if (fill != null)
             {
-                try { AddPatternId(referenced, ogs.SurfaceForegroundPatternId); } catch (Exception) { }
-                try { AddPatternId(referenced, ogs.SurfaceBackgroundPatternId); } catch (Exception) { }
-                try { AddPatternId(referenced, ogs.CutForegroundPatternId); } catch (Exception) { }
-                try { AddPatternId(referenced, ogs.CutBackgroundPatternId); } catch (Exception) { }
+                try { AddPatternId(fill, ogs.SurfaceForegroundPatternId); } catch (Exception) { }
+                try { AddPatternId(fill, ogs.SurfaceBackgroundPatternId); } catch (Exception) { }
+                try { AddPatternId(fill, ogs.CutForegroundPatternId); } catch (Exception) { }
+                try { AddPatternId(fill, ogs.CutBackgroundPatternId); } catch (Exception) { }
             }
-            else
+            if (line != null)
             {
-                try { AddPatternId(referenced, ogs.ProjectionLinePatternId); } catch (Exception) { }
-                try { AddPatternId(referenced, ogs.CutLinePatternId); } catch (Exception) { }
+                try { AddPatternId(line, ogs.ProjectionLinePatternId); } catch (Exception) { }
+                try { AddPatternId(line, ogs.CutLinePatternId); } catch (Exception) { }
             }
         }
 
-        /// <summary>Collects fill or line patterns referenced by view filters, category overrides in views (including templates) and element overrides in views.</summary>
-        private static void AddViewOverridePatternReferences(Document doc, bool fill, HashSet<long> referenced)
+        /// <summary>
+        /// Collects fill and line patterns referenced by view filters, category overrides in views (including templates)
+        /// and element overrides in views. Both pattern sets are gathered in one pass so targets=all does not scan
+        /// every view twice.
+        /// </summary>
+        private static PurgePatternReferences CollectViewOverridePatternReferences(Document doc)
         {
+            var result = new PurgePatternReferences();
             var categoryIds = PurgeCategoryIds(doc);
             var views = new FilteredElementCollector(doc).OfClass(typeof(View)).Cast<View>().ToList();
             foreach (var v in views)
@@ -111,14 +122,14 @@ namespace RevitIntelligentChat.Plugin.Revit
                 {
                     foreach (var fid in v.GetFilters())
                     {
-                        try { AddOverrideGraphicPatterns(v.GetFilterOverrides(fid), fill, referenced); } catch (Exception) { }
+                        try { AddOverrideGraphicPatterns(v.GetFilterOverrides(fid), result.Fill, result.Line); } catch (Exception) { }
                     }
                 }
                 catch (Exception) { }
                 // Category overrides: scan all project categories (values are defaults for categories without overrides).
                 foreach (var cid in categoryIds)
                 {
-                    try { AddOverrideGraphicPatterns(v.GetCategoryOverrides(cid), fill, referenced); } catch (Exception) { }
+                    try { AddOverrideGraphicPatterns(v.GetCategoryOverrides(cid), result.Fill, result.Line); } catch (Exception) { }
                 }
                 // Element overrides: only non-template views keep per-element overrides; collect visible elements on demand.
                 if (v.IsTemplate) continue;
@@ -127,9 +138,10 @@ namespace RevitIntelligentChat.Plugin.Revit
                 catch (Exception) { continue; }
                 foreach (var eid in elementIds)
                 {
-                    try { AddOverrideGraphicPatterns(v.GetElementOverrides(eid), fill, referenced); } catch (Exception) { }
+                    try { AddOverrideGraphicPatterns(v.GetElementOverrides(eid), result.Fill, result.Line); } catch (Exception) { }
                 }
             }
+            return result;
         }
 
         private static void AddTypeOrFamilyReference(Document doc, HashSet<long> used, ElementId id, int depth = 0)
@@ -225,8 +237,39 @@ namespace RevitIntelligentChat.Plugin.Revit
             return target == "types" || target == "materials" || target == "fillPatterns" || target == "linePatterns" || target == "viewTemplates";
         }
 
-        private static List<Element> PurgeCandidates(Document doc, string target, HashSet<long> revitUnused = null)
+        private static List<Element> PurgeRevitUnusedCandidates(Document doc, string target, HashSet<long> revitUnused)
         {
+            var list = new List<Element>();
+            switch (target)
+            {
+                case "types":
+                    foreach (FamilySymbol e in new FilteredElementCollector(doc).OfClass(typeof(FamilySymbol)).Cast<FamilySymbol>().OrderBy(t => t.Name))
+                        if (revitUnused.Contains(IdValue(e.Id))) list.Add(e);
+                    break;
+                case "materials":
+                    foreach (Material e in new FilteredElementCollector(doc).OfClass(typeof(Material)).Cast<Material>().OrderBy(m => m.Name))
+                        if (revitUnused.Contains(IdValue(e.Id))) list.Add(e);
+                    break;
+                case "fillPatterns":
+                    foreach (FillPatternElement e in new FilteredElementCollector(doc).OfClass(typeof(FillPatternElement)).Cast<FillPatternElement>().OrderBy(f => f.Name))
+                        if (revitUnused.Contains(IdValue(e.Id))) list.Add(e);
+                    break;
+                case "linePatterns":
+                    foreach (LinePatternElement e in new FilteredElementCollector(doc).OfClass(typeof(LinePatternElement)).Cast<LinePatternElement>().OrderBy(l => l.Name))
+                        if (revitUnused.Contains(IdValue(e.Id))) list.Add(e);
+                    break;
+                case "viewTemplates":
+                    foreach (View e in new FilteredElementCollector(doc).OfClass(typeof(View)).Cast<View>().Where(v => v.IsTemplate).OrderBy(v => v.Name))
+                        if (revitUnused.Contains(IdValue(e.Id))) list.Add(e);
+                    break;
+            }
+            return list;
+        }
+
+        private static List<Element> PurgeCandidates(Document doc, string target, HashSet<long> revitUnused = null, PurgePatternReferences patternRefs = null)
+        {
+            if (revitUnused != null && PurgeTargetUsesRevitUnused(target))
+                return PurgeRevitUnusedCandidates(doc, target, revitUnused);
             var list = new List<Element>();
             switch (target)
             {
@@ -377,7 +420,8 @@ namespace RevitIntelligentChat.Plugin.Revit
                             catch (Exception) { }
                         }
 #endif
-                        AddViewOverridePatternReferences(doc, true, referenced);
+                        if (patternRefs == null) patternRefs = CollectViewOverridePatternReferences(doc);
+                        referenced.UnionWith(patternRefs.Fill);
                         foreach (FillPatternElement fpe in new FilteredElementCollector(doc).OfClass(typeof(FillPatternElement)).Cast<FillPatternElement>().OrderBy(f => f.Name))
                         {
                             if (!referenced.Contains(IdValue(fpe.Id))) list.Add(fpe);
@@ -399,7 +443,8 @@ namespace RevitIntelligentChat.Plugin.Revit
                         {
                             if (doc.GetElement(MakeId(id)) is LinePatternElement) referenced.Add(id);
                         }
-                        AddViewOverridePatternReferences(doc, false, referenced);
+                        if (patternRefs == null) patternRefs = CollectViewOverridePatternReferences(doc);
+                        referenced.UnionWith(patternRefs.Line);
                         foreach (LinePatternElement lpe in new FilteredElementCollector(doc).OfClass(typeof(LinePatternElement)).Cast<LinePatternElement>().OrderBy(l => l.Name))
                         {
                             if (!referenced.Contains(IdValue(lpe.Id))) list.Add(lpe);
@@ -483,10 +528,10 @@ namespace RevitIntelligentChat.Plugin.Revit
                     break;
                 }
             }
-            if (revitUnused != null && PurgeTargetUsesRevitUnused(target))
-                list = list.Where(e => revitUnused.Contains(IdValue(e.Id))).ToList();
             return list;
         }
+
+        private const int PurgeCardPreviewLimit = 25;
 
         private RevitWritePlan PreparePurgeUnused(UIApplication app, JObject args)
         {
@@ -518,15 +563,22 @@ namespace RevitIntelligentChat.Plugin.Revit
 #if REVIT2024_OR_LATER
             if (targets.Any(PurgeTargetUsesRevitUnused)) revitUnused = TryGetRevitUnused(doc);
 #endif
+            // On Revit 2020-2023 (or if Revit's unused list is unavailable) scan view overrides once for both
+            // fill and line pattern targets instead of rescanning all views for each target.
+            PurgePatternReferences patternRefs = null;
+            if (revitUnused == null && (targets.Contains("fillPatterns") || targets.Contains("linePatterns")))
+                patternRefs = CollectViewOverridePatternReferences(doc);
             var payload = new JObject();
             var lines = new List<string>();
             var total = 0;
             foreach (var target in targets)
             {
-                var candidates = PurgeCandidates(doc, target, revitUnused);
+                var candidates = PurgeCandidates(doc, target, revitUnused, patternRefs);
                 payload[target] = ToJArray(candidates.Select(e => IdValue(e.Id)));
                 total += candidates.Count;
-                lines.Add(target + ": " + candidates.Count + (candidates.Count == 0 ? "" : " — " + string.Join(", ", candidates.Select(e => ElementLabelForPurge(doc, e)))));
+                var preview = candidates.Take(PurgeCardPreviewLimit).Select(e => ElementLabelForPurge(doc, e)).ToList();
+                var suffix = candidates.Count > PurgeCardPreviewLimit ? ", … and " + (candidates.Count - PurgeCardPreviewLimit) + " more" : "";
+                lines.Add(target + ": " + candidates.Count + (candidates.Count == 0 ? "" : " — " + string.Join(", ", preview) + suffix));
             }
             if (total == 0)
                 return Plan("Purge unused assets", new[] { "No unused assets found for: " + string.Join(", ", targets) }, new JObject(), "No unused assets found for the selected targets (" + string.Join(", ", targets) + ").");

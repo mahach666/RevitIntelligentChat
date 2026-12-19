@@ -768,8 +768,12 @@ namespace RevitIntelligentChat.Plugin.Revit
                         }
                         var copyFailures = new List<string>();
                         var copied = ApplyRoomParameters(room, snapshots, copyFailures);
+                        // NewRoom regenerates the document, but regenerate explicitly before reading Area/boundaries
+                        // so the placed check does not depend on Revit's lazy regeneration timing.
+                        doc.Regenerate();
                         var info = RoomDiagnosticsJson(room);
-                        if (!(info["placed"] != null && (bool)info["placed"]))
+                        var placed = info["placed"] != null && (bool)info["placed"];
+                        if (RevitToolLogic.ShouldRollbackRoomReplacement(placed))
                             throw new ToolFailure("Replacement room is not placed at the specified point (point is outside enclosed boundaries or walls have gaps). The existing room was kept; add/fix walls and room separation lines, then retry.");
                         foreach (var failure in copyFailures) roomWarnings.Add("parameter " + failure);
                         sub.Commit();

@@ -187,6 +187,7 @@ namespace RevitIntelligentChat.Core.Revit
             "rebuild_piping_systems", "rebuild_curtain_grids", "rebuild_roof_curtain_grids", "recreate_group_type_definitions", "repair_rooms",
             "manage_curtain_mullions", "manage_view_templates", "manage_color_fill_schemes",
             "manage_project_location", "manage_stairs_types", "manage_phases",
+            "manage_patterns", "manage_graphics_styles", "set_project_units", "manage_appearance_assets",
         };
 
         public static bool AlwaysAsksConfirmation(string tool) => AlwaysConfirmed.Contains(tool);

@@ -132,6 +132,158 @@ namespace RevitIntelligentChat.Plugin.Revit
 
         // ---- manage_patterns ----
 
+        private sealed class FillPatternReferenceReport
+        {
+            public int Count;
+            public readonly List<string> Examples = new List<string>();
+            private readonly HashSet<string> _seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            public void Add(string label)
+            {
+                if (string.IsNullOrWhiteSpace(label)) return;
+                Count++;
+                if (Examples.Count < 8 && _seen.Add(label)) Examples.Add(label);
+            }
+        }
+
+        private static FillPatternElement FindFillPatternElementByName(Document doc, string name)
+        {
+            return new FilteredElementCollector(doc).OfClass(typeof(FillPatternElement)).Cast<FillPatternElement>()
+                .FirstOrDefault(e => string.Equals(e.Name ?? "", name, StringComparison.OrdinalIgnoreCase));
+        }
+
+        private static bool PatternIdIs(ElementId id, long targetValue)
+        {
+            return id != null && id != ElementId.InvalidElementId && IdValue(id) == targetValue;
+        }
+
+        private static bool OverrideUsesFillPattern(OverrideGraphicSettings ogs, long patternIdValue)
+        {
+            if (ogs == null) return false;
+            try { if (PatternIdIs(ogs.SurfaceForegroundPatternId, patternIdValue)) return true; } catch (Exception) { }
+            try { if (PatternIdIs(ogs.SurfaceBackgroundPatternId, patternIdValue)) return true; } catch (Exception) { }
+            try { if (PatternIdIs(ogs.CutForegroundPatternId, patternIdValue)) return true; } catch (Exception) { }
+            try { if (PatternIdIs(ogs.CutBackgroundPatternId, patternIdValue)) return true; } catch (Exception) { }
+            return false;
+        }
+
+        /// <summary>
+        /// Finds references to a fill pattern that would be lost if the pattern were deleted and recreated
+        /// with another target: materials, filled region types, color fill schemes, element parameters and
+        /// view filter/category/element overrides.
+        /// </summary>
+        private static FillPatternReferenceReport FindFillPatternReferences(Document doc, ElementId patternId)
+        {
+            var report = new FillPatternReferenceReport();
+            var idVal = IdValue(patternId);
+            if (idVal == 0) return report;
+            foreach (Material mat in new FilteredElementCollector(doc).OfClass(typeof(Material)).Cast<Material>())
+            {
+                try
+                {
+                    var name = mat.Name ?? "";
+                    if (PatternIdIs(mat.SurfaceForegroundPatternId, idVal)) report.Add("material «" + name + "» (surface foreground)");
+                    if (PatternIdIs(mat.SurfaceBackgroundPatternId, idVal)) report.Add("material «" + name + "» (surface background)");
+                    if (PatternIdIs(mat.CutForegroundPatternId, idVal)) report.Add("material «" + name + "» (cut foreground)");
+                    if (PatternIdIs(mat.CutBackgroundPatternId, idVal)) report.Add("material «" + name + "» (cut background)");
+                }
+                catch (Exception) { }
+            }
+            foreach (FilledRegionType frt in new FilteredElementCollector(doc).OfClass(typeof(FilledRegionType)).Cast<FilledRegionType>())
+            {
+                try
+                {
+                    var name = frt.Name ?? "";
+                    if (PatternIdIs(frt.ForegroundPatternId, idVal)) report.Add("filled region type «" + name + "» (foreground)");
+                    if (PatternIdIs(frt.BackgroundPatternId, idVal)) report.Add("filled region type «" + name + "» (background)");
+                }
+                catch (Exception) { }
+            }
+#if REVIT2022_OR_LATER
+            foreach (ColorFillScheme scheme in new FilteredElementCollector(doc).OfClass(typeof(ColorFillScheme)).Cast<ColorFillScheme>())
+            {
+                try
+                {
+                    foreach (var entry in scheme.GetEntries() ?? new List<ColorFillSchemeEntry>())
+                    {
+                        if (entry != null && PatternIdIs(entry.FillPatternId, idVal))
+                        {
+                            report.Add("color fill scheme «" + (scheme.Name ?? "") + "»");
+                            break;
+                        }
+                    }
+                }
+                catch (Exception) { }
+            }
+#endif
+            var allElements = new FilteredElementCollector(doc).WhereElementIsNotElementType().ToElements()
+                .Concat(new FilteredElementCollector(doc).WhereElementIsElementType().ToElements()).ToList();
+            foreach (var e in allElements)
+            {
+                if (e == null) continue;
+                try
+                {
+                    foreach (Parameter p in e.Parameters)
+                    {
+                        if (p == null || p.StorageType != StorageType.ElementId) continue;
+                        if (!PatternIdIs(p.AsElementId(), idVal)) continue;
+                        report.Add("element #" + IdValue(e.Id) + " " + (SafeName(e) ?? "") + " parameter «" + (p.Definition != null ? p.Definition.Name : "") + "»");
+                    }
+                }
+                catch (Exception) { }
+            }
+            var categoryIds = PurgeCategoryIds(doc);
+            foreach (View v in new FilteredElementCollector(doc).OfClass(typeof(View)).Cast<View>())
+            {
+                if (v == null || !PurgeViewSupportsGraphicOverrides(v)) continue;
+                var viewName = v.Name ?? "";
+                try
+                {
+                    foreach (var fid in v.GetFilters())
+                    {
+                        try { if (OverrideUsesFillPattern(v.GetFilterOverrides(fid), idVal)) report.Add("view «" + viewName + "» filter override"); } catch (Exception) { }
+                    }
+                }
+                catch (Exception) { }
+                foreach (var cid in categoryIds)
+                {
+                    try
+                    {
+                        if (OverrideUsesFillPattern(v.GetCategoryOverrides(cid), idVal))
+                        {
+                            report.Add("view «" + viewName + "» category override");
+                            break;
+                        }
+                    }
+                    catch (Exception) { }
+                }
+                if (v.IsTemplate) continue;
+                List<ElementId> elementIds;
+                try { elementIds = new FilteredElementCollector(doc, v.Id).WhereElementIsNotElementType().ToElementIds().ToList(); }
+                catch (Exception) { continue; }
+                foreach (var eid in elementIds)
+                {
+                    try
+                    {
+                        if (OverrideUsesFillPattern(v.GetElementOverrides(eid), idVal))
+                        {
+                            report.Add("view «" + viewName + "» element override");
+                            break;
+                        }
+                    }
+                    catch (Exception) { }
+                }
+            }
+            return report;
+        }
+
+        private static string FillPatternReferenceMessage(string name, FillPatternElement existing, FillPatternReferenceReport report)
+        {
+            return "Fill pattern «" + name + "» (#" + IdValue(existing.Id) + ") is used by " + report.Count + " reference(s): "
+                + string.Join("; ", report.Examples) + (report.Count > report.Examples.Count ? "; ..." : "")
+                + ". Changing its target would recreate the pattern and lose these references, so it was not changed. Clear these references or create a pattern with another name and reassign them first.";
+        }
+
         private RevitWritePlan PrepareManagePatterns(UIApplication app, JObject args)
         {
             var doc = RequireDoc(app);
@@ -184,8 +336,25 @@ namespace RevitIntelligentChat.Plugin.Revit
                     ["shiftMm"] = shift,
                 };
                 if (spacing2.HasValue) entry["spacing2Mm"] = spacing2.Value;
+                var existing = FindFillPatternElementByName(doc, name);
+                var actionNote = "";
+                if (existing == null)
+                {
+                    actionNote = " — new pattern";
+                }
+                else
+                {
+                    var current = existing.GetFillPattern();
+                    if (current != null && !current.Target.Equals(target))
+                    {
+                        var references = FindFillPatternReferences(doc, existing.Id);
+                        if (references.Count > 0) throw new ToolFailure(FillPatternReferenceMessage(name, existing, references));
+                        actionNote = " — target change " + current.Target + " → " + target + ": recreated (no references; rollback restores the original on failure)";
+                    }
+                    else actionNote = " — updates existing pattern";
+                }
                 fillPatterns.Add(entry);
-                lines.Add("Fill pattern «" + name + "» (" + target + ", " + orientation + "): angle " + angle.ToString("0.###", CultureInfo.InvariantCulture) + "°, spacing " + spacing1.ToString("0.###", CultureInfo.InvariantCulture) + " mm" + (spacing2.HasValue ? " × " + spacing2.Value.ToString("0.###", CultureInfo.InvariantCulture) + " mm" : "") + (Math.Abs(shift) > 1e-9 ? ", shift " + shift.ToString("0.###", CultureInfo.InvariantCulture) + " mm" : ""));
+                lines.Add("Fill pattern «" + name + "» (" + target + ", " + orientation + "): angle " + angle.ToString("0.###", CultureInfo.InvariantCulture) + "°, spacing " + spacing1.ToString("0.###", CultureInfo.InvariantCulture) + " mm" + (spacing2.HasValue ? " × " + spacing2.Value.ToString("0.###", CultureInfo.InvariantCulture) + " mm" : "") + (Math.Abs(shift) > 1e-9 ? ", shift " + shift.ToString("0.###", CultureInfo.InvariantCulture) + " mm" : "") + actionNote);
             }
             if (linePatterns.Count == 0 && fillPatterns.Count == 0)
                 throw new ToolFailure("No patterns specified (linePatterns or fillPatterns).");
@@ -265,13 +434,19 @@ namespace RevitIntelligentChat.Plugin.Revit
                                 pattern.SetFillGrid(gi, grid);
                             }
                         }
-                        var existing = new FilteredElementCollector(doc).OfClass(typeof(FillPatternElement)).Cast<FillPatternElement>().FirstOrDefault(e => string.Equals(e.Name ?? "", name, StringComparison.OrdinalIgnoreCase));
+                        var existing = FindFillPatternElementByName(doc, name);
                         var updated = existing != null;
                         if (existing != null)
                         {
                             var current = existing.GetFillPattern();
                             if (current != null && !current.Target.Equals(target))
                             {
+                                var references = FindFillPatternReferences(doc, existing.Id);
+                                if (references.Count > 0)
+                                {
+                                    problems.Add(new JObject { ["kind"] = "fillPattern", ["name"] = name, ["reason"] = FillPatternReferenceMessage(name, existing, references) });
+                                    continue;
+                                }
                                 // Revit does not allow changing the target of an existing pattern in place.
                                 // Replace it atomically: delete the old pattern and create the new one (same name)
                                 // inside a subtransaction; on any failure roll back so the existing pattern is kept.

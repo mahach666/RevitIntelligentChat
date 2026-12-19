@@ -407,15 +407,16 @@ namespace RevitIntelligentChat.Plugin.Revit
                             row["created"] = createdIds.Count;
                             row["createdIds"] = new JArray(createdIds);
                             if (errorsList.Count > 0) row["errors"] = new JArray(errorsList.Distinct().Take(5));
-                            if (replaceExisting && existingCount > 0 && createdIds.Count == 0)
+                            if (RevitToolLogic.ShouldRollbackMullionReplacement(replaceExisting, existingCount, createdIds.Count))
                             {
-                                // Atomic replacement: roll back deletions and partial adds so the existing mullions remain.
+                                // Atomic replacement: roll back deletions and partial adds so the existing mullions remain
+                                // whenever fewer replacements were created than existed (including zero).
                                 if (sub.GetStatus() == TransactionStatus.Started) sub.RollBack();
                                 sub = null;
                                 row["removed"] = 0;
                                 row["restoredExisting"] = existingCount;
                                 row["ok"] = false;
-                                var reason = "No replacement mullions were created; the existing mullions were restored." + (errorsList.Count > 0 ? " " + errorsList[0] : "");
+                                var reason = "Replacement created fewer mullions than existed (" + createdIds.Count + " of " + existingCount + "); the existing mullions were restored." + (errorsList.Count > 0 ? " " + errorsList[0] : "");
                                 row["error"] = reason;
                                 problems.Add(new JObject { ["hostId"] = item["hostId"], ["reason"] = reason });
                                 rows.Add(row);

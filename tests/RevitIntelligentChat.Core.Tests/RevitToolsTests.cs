@@ -744,7 +744,7 @@ namespace RevitIntelligentChat.Core.Tests
             Assert.True(RevitTools.AlwaysAsksConfirmation("manage_curtain_mullions"));
             Assert.True(RevitTools.AlwaysAsksConfirmation("create_title_block"));
             Assert.True(RevitTools.AlwaysAsksConfirmation("manage_view_templates"));
-            foreach (var name in new[] { "manage_project_location", "manage_stairs_types", "manage_phases" })
+            foreach (var name in new[] { "manage_project_location", "manage_stairs_types", "manage_phases", "manage_patterns", "manage_graphics_styles", "set_project_units", "manage_appearance_assets" })
                 Assert.True(RevitTools.AlwaysAsksConfirmation(name), name);
             foreach (var field in new[] { "siteId", "siteName", "latitudeDeg", "longitudeDeg", "timeZone", "placeName" })
                 Assert.Contains(field, props("manage_project_location"));
@@ -757,9 +757,31 @@ namespace RevitIntelligentChat.Core.Tests
             Assert.Contains("key schedules", byName["purge_unused"].Description);
             Assert.Contains("Document.GetUnusedElements", byName["purge_unused"].Description);
             Assert.Contains("cascade", byName["purge_unused"].Description);
+            Assert.Contains("25 names", byName["purge_unused"].Description);
             Assert.Contains("rolls back", byName["repair_rooms"].Description);
-            Assert.Contains("atomically", byName["manage_patterns"].Description);
+            Assert.Contains("no references", byName["manage_patterns"].Description);
+            Assert.Contains("Always confirmed with a card", byName["manage_patterns"].Description);
             Assert.Contains("replaceEntries=false", byName["manage_color_fill_schemes"].Description);
+        }
+
+        [Fact]
+        public void RevitToolLogic_EntryMergeAndRollbackDecisions()
+        {
+            var existing = new[] { "Bath", "Bedroom", "Unused" };
+            var incoming = new HashSet<string> { "Bath" };
+            Assert.Equal(new[] { 1, 2 }, RevitToolLogic.PreserveExistingEntryIndexes(existing, incoming, false));
+            Assert.Empty(RevitToolLogic.PreserveExistingEntryIndexes(existing, incoming, true));
+            Assert.Equal(new[] { 0, 1, 2 }, RevitToolLogic.PreserveExistingEntryIndexes(existing, new HashSet<string>(), false));
+            Assert.Equal(new[] { 2 }, RevitToolLogic.PreserveExistingEntryIndexes(new List<string> { null, "A", "B" }, new[] { "A" }, false));
+            Assert.Empty(RevitToolLogic.PreserveExistingEntryIndexes<string>(null, incoming, false));
+
+            Assert.True(RevitToolLogic.ShouldRollbackMullionReplacement(true, 4, 0));
+            Assert.True(RevitToolLogic.ShouldRollbackMullionReplacement(true, 4, 3));
+            Assert.False(RevitToolLogic.ShouldRollbackMullionReplacement(true, 4, 4));
+            Assert.False(RevitToolLogic.ShouldRollbackMullionReplacement(false, 4, 0));
+            Assert.False(RevitToolLogic.ShouldRollbackMullionReplacement(true, 0, 0));
+            Assert.True(RevitToolLogic.ShouldRollbackRoomReplacement(false));
+            Assert.False(RevitToolLogic.ShouldRollbackRoomReplacement(true));
         }
 
         [Fact]

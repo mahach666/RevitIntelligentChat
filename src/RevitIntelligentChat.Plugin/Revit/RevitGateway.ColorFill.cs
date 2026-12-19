@@ -284,11 +284,14 @@ namespace RevitIntelligentChat.Plugin.Revit
                         {
                             // Keep unlisted existing entries: SetEntries removes unused entries that are not in the input,
                             // so pass copies of all existing entries that were not specified.
-                            foreach (var old in oldEntries)
+                            var oldKeys = new List<string>();
+                            foreach (var old in oldEntries) oldKeys.Add(old == null ? null : valueKey(old));
+                            foreach (var preserveIndex in RevitToolLogic.PreserveExistingEntryIndexes(oldKeys, inputKeys, replaceEntries))
                             {
+                                var old = oldEntries[preserveIndex];
                                 if (old == null) continue;
-                                var key = valueKey(old);
-                                if (string.IsNullOrEmpty(key) || key == "?" || inputKeys.Contains(key)) continue;
+                                var key = oldKeys[preserveIndex];
+                                if (string.IsNullOrEmpty(key) || key == "?") continue;
                                 try
                                 {
                                     var copy = new ColorFillSchemeEntry(scheme.StorageType);

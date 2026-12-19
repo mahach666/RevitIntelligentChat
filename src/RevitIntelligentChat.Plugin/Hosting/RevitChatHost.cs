@@ -4,6 +4,7 @@ using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
 using NetIntelligentChat.Core.Host;
 using NetIntelligentChat.Core.Localization;
+using NetIntelligentChat.Core.Tools;
 using NetIntelligentChat.Wpf.Hosting;
 using RevitIntelligentChat.Core.Revit;
 using RevitIntelligentChat.Plugin.Entry;
@@ -81,14 +82,14 @@ namespace RevitIntelligentChat.Plugin.Hosting
                 .Surface(_surface)
                 .HostTheme(RevitTheme.PrefersDark)
                 .HostLanguage(() => RevitLanguage.Current(uiApp))
-                .Tools(services => new RevitTools(
+                .Tools(services => new CodeModeToolProvider(new RevitTools(
                     new RevitGateway(_executor),
                     services.Confirmations,
                     services.Mode,
                     services.Log,
                     null,
                     services.IsToolGroupEnabled,
-                    services.FilePolicy))
+                    services.FilePolicy)))
                 .Defaults(RevitDefaults.FirstRun)
                 .StandardModules();
 #if NIC_ENGINES

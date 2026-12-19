@@ -6,8 +6,8 @@ using System.Reflection;
 namespace RevitIntelligentChat.Plugin.Hosting
 {
     /// <summary>
-    /// Loads the libraries embedded in the assembly (Newtonsoft.Json 13, ProtectedData) when the environment does not provide a suitable version.
-    /// Revit 2020–2022 ships with Newtonsoft.Json 9–11, while the chat needs 13.x; the resource is picked up when the loader misses.
+    /// Loads the libraries embedded in the assembly (Newtonsoft.Json 13, Jint + Acornima for Code Mode, ProtectedData) when the environment does not provide a suitable version.
+    /// Revit 2020-2022 ships with Newtonsoft.Json 9-11, while the chat needs 13.x; the resource is picked up when the loader misses.
     /// </summary>
     internal static class EmbeddedLibraries
     {

@@ -804,10 +804,12 @@ namespace RevitIntelligentChat.Plugin.Revit
             var items = (payload["placements"] as JArray) ?? new JArray();
             var created = new JArray();
             var problems = new JArray();
+            var autoWarnings = new List<string>();
+            var autoSlots = new Dictionary<long, int>();
+            var affectedSheets = new HashSet<long>();
             List<string> warnings;
             InTransaction(doc, "RevitIntelligentChat: place schedules on sheets", () =>
             {
-                var autoIndex = 0;
                 foreach (JObject item in items)
                 {
                     try
@@ -820,16 +822,38 @@ namespace RevitIntelligentChat.Plugin.Revit
                             problems.Add(new JObject { ["sheetId"] = sheetId, ["reason"] = "sheet or schedule not found" });
                             continue;
                         }
+                        var bounds = SheetViewportBounds(doc, sheet);
                         XYZ point;
                         if (item["point"] != null && item["point"].Type != JTokenType.Null)
                             point = ToXyz(item["point"]);
                         else
                         {
-                            point = new XYZ(FromMm(20), FromMm(250) - autoIndex * FromMm(80), 0);
-                            autoIndex++;
+                            int slot;
+                            if (!autoSlots.TryGetValue(sheetId, out slot))
+                            {
+                                slot = 0;
+                                try { slot = new FilteredElementCollector(doc, sheet.Id).OfClass(typeof(ScheduleSheetInstance)).GetElementCount(); } catch (Exception) { }
+                            }
+                            var margin = FromMm(10);
+                            var colStep = FromMm(120);
+                            var rowStep = FromMm(80);
+                            var minX = bounds.Min.X + margin;
+                            var maxX = bounds.Max.X - margin;
+                            var minY = bounds.Min.Y + margin;
+                            var maxY = bounds.Max.Y - margin;
+                            var cols = Math.Max(1, (int)Math.Floor((maxX - minX) / colStep) + 1);
+                            var rows = Math.Max(1, (int)Math.Floor((maxY - minY) / rowStep) + 1);
+                            var col = slot % cols;
+                            var row = (slot / cols) % rows;
+                            if (slot >= cols * rows)
+                                autoWarnings.Add("No free auto-placement slot left on sheet " + sheet.SheetNumber + " for schedule '" + (schedule.Name ?? "") + "'");
+                            point = new XYZ(Math.Min(maxX, minX + col * colStep), Math.Max(minY, maxY - row * rowStep), 0);
+                            autoSlots[sheetId] = slot + 1;
                         }
                         var instance = ScheduleSheetInstance.Create(doc, sheet.Id, schedule.Id, point);
                         if (instance != null)
+                        {
+                            affectedSheets.Add(sheetId);
                             created.Add(new JObject
                             {
                                 ["scheduleInstanceId"] = IdValue(instance.Id),
@@ -838,6 +862,20 @@ namespace RevitIntelligentChat.Plugin.Revit
                                 ["scheduleName"] = schedule.Name ?? "",
                                 ["point"] = PointJson(instance.Point),
                             });
+                            try
+                            {
+                                var bb = instance.get_BoundingBox(sheet);
+                                if (bb != null && bounds != null)
+                                {
+                                    var eps = 1e-4;
+                                    if (bb.Min.X < bounds.Min.X - eps || bb.Min.Y < bounds.Min.Y - eps || bb.Max.X > bounds.Max.X + eps || bb.Max.Y > bounds.Max.Y + eps)
+                                        autoWarnings.Add("Schedule '" + (schedule.Name ?? "") + "' on sheet " + sheet.SheetNumber + " extends outside the sheet bounds");
+                                }
+                            }
+                            catch (Exception)
+                            {
+                            }
+                        }
                         else
                             problems.Add(new JObject { ["sheetId"] = sheetId, ["scheduleId"] = IdValue(schedule.Id), ["reason"] = "Revit did not place the schedule on the sheet" });
                     }
@@ -848,9 +886,22 @@ namespace RevitIntelligentChat.Plugin.Revit
                 }
                 return 0;
             }, out warnings);
+            warnings = warnings ?? new List<string>();
+            warnings.AddRange(autoWarnings);
+            foreach (var sid in affectedSheets)
+            {
+                try
+                {
+                    var sheet = doc.GetElement(MakeId(sid)) as ViewSheet;
+                    if (sheet != null) warnings.AddRange(SheetLayoutWarnings(doc, sheet));
+                }
+                catch (Exception)
+                {
+                }
+            }
             var result = new JObject { ["applied"] = created.Count > 0, ["created"] = created };
             if (problems.Count > 0) result["problems"] = new JArray(problems.Take(50));
-            AddWarnings(result, warnings);
+            AddWarnings(result, warnings.Distinct().ToList());
             return result;
         }
     }

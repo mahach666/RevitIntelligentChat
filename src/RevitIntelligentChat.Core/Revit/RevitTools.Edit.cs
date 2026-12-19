@@ -442,7 +442,7 @@ namespace RevitIntelligentChat.Core.Revit
                 }, "members"));
 
             yield return GatewayWrite(g, "create_material",
-                "Create a material (or copy an existing one with duplicateFrom): name, colorR/colorG/colorB (0–255), transparency (0–100), shininess (0–100), smoothness (0–100), description. Returns the id of the created material.",
+                "Create a material (or copy an existing one with duplicateFrom): name, colorR/colorG/colorB (0–255), transparency (0–100), shininess (0–100), smoothness (0–100), description, materialClass, keywords, url. Pass materialClass and all descriptive fields when recreating project materials, and verify with list_materials. Returns the id of the created material.",
                 ToolArgs.Schema(new JObject
                 {
                     ["materials"] = Array(Object(new[]

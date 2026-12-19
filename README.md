@@ -2,7 +2,7 @@
 
 An AI agent for Autodesk Revit as a dockable panel: it sees the active model, searches and reads elements, changes parameters, and creates views, sheets, schedules, and engineering elements. Every change is shown in a confirmation card and executed in a single Revit transaction with result verification.
 
-The shared chat comes from `NetIntelligentChat.Sources` `0.1.12`, while the Revit layer (tools, Revit API gateway, profile, and localization) is implemented in this repository. Knowledge base integration is supported through NetIntelligentChat MCP extensions (EzRag).
+The shared chat comes from `NetIntelligentChat.Sources` `0.1.13`, while the Revit layer (tools, Revit API gateway, profile, and localization) is implemented in this repository. Knowledge base integration is supported through NetIntelligentChat MCP extensions (EzRag).
 
 [![CI](https://github.com/mahach666/RevitIntelligentChat/actions/workflows/ci.yml/badge.svg)](https://github.com/mahach666/RevitIntelligentChat/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/mahach666/RevitIntelligentChat)](https://github.com/mahach666/RevitIntelligentChat/releases)
@@ -13,10 +13,11 @@ Documentation: https://mahach666.github.io/RevitIntelligentChat/
 ## Features
 
 - Dockable panel on the right in Revit (falls back to a separate window if registration fails), a **Chat with AI** button on the **RevitIntelligentChat** tab. Chat theme and language follow Revit by default.
-- **156 tools** in 8 groups: model reading, editing, documentation, families, analysis, MEP, links, document and files. Full catalog: [docs/tools.md](docs/tools.md).
+- **156 tools** in 8 groups: model reading, editing, documentation, families, analysis, MEP, links, document and files, exposed through Code Mode (`search` and `execute`) so only two tool definitions reach the model. Full catalog: [docs/tools.md](docs/tools.md).
 - **Project and family authoring**: create projects from Revit templates (`create_project`), set project information/title block fields (`set_project_info`), create custom families from any family template with parameters, formulas and solid/void geometry (`create_family`), place hosted families by `hostId`, control view crop boxes and dimension axes, format schedules (column widths, text styles, grid lines, itemization) and place schedules on sheets (`place_schedules_on_sheet`).
 - Access modes from NetIntelligentChat: "Read-only", "With confirmation" (default on first launch), "No confirmations" (enabled by the user in settings). Deletion, cleanup, destructive rebuilds, open/save/close, synchronization, file writes and export are always confirmed.
-- **External MCP for other agents**: an opt-in loopback HTTP endpoint (**Settings > Extensions > External MCP**, off by default, `http://127.0.0.1:37500/mcp`) exposes the same 156 tools to external MCP clients under the chat's access mode and confirmation cards; when switched on, it starts with Revit without opening the chat panel. Loopback is not authentication: any local process can call read tools while it is on (see [docs/security.md](docs/security.md)).
+- **Code Mode for the 156-tool catalog**: the agent and external MCP clients see only `search` (discover tool names, summaries, TypeScript-like signatures and schemas) and `execute` (run a JavaScript async arrow function in a local Jint sandbox calling `await tools.<name>(args)`). Tool calls stay serialized and go through the same access mode, confirmation cards, file policy, result sets and logging; writes still need confirmation.
+- **External MCP for other agents**: an opt-in loopback HTTP endpoint (**Settings > Extensions > External MCP**, off by default, `http://127.0.0.1:37500/mcp`) exposes `search` and `execute` over the same tools under the chat's access mode and confirmation cards; when switched on, it starts with Revit without opening the chat panel. Loopback is not authentication: any local process can call read tools while it is on (see [docs/security.md](docs/security.md)).
 - Large selections are returned as `sN` datasets: the model works with them via `set_view`, `set_transform`, `set_export`, without loading thousands of rows into context.
 - Element selection in the Revit window, temporary isolation, view graphics inspection (category/element/filter overrides and filter pass checks), copying filters between views, compound structure layers, and creation of interior room elevation views (North/West/South/East).
 - All Revit API operations run on the Revit UI thread via `ExternalEvent`.
@@ -29,7 +30,7 @@ Documentation: https://mahach666.github.io/RevitIntelligentChat/
 |---|---|
 | `src/RevitIntelligentChat.Core` | Core without Revit API: definition of 156 tools, schemas, groups, profile, system prompt, Russian localization, `IRevitGateway` contract |
 | `src/RevitIntelligentChat.Plugin` | Revit add-in: entry point, ribbon, panel, chat hosting, UI thread dispatcher, `RevitGateway` implementation |
-| `tests/RevitIntelligentChat.Core.Tests` | 21 unit tests for Core (xUnit, `net10.0`) |
+| `tests/RevitIntelligentChat.Core.Tests` | 29 unit tests for Core (xUnit, `net10.0`) |
 | `docs/` | Architecture, usage, security, testing, MCP research, and tool catalog |
 
 ## Build

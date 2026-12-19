@@ -22,7 +22,7 @@ namespace RevitIntelligentChat.Core.Revit
                 (args, ct) => ReadFromGateway("model_statistics", args, ct));
 
             yield return GatewayWrite(g, "manage_warnings",
-                "Clear model warnings (best-effort): action=clear runs a temporary SketchPlane transaction with FailureHandlingOptions/IFailuresPreprocessor.DeleteAllWarnings while suppressing warning dialogs; no existing model element is modified. Returns committed status and before/after/removed counts; warnings that Revit keeps posted before or outside the transaction may remain (persistent count and note are returned). All write transactions suppress warnings raised in their own transaction via IFailuresPreprocessor and report them as warnings in results.",
+                "Clear model warnings (best-effort): action=clear runs a temporary SketchPlane transaction with FailureHandlingOptions/IFailuresPreprocessor.DeleteAllWarnings while suppressing warning dialogs; no existing model element is modified. Returns committed status and before/after/removed counts; warnings that Revit keeps posted before or outside the transaction may remain (persistent count and note are returned). All write transactions suppress warnings raised in their own transaction via IFailuresPreprocessor and report them as warnings in results. Use only when the user explicitly asks to clear warnings; never use it to hide modeling errors?fix root causes first.",
                 ToolArgs.Schema(new JObject
                 {
                     ["action"] = Enum("Operation", "clear"),
@@ -118,7 +118,7 @@ namespace RevitIntelligentChat.Core.Revit
                 (args, ct) => ReadFromGateway("measure_distance", args, ct));
 
             yield return ReadTool(g, "analyze_sheet_layout",
-                "Sheet layout check: overlapping viewports, viewports outside the sheet, empty sheets, unplaced views. sheetId limits the check to one sheet; otherwise all sheets are checked. Returns a set sN: sheetId, sheetNumber, sheetName, issue, viewportId, viewId, detail.",
+                "Sheet layout check: overlapping viewports, viewports outside the sheet, empty sheets, unplaced views. sheetId limits the check to one sheet; otherwise all sheets are checked. Returns a set sN: sheetId, sheetNumber, sheetName, issue, viewportId, viewId, detail. Run after placing viewports/schedules and fix all overlaps and out-of-sheet placements before finishing.",
                 ToolArgs.Schema(new JObject
                 {
                     ["sheetId"] = Int("Sheet ElementId (optional)"),

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.0 - 2026-12-20
+
 - Issue #5 batch 3 (full-fidelity verification and family/type authoring, live-verified on Revit 2022): catalog now has **175 tools** in 8 groups.
   - Added `compare_models` (read): compares the active target document with another open project document (`otherDocument`, default the only other open project document) across project info/units/points/sites, phase names/order, levels, materials (class/color/transparency/shininess/smoothness/description/URL/appearance asset/patterns), family types with instance counts, category instance counts, views/view templates (type/scale/detail/discipline/template/phase/phase filter), sheets (title block, placed views, schedules), schedules (fields/field names/key/template), rooms (name/level/placed/area/perimeter) and warnings (counts by text). Optional `sections` filter and `maxRows` cap; returns a difference dataset (`section`, `change`, `key`, `field`, `source`, `target`) plus per-section source/target counts. The system prompt now directs agents to verify reconstructions with `compare_models`.
   - `manage_family_types`: added `action=update` and `values` object to set type parameter values after `duplicate`/`rename` or for `update` (validated in prepare; returns `valuesApplied`/problems); always confirmed.

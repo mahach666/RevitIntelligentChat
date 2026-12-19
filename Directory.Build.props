@@ -1,7 +1,7 @@
 <Project>
 
   <PropertyGroup>
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
     <!-- Shared chat version (NetIntelligentChat.Core and NetIntelligentChat.Sources packages on nuget.org): the same for all projects -->
     <NicVersion>0.1.13</NicVersion>
     <Authors>mahach666</Authors>

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Threading;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.DB.Architecture;
 using Autodesk.Revit.UI;
@@ -14,39 +15,33 @@ namespace RevitIntelligentChat.Plugin.Revit
 {
     internal sealed partial class RevitGateway
     {
-        private static readonly string[] FidelitySections = { "project", "phases", "levels", "materials", "families", "categories", "views", "sheets", "schedules", "rooms", "warnings" };
-
-        private sealed class FidelityDiffCollector
+        private sealed class FidelityInstanceIndex
         {
-            public readonly List<object[]> Rows = new List<object[]>();
-            public readonly JObject SectionStats = new JObject();
-            public readonly JObject SectionChanges = new JObject();
-            public int MaxRows;
-            public int TotalDifferences;
-
-            public FidelityDiffCollector(int maxRows)
-            {
-                MaxRows = maxRows;
-            }
-
-            public void Add(string section, string change, string key, string field, string source, string target)
-            {
-                TotalDifferences++;
-                var counts = SectionChanges[section] as JObject;
-                if (counts == null)
-                {
-                    counts = new JObject();
-                    SectionChanges[section] = counts;
-                }
-                counts[change] = (counts[change] != null ? (int)counts[change] : 0) + 1;
-                if (Rows.Count < MaxRows)
-                    Rows.Add(new object[] { section, change, key ?? "", field ?? "", source ?? "", target ?? "" });
-            }
+            public readonly Dictionary<long, int> TypeCounts = new Dictionary<long, int>();
+            public readonly Dictionary<string, int> CategoryCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+            public readonly List<string> Errors = new List<string>();
         }
 
-        private static string FidelityValue(string value)
+        private static bool IsEligibleFidelityDocument(Document d)
         {
-            return string.IsNullOrEmpty(value) ? "" : value;
+            return d != null && !d.IsFamilyDocument && !d.IsLinked;
+        }
+
+        private static bool IsSameFidelityDocument(Document a, Document b)
+        {
+            if (a == null || b == null) return false;
+            if (ReferenceEquals(a, b)) return true;
+            var ap = a.PathName ?? "";
+            var bp = b.PathName ?? "";
+            if (ap.Length > 0 && bp.Length > 0) return string.Equals(ap, bp, StringComparison.OrdinalIgnoreCase);
+            return string.Equals(a.Title ?? "", b.Title ?? "", StringComparison.Ordinal);
+        }
+
+        private static void FidelityAttempt(List<string> errors, string what, Action action)
+        {
+            try { action(); }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex) { errors.Add(what + ": " + ex.Message); }
         }
 
         private static string FidelityNumber(double value, int digits = 3)
@@ -54,95 +49,45 @@ namespace RevitIntelligentChat.Plugin.Revit
             return value.ToString("0." + new string('#', Math.Max(0, digits)), CultureInfo.InvariantCulture);
         }
 
-        private static string FidelityObjectKey(JObject obj)
+        private static string FidelityKeyName(string text)
         {
-            return obj == null ? "" : obj.ToString(Newtonsoft.Json.Formatting.None);
+            return string.IsNullOrWhiteSpace(text) ? "" : text.Trim();
         }
 
-        private static void CompareFidelityMaps(
-            string section,
-            Dictionary<string, JObject> source,
-            Dictionary<string, JObject> target,
-            FidelityDiffCollector diffs)
-        {
-            var allKeys = new HashSet<string>(source.Keys, StringComparer.Ordinal);
-            allKeys.UnionWith(target.Keys);
-            var missing = 0;
-            var extra = 0;
-            var changed = 0;
-            foreach (var key in allKeys.OrderBy(k => k, StringComparer.Ordinal))
-            {
-                JObject sObj;
-                JObject tObj;
-                var hasS = source.TryGetValue(key, out sObj);
-                var hasT = target.TryGetValue(key, out tObj);
-                if (hasS && !hasT)
-                {
-                    missing++;
-                    diffs.Add(section, "missing in target", key, "", FidelityObjectKey(sObj), "");
-                    continue;
-                }
-                if (!hasS && hasT)
-                {
-                    extra++;
-                    diffs.Add(section, "extra in target", key, "", "", FidelityObjectKey(tObj));
-                    continue;
-                }
-                var fields = new HashSet<string>(sObj.Properties().Select(p => p.Name), StringComparer.Ordinal);
-                fields.UnionWith(tObj.Properties().Select(p => p.Name));
-                foreach (var field in fields.OrderBy(f => f, StringComparer.Ordinal))
-                {
-                    var sv = sObj[field] != null ? sObj[field].ToString() : "";
-                    var tv = tObj[field] != null ? tObj[field].ToString() : "";
-                    if (string.Equals(sv, tv, StringComparison.Ordinal)) continue;
-                    changed++;
-                    diffs.Add(section, "changed", key, field, sv, tv);
-                }
-            }
-            var stats = diffs.SectionStats[section] as JObject ?? new JObject();
-            stats["sourceCount"] = source.Count;
-            stats["targetCount"] = target.Count;
-            stats["missingInTarget"] = missing;
-            stats["extraInTarget"] = extra;
-            stats["changedFields"] = changed;
-            diffs.SectionStats[section] = stats;
-        }
-
-        private static List<string> FidelitySectionsFromArgs(JObject args)
-        {
-            var requested = Strings(args, "sections").Select(x => (x ?? "").Trim().ToLowerInvariant()).Where(x => x.Length > 0).ToList();
-            if (requested.Count == 0 || requested.Contains("all")) return FidelitySections.ToList();
-            var list = new List<string>();
-            foreach (var raw in requested)
-            {
-                var canonical = FidelitySections.FirstOrDefault(s => string.Equals(s, raw, StringComparison.OrdinalIgnoreCase));
-                if (canonical == null)
-                    throw new ToolFailure("Unknown fidelity section \"" + raw + "\". Sections: " + string.Join(", ", FidelitySections) + ", all.");
-                if (!list.Contains(canonical)) list.Add(canonical);
-            }
-            return list;
-        }
-
-        private static Dictionary<string, JObject> FidelityProject(Document doc)
+        private static Dictionary<string, JObject> FidelityFromCandidates(IEnumerable<KeyValuePair<string, JObject>> candidates)
         {
             var map = new Dictionary<string, JObject>(StringComparer.Ordinal);
-            var info = doc.ProjectInformation;
-            map["project information"] = new JObject
+            foreach (var candidate in candidates.OrderBy(c => c.Key, StringComparer.Ordinal))
             {
-                ["name"] = info?.Name ?? "",
-                ["number"] = info?.Number ?? "",
-                ["status"] = info?.Status ?? "",
-                ["clientName"] = info?.ClientName ?? "",
-                ["address"] = info?.Address ?? "",
-                ["author"] = info?.Author ?? "",
-                ["issueDate"] = info?.IssueDate ?? "",
-                ["organizationName"] = info?.OrganizationName ?? "",
-                ["organizationDescription"] = info?.OrganizationDescription ?? "",
-                ["buildingName"] = info?.BuildingName ?? "",
-            };
-            var units = new JObject();
-            try
+                var key = RevitFidelityDiff.UniqueKey(map, candidate.Key);
+                map[key] = candidate.Value ?? new JObject();
+            }
+            return map;
+        }
+
+        private static Dictionary<string, JObject> FidelityProject(Document doc, List<string> errors, CancellationToken ct)
+        {
+            var map = new Dictionary<string, JObject>(StringComparer.Ordinal);
+            FidelityAttempt(errors, "project information", () =>
             {
+                var info = doc.ProjectInformation;
+                map["project information"] = new JObject
+                {
+                    ["name"] = info?.Name ?? "",
+                    ["number"] = info?.Number ?? "",
+                    ["status"] = info?.Status ?? "",
+                    ["clientName"] = info?.ClientName ?? "",
+                    ["address"] = info?.Address ?? "",
+                    ["author"] = info?.Author ?? "",
+                    ["issueDate"] = info?.IssueDate ?? "",
+                    ["organizationName"] = info?.OrganizationName ?? "",
+                    ["organizationDescription"] = info?.OrganizationDescription ?? "",
+                    ["buildingName"] = info?.BuildingName ?? "",
+                };
+            });
+            FidelityAttempt(errors, "project units", () =>
+            {
+                var units = new JObject();
 #if REVIT2021_OR_LATER
                 var docUnits = doc.GetUnits();
                 units["length"] = docUnits.GetFormatOptions(SpecTypeId.Length).GetUnitTypeId().TypeId;
@@ -158,13 +103,10 @@ namespace RevitIntelligentChat.Plugin.Revit
                 units["angle"] = docUnits.GetFormatOptions(UnitType.UT_Angle).DisplayUnits.ToString();
                 units["slope"] = docUnits.GetFormatOptions(UnitType.UT_Slope).DisplayUnits.ToString();
 #endif
-            }
-            catch (Exception ex)
-            {
-                units["error"] = ex.Message;
-            }
-            map["project units"] = units;
-            try
+                map["project units"] = units;
+            });
+            ct.ThrowIfCancellationRequested();
+            FidelityAttempt(errors, "project base point", () =>
             {
                 var pp = BasePoint.GetProjectBasePoint(doc);
                 if (pp != null)
@@ -175,9 +117,8 @@ namespace RevitIntelligentChat.Plugin.Revit
                         ["z_mm"] = FidelityNumber(Round(ToMm(pp.Position.Z), 2)),
                         ["isShared"] = pp.IsShared,
                     };
-            }
-            catch (Exception) { }
-            try
+            });
+            FidelityAttempt(errors, "survey point", () =>
             {
                 var sp = BasePoint.GetSurveyPoint(doc);
                 if (sp != null)
@@ -188,14 +129,14 @@ namespace RevitIntelligentChat.Plugin.Revit
                         ["z_mm"] = FidelityNumber(Round(ToMm(sp.Position.Z), 2)),
                         ["isShared"] = sp.IsShared,
                     };
-            }
-            catch (Exception) { }
-            try
+            });
+            FidelityAttempt(errors, "sites", () =>
             {
                 var sites = new FilteredElementCollector(doc).OfClass(typeof(SiteLocation)).Cast<SiteLocation>().OrderBy(s => s.Name ?? "").ToList();
                 var index = 0;
                 foreach (var site in sites)
                 {
+                    ct.ThrowIfCancellationRequested();
                     index++;
                     map["site " + index + ": " + (site.Name ?? "")] = new JObject
                     {
@@ -206,57 +147,86 @@ namespace RevitIntelligentChat.Plugin.Revit
                         ["timeZone"] = FidelityNumber(site.TimeZone, 3),
                     };
                 }
-            }
-            catch (Exception) { }
+            });
             return map;
         }
 
-        private static Dictionary<string, JObject> FidelityLevels(Document doc)
+        private static Dictionary<string, JObject> FidelityPhases(Document doc, List<string> errors, CancellationToken ct)
         {
             var map = new Dictionary<string, JObject>(StringComparer.Ordinal);
-            foreach (Level level in new FilteredElementCollector(doc).OfClass(typeof(Level)).Cast<Level>().OrderBy(l => l.Elevation))
+            FidelityAttempt(errors, "phases", () =>
             {
-                var key = level.Name ?? "";
-                if (map.ContainsKey(key)) key += " (#" + IdValue(level.Id) + ")";
-                map[key] = new JObject { ["elevation_mm"] = FidelityNumber(Round(ToMm(level.Elevation), 2)) };
-            }
+                var names = new List<string>();
+                foreach (Phase phase in doc.Phases)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    names.Add(phase != null ? (phase.Name ?? "") : "");
+                }
+                for (var i = 0; i < names.Count; i++)
+                {
+                    var key = RevitFidelityDiff.UniqueKey(map, names[i]);
+                    map[key] = new JObject { ["index"] = i };
+                }
+            });
             return map;
         }
 
-        private static Dictionary<string, JObject> FidelityMaterials(Document doc)
+        private static Dictionary<string, JObject> FidelityLevels(Document doc, List<string> errors, CancellationToken ct)
         {
-            var map = new Dictionary<string, JObject>(StringComparer.Ordinal);
-            foreach (Material mat in new FilteredElementCollector(doc).OfClass(typeof(Material)).Cast<Material>().OrderBy(m => m.Name ?? ""))
+            var candidates = new List<KeyValuePair<string, JObject>>();
+            FidelityAttempt(errors, "levels", () =>
             {
-                var key = mat.Name ?? "";
-                if (map.ContainsKey(key)) key += " (#" + IdValue(mat.Id) + ")";
-                var obj = new JObject
+                foreach (Level level in new FilteredElementCollector(doc).OfClass(typeof(Level)).Cast<Level>().OrderBy(l => l.Elevation).ThenBy(l => l.Name ?? ""))
                 {
-                    ["materialClass"] = mat.MaterialClass ?? "",
-                    ["color"] = HexColor(mat.Color.Red, mat.Color.Green, mat.Color.Blue),
-                    ["transparency"] = mat.Transparency,
-                    ["shininess"] = mat.Shininess,
-                    ["smoothness"] = mat.Smoothness,
-                    ["description"] = mat.get_Parameter(BuiltInParameter.ALL_MODEL_DESCRIPTION)?.AsString() ?? "",
-                    ["url"] = mat.get_Parameter(BuiltInParameter.ALL_MODEL_URL)?.AsString() ?? "",
-                };
-                try
-                {
-                    var asset = mat.AppearanceAssetId != null && mat.AppearanceAssetId != ElementId.InvalidElementId ? doc.GetElement(mat.AppearanceAssetId) : null;
-                    obj["appearanceAsset"] = asset != null ? (asset.Name ?? "") : "";
+                    ct.ThrowIfCancellationRequested();
+                    candidates.Add(new KeyValuePair<string, JObject>(FidelityKeyName(level.Name ?? ""), new JObject
+                    {
+                        ["elevation_mm"] = FidelityNumber(Round(ToMm(level.Elevation), 2)),
+                    }));
                 }
-                catch (Exception) { obj["appearanceAsset"] = ""; }
-                try
+            });
+            return FidelityFromCandidates(candidates);
+        }
+
+        private static Dictionary<string, JObject> FidelityMaterials(Document doc, List<string> errors, CancellationToken ct)
+        {
+            var candidates = new List<KeyValuePair<string, JObject>>();
+            try
+            {
+                foreach (Material mat in new FilteredElementCollector(doc).OfClass(typeof(Material)).Cast<Material>().OrderBy(m => m.Name ?? ""))
                 {
-                    obj["surfaceForegroundPattern"] = PatternName(doc, mat.SurfaceForegroundPatternId);
-                    obj["surfaceBackgroundPattern"] = PatternName(doc, mat.SurfaceBackgroundPatternId);
-                    obj["cutForegroundPattern"] = PatternName(doc, mat.CutForegroundPatternId);
-                    obj["cutBackgroundPattern"] = PatternName(doc, mat.CutBackgroundPatternId);
+                    ct.ThrowIfCancellationRequested();
+                    var name = mat.Name ?? "";
+                    var obj = new JObject();
+                    try
+                    {
+                        obj["materialClass"] = mat.MaterialClass ?? "";
+                        var color = mat.Color;
+                        obj["color"] = color != null && color.IsValid ? HexColor(color.Red, color.Green, color.Blue) : "";
+                        obj["transparency"] = mat.Transparency;
+                        obj["shininess"] = mat.Shininess;
+                        obj["smoothness"] = mat.Smoothness;
+                        obj["description"] = mat.get_Parameter(BuiltInParameter.ALL_MODEL_DESCRIPTION)?.AsString() ?? "";
+                        obj["url"] = mat.get_Parameter(BuiltInParameter.ALL_MODEL_URL)?.AsString() ?? "";
+                        var asset = mat.AppearanceAssetId != null && mat.AppearanceAssetId != ElementId.InvalidElementId ? doc.GetElement(mat.AppearanceAssetId) : null;
+                        obj["appearanceAsset"] = asset != null ? (asset.Name ?? "") : "";
+                        obj["surfaceForegroundPattern"] = PatternName(doc, mat.SurfaceForegroundPatternId);
+                        obj["surfaceBackgroundPattern"] = PatternName(doc, mat.SurfaceBackgroundPatternId);
+                        obj["cutForegroundPattern"] = PatternName(doc, mat.CutForegroundPatternId);
+                        obj["cutBackgroundPattern"] = PatternName(doc, mat.CutBackgroundPatternId);
+                    }
+                    catch (OperationCanceledException) { throw; }
+                    catch (Exception ex)
+                    {
+                        errors.Add("material «" + name + "»: " + ex.Message);
+                        continue;
+                    }
+                    candidates.Add(new KeyValuePair<string, JObject>(FidelityKeyName(name), obj));
                 }
-                catch (Exception) { }
-                map[key] = obj;
             }
-            return map;
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex) { errors.Add("materials: " + ex.Message); }
+            return FidelityFromCandidates(candidates);
         }
 
         private static string PatternName(Document doc, ElementId id)
@@ -267,69 +237,119 @@ namespace RevitIntelligentChat.Plugin.Revit
                 var el = doc.GetElement(id);
                 return el != null ? (el.Name ?? "") : "";
             }
-            catch (Exception) { return ""; }
+            catch (Exception ex)
+            {
+                throw new InvalidOperationException("could not read fill pattern #" + IdValue(id) + ": " + ex.Message, ex);
+            }
         }
 
-        private static Dictionary<string, JObject> FidelityFamilies(Document doc)
+        private static FidelityInstanceIndex BuildFidelityInstanceIndex(Document doc, CancellationToken ct)
         {
-            var instanceCounts = new Dictionary<long, int>();
+            var index = new FidelityInstanceIndex();
             try
             {
+                var counter = 0;
                 foreach (var el in new FilteredElementCollector(doc).WhereElementIsNotElementType())
                 {
                     if (el == null) continue;
-                    ElementId tid = null;
-                    try { tid = el.GetTypeId(); } catch (Exception) { }
-                    if (tid == null || tid == ElementId.InvalidElementId) continue;
-                    var key = IdValue(tid);
-                    int c;
-                    instanceCounts.TryGetValue(key, out c);
-                    instanceCounts[key] = c + 1;
+                    counter++;
+                    if ((counter & 1023) == 0) ct.ThrowIfCancellationRequested();
+                    try
+                    {
+                        var tid = el.GetTypeId();
+                        if (tid != null && tid != ElementId.InvalidElementId)
+                        {
+                            var key = IdValue(tid);
+                            int c;
+                            index.TypeCounts.TryGetValue(key, out c);
+                            index.TypeCounts[key] = c + 1;
+                        }
+                        var cat = el.Category;
+                        if (cat != null)
+                        {
+                            var cname = cat.Name ?? "";
+                            if (cname.Length > 0)
+                            {
+                                int c;
+                                index.CategoryCounts.TryGetValue(cname, out c);
+                                index.CategoryCounts[cname] = c + 1;
+                            }
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        index.Errors.Add("element #" + IdValue(el.Id) + ": " + ex.Message);
+                    }
                 }
             }
-            catch (Exception) { }
-            var map = new Dictionary<string, JObject>(StringComparer.Ordinal);
-            foreach (FamilySymbol sym in new FilteredElementCollector(doc).OfClass(typeof(FamilySymbol)).Cast<FamilySymbol>().OrderBy(s => (s.Family != null ? s.Family.Name : "") + ":" + s.Name, StringComparer.OrdinalIgnoreCase))
-            {
-                var familyName = sym.Family != null ? (sym.Family.Name ?? "") : "";
-                var key = familyName + ": " + (sym.Name ?? "");
-                if (map.ContainsKey(key)) key += " (#" + IdValue(sym.Id) + ")";
-                var category = "";
-                try { category = sym.Category != null ? (sym.Category.Name ?? "") : ""; } catch (Exception) { }
-                int count;
-                instanceCounts.TryGetValue(IdValue(sym.Id), out count);
-                map[key] = new JObject
-                {
-                    ["family"] = familyName,
-                    ["type"] = sym.Name ?? "",
-                    ["category"] = category,
-                    ["instances"] = count,
-                };
-            }
-            return map;
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex) { index.Errors.Add("instances: " + ex.Message); }
+            return index;
         }
 
-        private static Dictionary<string, JObject> FidelityCategories(Document doc)
+        private static Dictionary<string, JObject> FidelityFamilies(Document doc, FidelityInstanceIndex index, List<string> errors, CancellationToken ct)
         {
-            var counts = new Dictionary<string, int>(StringComparer.Ordinal);
+            var candidates = new List<KeyValuePair<string, JObject>>();
             try
             {
-                foreach (var el in new FilteredElementCollector(doc).WhereElementIsNotElementType())
+                foreach (FamilySymbol sym in new FilteredElementCollector(doc).OfClass(typeof(FamilySymbol)).Cast<FamilySymbol>())
                 {
-                    if (el == null) continue;
-                    Category cat = null;
-                    try { cat = el.Category; } catch (Exception) { }
-                    if (cat == null) continue;
-                    var name = cat.Name ?? "";
-                    if (name.Length == 0) continue;
-                    int c;
-                    counts.TryGetValue(name, out c);
-                    counts[name] = c + 1;
+                    ct.ThrowIfCancellationRequested();
+                    try
+                    {
+                        var familyName = sym.Family != null ? (sym.Family.Name ?? "") : "";
+                        var typeName = sym.Name ?? "";
+                        var category = sym.Category != null ? (sym.Category.Name ?? "") : "";
+                        int count;
+                        index.TypeCounts.TryGetValue(IdValue(sym.Id), out count);
+                        candidates.Add(new KeyValuePair<string, JObject>("family: " + familyName + ": " + typeName, new JObject
+                        {
+                            ["kind"] = "family",
+                            ["family"] = familyName,
+                            ["type"] = typeName,
+                            ["category"] = category,
+                            ["instances"] = count,
+                        }));
+                    }
+                    catch (Exception ex)
+                    {
+                        errors.Add("family symbol #" + IdValue(sym.Id) + ": " + ex.Message);
+                    }
+                }
+                foreach (ElementType type in new FilteredElementCollector(doc).WhereElementIsElementType().OfType<ElementType>())
+                {
+                    ct.ThrowIfCancellationRequested();
+                    if (type is FamilySymbol) continue;
+                    try
+                    {
+                        var category = type.Category != null ? (type.Category.Name ?? "") : "";
+                        var typeName = type.Name ?? "";
+                        int count;
+                        index.TypeCounts.TryGetValue(IdValue(type.Id), out count);
+                        candidates.Add(new KeyValuePair<string, JObject>("system: " + category + ": " + typeName, new JObject
+                        {
+                            ["kind"] = "system",
+                            ["family"] = "",
+                            ["type"] = typeName,
+                            ["category"] = category,
+                            ["instances"] = count,
+                        }));
+                    }
+                    catch (Exception ex)
+                    {
+                        errors.Add("system type #" + IdValue(type.Id) + ": " + ex.Message);
+                    }
                 }
             }
-            catch (Exception) { }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex) { errors.Add("families: " + ex.Message); }
+            return FidelityFromCandidates(candidates);
+        }
+
+        private static Dictionary<string, JObject> FidelityCategories(FidelityInstanceIndex index)
+        {
             var map = new Dictionary<string, JObject>(StringComparer.Ordinal);
-            foreach (var pair in counts)
+            foreach (var pair in index.CategoryCounts.OrderBy(p => p.Key, StringComparer.Ordinal))
                 map[pair.Key] = new JObject { ["instances"] = pair.Value };
             return map;
         }
@@ -342,269 +362,381 @@ namespace RevitIntelligentChat.Plugin.Revit
                 var el = doc.GetElement(id);
                 return el != null ? (el.Name ?? "") : "";
             }
-            catch (Exception) { return ""; }
+            catch (Exception ex)
+            {
+                throw new InvalidOperationException("could not read element #" + IdValue(id) + ": " + ex.Message, ex);
+            }
         }
 
-        private static Dictionary<string, JObject> FidelityViews(Document doc)
+        private static Dictionary<string, JObject> FidelityViews(Document doc, List<string> errors, CancellationToken ct)
         {
-            var map = new Dictionary<string, JObject>(StringComparer.Ordinal);
-            foreach (View v in new FilteredElementCollector(doc).OfClass(typeof(View)).Cast<View>())
+            var candidates = new List<KeyValuePair<string, JObject>>();
+            try
             {
-                if (v == null) continue;
-                if (v is ViewSheet || v is ViewSchedule) continue;
-                if (!v.IsTemplate && (v.ViewType == ViewType.ProjectBrowser || v.ViewType == ViewType.SystemBrowser || v.ViewType == ViewType.Internal || v.ViewType == ViewType.Report)) continue;
-                var prefix = v.IsTemplate ? "template: " : "view: ";
-                var key = prefix + (v.Name ?? "");
-                if (map.ContainsKey(key)) key += " (#" + IdValue(v.Id) + ")";
-                var obj = new JObject
+                foreach (View v in new FilteredElementCollector(doc).OfClass(typeof(View)).Cast<View>())
                 {
-                    ["kind"] = v.IsTemplate ? "template" : "view",
-                    ["type"] = v.ViewType.ToString(),
-                };
-                try { obj["scale"] = v.Scale; } catch (Exception) { }
-                try { obj["detailLevel"] = v.DetailLevel.ToString(); } catch (Exception) { }
-                try { obj["discipline"] = v.Discipline.ToString(); } catch (Exception) { }
-                if (!v.IsTemplate)
-                {
-                    try { obj["template"] = ElementNameById(doc, v.ViewTemplateId); } catch (Exception) { }
+                    ct.ThrowIfCancellationRequested();
+                    if (v == null) continue;
+                    if (v is ViewSheet || v is ViewSchedule) continue;
+                    if (!v.IsTemplate && (v.ViewType == ViewType.ProjectBrowser || v.ViewType == ViewType.SystemBrowser || v.ViewType == ViewType.Internal || v.ViewType == ViewType.Report)) continue;
                     try
                     {
-                        var pp = v.get_Parameter(BuiltInParameter.VIEW_PHASE);
-                        if (pp != null) obj["phase"] = ElementNameById(doc, pp.AsElementId());
+                        var prefix = v.IsTemplate ? "template: " : "view: ";
+                        var baseKey = prefix + (v.Name ?? "") + " [" + v.ViewType + "]";
+                        var obj = new JObject
+                        {
+                            ["kind"] = v.IsTemplate ? "template" : "view",
+                            ["type"] = v.ViewType.ToString(),
+                            ["scale"] = v.Scale,
+                            ["detailLevel"] = v.DetailLevel.ToString(),
+                            ["discipline"] = v.Discipline.ToString(),
+                        };
+                        if (!v.IsTemplate)
+                        {
+                            obj["template"] = ElementNameById(doc, v.ViewTemplateId);
+                            var pp = v.get_Parameter(BuiltInParameter.VIEW_PHASE);
+                            if (pp != null) obj["phase"] = ElementNameById(doc, pp.AsElementId());
+                            var pf = v.get_Parameter(BuiltInParameter.VIEW_PHASE_FILTER);
+                            if (pf != null) obj["phaseFilter"] = ElementNameById(doc, pf.AsElementId());
+                        }
+                        candidates.Add(new KeyValuePair<string, JObject>(baseKey, obj));
                     }
-                    catch (Exception) { }
+                    catch (Exception ex)
+                    {
+                        errors.Add("view «" + (v.Name ?? "") + "»: " + ex.Message);
+                    }
+                }
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex) { errors.Add("views: " + ex.Message); }
+            return FidelityFromCandidates(candidates);
+        }
+
+        private static Dictionary<string, JObject> FidelitySheets(Document doc, List<string> errors, CancellationToken ct)
+        {
+            var candidates = new List<KeyValuePair<string, JObject>>();
+            try
+            {
+                foreach (ViewSheet sheet in new FilteredElementCollector(doc).OfClass(typeof(ViewSheet)).Cast<ViewSheet>().OrderBy(s => s.SheetNumber ?? "").ThenBy(s => s.Name ?? ""))
+                {
+                    ct.ThrowIfCancellationRequested();
                     try
                     {
-                        var pf = v.get_Parameter(BuiltInParameter.VIEW_PHASE_FILTER);
-                        if (pf != null) obj["phaseFilter"] = ElementNameById(doc, pf.AsElementId());
+                        var views = new List<string>();
+                        foreach (var vid in sheet.GetAllPlacedViews())
+                        {
+                            var v = doc.GetElement(vid) as View;
+                            views.Add(v != null ? (v.Name ?? "") : "");
+                        }
+                        views.Sort(StringComparer.OrdinalIgnoreCase);
+                        var schedules = new List<string>();
+                        foreach (var inst in new FilteredElementCollector(doc, sheet.Id).OfClass(typeof(ScheduleSheetInstance)).Cast<ScheduleSheetInstance>())
+                        {
+                            var sched = doc.GetElement(inst.ScheduleId) as ViewSchedule;
+                            schedules.Add(sched != null ? (sched.Name ?? "") : "");
+                        }
+                        schedules.Sort(StringComparer.OrdinalIgnoreCase);
+                        var titleBlock = "";
+                        var tb = new FilteredElementCollector(doc, sheet.Id).OfClass(typeof(FamilyInstance)).Cast<FamilyInstance>()
+                            .FirstOrDefault(fi => fi.Category != null && fi.Category.Id != null && IdValue(fi.Category.Id) == (long)(int)BuiltInCategory.OST_TitleBlocks);
+                        if (tb != null)
+                        {
+                            var sym = tb.Symbol;
+                            titleBlock = sym != null ? ((sym.Family != null ? sym.Family.Name + ": " : "") + (sym.Name ?? "")) : "";
+                        }
+                        var baseKey = (sheet.SheetNumber ?? "") + " " + (sheet.Name ?? "");
+                        candidates.Add(new KeyValuePair<string, JObject>(baseKey, new JObject
+                        {
+                            ["number"] = sheet.SheetNumber ?? "",
+                            ["name"] = sheet.Name ?? "",
+                            ["titleBlock"] = titleBlock,
+                            ["views"] = new JArray(views),
+                            ["schedules"] = new JArray(schedules),
+                        }));
                     }
-                    catch (Exception) { }
+                    catch (Exception ex)
+                    {
+                        errors.Add("sheet «" + (sheet.SheetNumber ?? "") + " " + (sheet.Name ?? "") + "»: " + ex.Message);
+                    }
                 }
-                map[key] = obj;
             }
-            return map;
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex) { errors.Add("sheets: " + ex.Message); }
+            return FidelityFromCandidates(candidates);
         }
 
-        private static Dictionary<string, JObject> FidelitySheets(Document doc)
+        private static Dictionary<string, JObject> FidelitySchedules(Document doc, List<string> errors, CancellationToken ct)
         {
-            var map = new Dictionary<string, JObject>(StringComparer.Ordinal);
-            foreach (ViewSheet sheet in new FilteredElementCollector(doc).OfClass(typeof(ViewSheet)).Cast<ViewSheet>().OrderBy(s => s.SheetNumber ?? ""))
+            var candidates = new List<KeyValuePair<string, JObject>>();
+            try
             {
-                var key = (sheet.SheetNumber ?? "") + " " + (sheet.Name ?? "");
-                var views = new List<string>();
-                try
+                foreach (ViewSchedule s in new FilteredElementCollector(doc).OfClass(typeof(ViewSchedule)).Cast<ViewSchedule>())
                 {
-                    foreach (var vid in sheet.GetAllPlacedViews())
+                    ct.ThrowIfCancellationRequested();
+                    if (s == null) continue;
+                    try
                     {
-                        var v = doc.GetElement(vid) as View;
-                        views.Add(v != null ? (v.Name ?? "") : "");
+                        var fields = new List<string>();
+                        var fieldCount = 0;
+                        var def = s.Definition;
+                        if (def != null)
+                        {
+                            fieldCount = def.GetFieldCount();
+                            for (var i = 0; i < fieldCount; i++)
+                            {
+                                var f = def.GetField(i);
+                                if (f != null) fields.Add(f.GetName() ?? "");
+                            }
+                        }
+                        var obj = new JObject
+                        {
+                            ["fields"] = fieldCount,
+                            ["fieldNames"] = new JArray(fields),
+                            ["isKeySchedule"] = def != null && def.IsKeySchedule,
+                            ["isTemplate"] = s.IsTemplate,
+                            ["isTitleblockRevisionSchedule"] = s.IsTitleblockRevisionSchedule,
+                        };
+                        candidates.Add(new KeyValuePair<string, JObject>(FidelityKeyName(s.Name ?? ""), obj));
+                    }
+                    catch (Exception ex)
+                    {
+                        errors.Add("schedule «" + (s.Name ?? "") + "»: " + ex.Message);
                     }
                 }
-                catch (Exception) { }
-                views.Sort(StringComparer.OrdinalIgnoreCase);
-                var schedules = new List<string>();
-                try
-                {
-                    foreach (var inst in new FilteredElementCollector(doc, sheet.Id).OfClass(typeof(ScheduleSheetInstance)).Cast<ScheduleSheetInstance>())
-                    {
-                        var sched = doc.GetElement(inst.ScheduleId) as ViewSchedule;
-                        schedules.Add(sched != null ? (sched.Name ?? "") : "");
-                    }
-                }
-                catch (Exception) { }
-                schedules.Sort(StringComparer.OrdinalIgnoreCase);
-                var titleBlock = "";
-                try
-                {
-                    var tb = new FilteredElementCollector(doc, sheet.Id).OfClass(typeof(FamilyInstance)).Cast<FamilyInstance>()
-                        .FirstOrDefault(fi => fi.Category != null && fi.Category.Id != null && IdValue(fi.Category.Id) == (long)(int)BuiltInCategory.OST_TitleBlocks);
-                    if (tb != null)
-                    {
-                        var sym = tb.Symbol;
-                        titleBlock = sym != null ? ((sym.Family != null ? sym.Family.Name + ": " : "") + (sym.Name ?? "")) : "";
-                    }
-                }
-                catch (Exception) { }
-                map[key] = new JObject
-                {
-                    ["number"] = sheet.SheetNumber ?? "",
-                    ["name"] = sheet.Name ?? "",
-                    ["titleBlock"] = titleBlock,
-                    ["views"] = new JArray(views),
-                    ["schedules"] = new JArray(schedules),
-                };
             }
-            return map;
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex) { errors.Add("schedules: " + ex.Message); }
+            return FidelityFromCandidates(candidates);
         }
 
-        private static Dictionary<string, JObject> FidelitySchedules(Document doc)
+        private static Dictionary<string, JObject> FidelityRooms(Document doc, List<string> errors, CancellationToken ct)
         {
-            var map = new Dictionary<string, JObject>(StringComparer.Ordinal);
-            foreach (ViewSchedule s in new FilteredElementCollector(doc).OfClass(typeof(ViewSchedule)).Cast<ViewSchedule>().OrderBy(s => s.Name ?? ""))
+            var candidates = new List<KeyValuePair<string, JObject>>();
+            try
             {
-                if (s == null) continue;
-                var key = s.Name ?? "";
-                if (map.ContainsKey(key)) key += " (#" + IdValue(s.Id) + ")";
-                var fields = new List<string>();
-                var fieldCount = 0;
-                try
+                foreach (SpatialElement spatial in new FilteredElementCollector(doc).OfClass(typeof(SpatialElement)).Cast<SpatialElement>())
                 {
-                    var def = s.Definition;
-                    fieldCount = def.GetFieldCount();
-                    for (var i = 0; i < fieldCount; i++)
+                    ct.ThrowIfCancellationRequested();
+                    var room = spatial as Room;
+                    if (room == null) continue;
+                    try
                     {
-                        var f = def.GetField(i);
-                        if (f != null) fields.Add(f.GetName() ?? "");
+                        var number = room.Number ?? "";
+                        var name = RoomBaseName(room) ?? "";
+                        var levelName = room.Level != null ? (room.Level.Name ?? "") : "";
+                        var placed = room.Area > 1e-9 && room.Level != null;
+                        var baseKey = (number + " " + name).Trim();
+                        candidates.Add(new KeyValuePair<string, JObject>(baseKey, new JObject
+                        {
+                            ["number"] = number,
+                            ["name"] = name,
+                            ["level"] = levelName,
+                            ["placed"] = placed,
+                            ["area_m2"] = FidelityNumber(Round(room.Area * 0.09290304, 3)),
+                            ["perimeter_mm"] = FidelityNumber(Round(ToMm(room.Perimeter), 2)),
+                        }));
+                    }
+                    catch (Exception ex)
+                    {
+                        errors.Add("room #" + IdValue(room.Id) + ": " + ex.Message);
                     }
                 }
-                catch (Exception) { }
-                var obj = new JObject
-                {
-                    ["fields"] = fieldCount,
-                    ["fieldNames"] = new JArray(fields),
-                };
-                try { obj["isKeySchedule"] = s.Definition != null && s.Definition.IsKeySchedule; } catch (Exception) { }
-                try { obj["isTemplate"] = s.IsTemplate; } catch (Exception) { }
-                try { obj["isTitleblockRevisionSchedule"] = s.IsTitleblockRevisionSchedule; } catch (Exception) { }
-                map[key] = obj;
             }
-            return map;
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex) { errors.Add("rooms: " + ex.Message); }
+            return FidelityFromCandidates(candidates);
         }
 
-        private static Dictionary<string, JObject> FidelityRooms(Document doc)
-        {
-            var map = new Dictionary<string, JObject>(StringComparer.Ordinal);
-            foreach (Room room in new FilteredElementCollector(doc).OfClass(typeof(SpatialElement)).Cast<SpatialElement>().OfType<Room>().OrderBy(r => r.Number ?? ""))
-            {
-                var key = (room.Number ?? "") + " " + (RoomBaseName(room) ?? "");
-                if (map.ContainsKey(key)) key += " (#" + IdValue(room.Id) + ")";
-                var placed = false;
-                try { placed = room.Area > 1e-9 && room.Level != null; } catch (Exception) { }
-                map[key] = new JObject
-                {
-                    ["number"] = room.Number ?? "",
-                    ["name"] = RoomBaseName(room) ?? "",
-                    ["level"] = room.Level != null ? (room.Level.Name ?? "") : "",
-                    ["placed"] = placed,
-                    ["area_m2"] = FidelityNumber(Round(room.Area * 0.09290304, 3)),
-                    ["perimeter_mm"] = FidelityNumber(Round(ToMm(room.Perimeter), 2)),
-                };
-            }
-            return map;
-        }
-
-        private static Dictionary<string, JObject> FidelityWarnings(Document doc)
+        private static Dictionary<string, JObject> FidelityWarnings(Document doc, List<string> errors, CancellationToken ct)
         {
             var counts = new Dictionary<string, int>(StringComparer.Ordinal);
-            try
+            FidelityAttempt(errors, "warnings", () =>
             {
                 foreach (var warning in doc.GetWarnings())
                 {
+                    ct.ThrowIfCancellationRequested();
                     var text = "";
-                    try { text = warning.GetDescriptionText() ?? ""; } catch (Exception) { }
+                    try { text = warning.GetDescriptionText() ?? ""; }
+                    catch (Exception ex) { throw new InvalidOperationException("warning text: " + ex.Message, ex); }
                     if (text.Length == 0) continue;
                     int c;
                     counts.TryGetValue(text, out c);
                     counts[text] = c + 1;
                 }
-            }
-            catch (Exception) { }
+            });
             var map = new Dictionary<string, JObject>(StringComparer.Ordinal);
             foreach (var pair in counts)
                 map[pair.Key] = new JObject { ["count"] = pair.Value };
             return map;
         }
 
-        private RevitReadResult CompareModels(UIApplication app, JObject args)
+        private static void FidelityAddErrors(RevitFidelityDiff diffs, string section, List<string> sourceErrors, List<string> targetErrors)
+        {
+            foreach (var e in sourceErrors) diffs.AddSectionError(section, "source: " + e);
+            foreach (var e in targetErrors) diffs.AddSectionError(section, "target: " + e);
+        }
+
+        private RevitReadResult CompareModels(UIApplication app, JObject args, CancellationToken ct)
         {
             var target = RequireDoc(app);
             Document source = null;
             var otherText = Str(args, "otherDocument");
             if (!string.IsNullOrWhiteSpace(otherText))
-                source = FindDocument(app, otherText);
-            else
             {
-                var others = new List<Document>();
+                var projectMatches = new List<Document>();
                 foreach (Document d in app.Application.Documents)
                 {
-                    if (d == null || d.IsFamilyDocument) continue;
-                    try { if (string.Equals(d.PathName ?? "", target.PathName ?? "", StringComparison.OrdinalIgnoreCase) && string.Equals(d.Title ?? "", target.Title ?? "", StringComparison.Ordinal)) continue; } catch (Exception) { }
-                    others.Add(d);
+                    if (!IsEligibleFidelityDocument(d)) continue;
+                    var title = d.Title ?? "";
+                    var path = d.PathName ?? "";
+                    if (title.IndexOf(otherText, StringComparison.OrdinalIgnoreCase) >= 0 || path.IndexOf(otherText, StringComparison.OrdinalIgnoreCase) >= 0)
+                        projectMatches.Add(d);
                 }
-                if (others.Count == 1) source = others[0];
+                if (projectMatches.Count == 1) source = projectMatches[0];
+                else if (projectMatches.Count > 1)
+                    throw new ToolFailure("Document \"" + otherText + "\" is ambiguous among open project documents: " + string.Join(", ", projectMatches.Take(5).Select(d => d.Title)));
                 else
-                    throw new ToolFailure("Specify otherDocument (name or part of path) of the comparison model. Open project documents: " + string.Join(", ", app.Application.Documents.Cast<Document>().Where(d => !d.IsFamilyDocument).Select(d => d.Title)));
+                {
+                    var matched = FindDocument(app, otherText);
+                    if (!IsEligibleFidelityDocument(matched))
+                        throw new ToolFailure("Document «" + (matched != null ? matched.Title : otherText) + "» is a family document or a linked document opened for a link; compare_models requires project documents opened as separate files.");
+                    source = matched;
+                }
+            }
+            else
+            {
+                var eligible = new List<Document>();
+                foreach (Document d in app.Application.Documents)
+                {
+                    if (!IsEligibleFidelityDocument(d)) continue;
+                    if (IsSameFidelityDocument(d, target)) continue;
+                    eligible.Add(d);
+                }
+                if (eligible.Count == 1) source = eligible[0];
+                else
+                    throw new ToolFailure("Specify otherDocument (name or part of path) of the comparison model. Eligible open project documents: " + (eligible.Count == 0 ? "(none)" : string.Join(", ", eligible.Select(d => d.Title))));
             }
             if (source == null) throw new ToolFailure("The comparison document was not found.");
-            try
-            {
-                if (ReferenceEquals(source, target) || string.Equals(source.PathName ?? "", target.PathName ?? "", StringComparison.OrdinalIgnoreCase) && string.Equals(source.Title ?? "", target.Title ?? "", StringComparison.Ordinal))
-                    throw new ToolFailure("otherDocument resolves to the active document; open the source/target model as another document and retry.");
-            }
-            catch (ToolFailure) { throw; }
-            catch (Exception) { }
-            var sections = FidelitySectionsFromArgs(args);
-            var maxRows = OptInt(args, "maxRows") ?? 2000;
-            if (maxRows < 1) maxRows = 1;
-            var diffs = new FidelityDiffCollector(maxRows);
+            if (IsSameFidelityDocument(source, target))
+                throw new ToolFailure("otherDocument resolves to the active document; open the source/target model as another document and retry.");
+
+            var sections = RevitFidelityDiff.ResolveSections(Strings(args, "sections"));
+            var maxRows = OptInt(args, "maxRows") ?? RevitFidelityDiff.DefaultMaxRows;
+            var diffs = new RevitFidelityDiff(maxRows);
+            FidelityInstanceIndex sourceIndex = null;
+            FidelityInstanceIndex targetIndex = null;
+            var needIndex = sections.Contains("families") || sections.Contains("categories");
 
             foreach (var section in sections)
             {
-                if (section == "project")
-                    CompareFidelityMaps(section, FidelityProject(source), FidelityProject(target), diffs);
-                else if (section == "phases")
+                ct.ThrowIfCancellationRequested();
+                var sourceErrors = new List<string>();
+                var targetErrors = new List<string>();
+                Dictionary<string, JObject> sourceMap = null;
+                Dictionary<string, JObject> targetMap = null;
+                try
                 {
-                    var sPhases = PhasesOf(source);
-                    var tPhases = PhasesOf(target);
-                    var sMap = new Dictionary<string, JObject>(StringComparer.Ordinal);
-                    var tMap = new Dictionary<string, JObject>(StringComparer.Ordinal);
-                    for (var i = 0; i < sPhases.Count; i++) sMap[sPhases[i]] = new JObject { ["index"] = i };
-                    for (var i = 0; i < tPhases.Count; i++) tMap[tPhases[i]] = new JObject { ["index"] = i };
-                    CompareFidelityMaps(section, sMap, tMap, diffs);
+                    switch (section)
+                    {
+                        case "project":
+                            sourceMap = FidelityProject(source, sourceErrors, ct);
+                            targetMap = FidelityProject(target, targetErrors, ct);
+                            break;
+                        case "phases":
+                            sourceMap = FidelityPhases(source, sourceErrors, ct);
+                            targetMap = FidelityPhases(target, targetErrors, ct);
+                            break;
+                        case "levels":
+                            sourceMap = FidelityLevels(source, sourceErrors, ct);
+                            targetMap = FidelityLevels(target, targetErrors, ct);
+                            break;
+                        case "materials":
+                            sourceMap = FidelityMaterials(source, sourceErrors, ct);
+                            targetMap = FidelityMaterials(target, targetErrors, ct);
+                            break;
+                        case "families":
+                        case "categories":
+                            if (needIndex && sourceIndex == null)
+                            {
+                                try { sourceIndex = BuildFidelityInstanceIndex(source, ct); }
+                                catch (OperationCanceledException) { throw; }
+                                catch (Exception ex) { sourceIndex = new FidelityInstanceIndex(); sourceIndex.Errors.Add(ex.Message); }
+                                try { targetIndex = BuildFidelityInstanceIndex(target, ct); }
+                                catch (OperationCanceledException) { throw; }
+                                catch (Exception ex) { targetIndex = new FidelityInstanceIndex(); targetIndex.Errors.Add(ex.Message); }
+                            }
+                            sourceErrors.AddRange(sourceIndex.Errors);
+                            targetErrors.AddRange(targetIndex.Errors);
+                            if (sourceErrors.Count == 0 && targetErrors.Count == 0)
+                            {
+                                if (section == "families")
+                                {
+                                    sourceMap = FidelityFamilies(source, sourceIndex, sourceErrors, ct);
+                                    targetMap = FidelityFamilies(target, targetIndex, targetErrors, ct);
+                                }
+                                else
+                                {
+                                    sourceMap = FidelityCategories(sourceIndex);
+                                    targetMap = FidelityCategories(targetIndex);
+                                }
+                            }
+                            break;
+                        case "views":
+                            sourceMap = FidelityViews(source, sourceErrors, ct);
+                            targetMap = FidelityViews(target, targetErrors, ct);
+                            break;
+                        case "sheets":
+                            sourceMap = FidelitySheets(source, sourceErrors, ct);
+                            targetMap = FidelitySheets(target, targetErrors, ct);
+                            break;
+                        case "schedules":
+                            sourceMap = FidelitySchedules(source, sourceErrors, ct);
+                            targetMap = FidelitySchedules(target, targetErrors, ct);
+                            break;
+                        case "rooms":
+                            sourceMap = FidelityRooms(source, sourceErrors, ct);
+                            targetMap = FidelityRooms(target, targetErrors, ct);
+                            break;
+                        case "warnings":
+                            sourceMap = FidelityWarnings(source, sourceErrors, ct);
+                            targetMap = FidelityWarnings(target, targetErrors, ct);
+                            break;
+                    }
                 }
-                else if (section == "levels")
-                    CompareFidelityMaps(section, FidelityLevels(source), FidelityLevels(target), diffs);
-                else if (section == "materials")
-                    CompareFidelityMaps(section, FidelityMaterials(source), FidelityMaterials(target), diffs);
-                else if (section == "families")
-                    CompareFidelityMaps(section, FidelityFamilies(source), FidelityFamilies(target), diffs);
-                else if (section == "categories")
-                    CompareFidelityMaps(section, FidelityCategories(source), FidelityCategories(target), diffs);
-                else if (section == "views")
-                    CompareFidelityMaps(section, FidelityViews(source), FidelityViews(target), diffs);
-                else if (section == "sheets")
-                    CompareFidelityMaps(section, FidelitySheets(source), FidelitySheets(target), diffs);
-                else if (section == "schedules")
-                    CompareFidelityMaps(section, FidelitySchedules(source), FidelitySchedules(target), diffs);
-                else if (section == "rooms")
-                    CompareFidelityMaps(section, FidelityRooms(source), FidelityRooms(target), diffs);
-                else if (section == "warnings")
-                    CompareFidelityMaps(section, FidelityWarnings(source), FidelityWarnings(target), diffs);
+                catch (OperationCanceledException) { throw; }
+                catch (Exception ex) { sourceErrors.Add(ex.Message); }
+                if (sourceErrors.Count > 0 || targetErrors.Count > 0 || sourceMap == null || targetMap == null)
+                {
+                    if (sourceErrors.Count == 0 && targetErrors.Count == 0) sourceErrors.Add("section snapshot was not produced");
+                    FidelityAddErrors(diffs, section, sourceErrors, targetErrors);
+                }
+                else
+                {
+                    diffs.CompareMaps(section, sourceMap, targetMap);
+                }
             }
 
+            var notCompared = new JArray();
+            foreach (var section in sections)
+            {
+                var stats = diffs.SectionStats[section] as JObject;
+                if (stats == null || (stats["compared"] != null && !(bool)stats["compared"])) notCompared.Add(section);
+            }
             var extra = new JObject
             {
                 ["targetDocument"] = new JObject { ["title"] = target.Title ?? "", ["path"] = target.PathName ?? "" },
                 ["sourceDocument"] = new JObject { ["title"] = source.Title ?? "", ["path"] = source.PathName ?? "" },
                 ["sections"] = new JArray(sections),
                 ["sectionStats"] = diffs.SectionStats,
+                ["errors"] = diffs.Errors,
+                ["notComparedSections"] = notCompared,
                 ["totalDifferences"] = diffs.TotalDifferences,
                 ["rowsReturned"] = diffs.Rows.Count,
                 ["rowsTruncated"] = diffs.TotalDifferences > diffs.Rows.Count,
-                ["hint"] = "Rows list differences of the target active document compared with otherDocument (source → target). Filter sections with sections=[...]; use the returned dataset for the full table.",
+                ["maxRows"] = diffs.MaxRows,
+                ["hint"] = "Rows list differences of the target active document compared with otherDocument (source → target). Sections marked compared=false with errors were not compared and must not be treated as matching; filter sections with sections=[...]; use the returned dataset for the full table.",
             };
             return RevitReadResult.FromTable(new RevitTable("Model fidelity comparison", new[] { "section", "change", "key", "field", "source", "target" }, diffs.Rows), extra);
-        }
-
-        private static List<string> PhasesOf(Document doc)
-        {
-            var names = new List<string>();
-            try
-            {
-                foreach (Phase phase in doc.Phases) names.Add(phase != null ? (phase.Name ?? "") : "");
-            }
-            catch (Exception) { }
-            return names;
         }
     }
 }

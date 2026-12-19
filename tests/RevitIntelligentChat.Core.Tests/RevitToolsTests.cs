@@ -778,17 +778,24 @@ namespace RevitIntelligentChat.Core.Tests
             Assert.Contains("maxRows", props("compare_models"));
             Assert.Contains("source", byName["compare_models"].Description);
             Assert.Contains("target", byName["compare_models"].Description);
+            Assert.Contains("compared=false", byName["compare_models"].Description);
+            Assert.Contains("system element types", byName["compare_models"].Description);
             Assert.Contains("compare_models", RevitPrompt.System);
 
             Assert.Contains("values", props("manage_family_types"));
+            Assert.Contains("strict", props("manage_family_types"));
             Assert.Contains("update", byName["manage_family_types"].Description);
             Assert.Contains("valuesApplied", byName["manage_family_types"].Description);
             Assert.Contains("values", byName["manage_family_types"].Description);
+            Assert.Contains("not applied", byName["manage_family_types"].Description);
             Assert.True(RevitTools.AlwaysAsksConfirmation("manage_family_types"));
             Assert.Contains("Always confirmed with a card", byName["manage_family_types"].Description);
 
             Assert.Contains("Planting", byName["create_family"].Description);
-            Assert.Contains("Property Line", byName["create_family"].Description);
+            Assert.Contains("OST_PlantingTags", byName["create_family"].Description);
+            Assert.Contains("OST_SitePropertyLineSegmentTags", byName["create_family"].Description);
+            Assert.Contains("OST_SitePropertyTags", byName["create_family"].Description);
+            Assert.Contains("Property Line Tags", byName["create_family"].Description);
             var prompt = RevitProfile.Create().SystemPrompt;
             Assert.Contains("compare_models", prompt);
         }

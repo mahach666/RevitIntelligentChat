@@ -271,37 +271,45 @@ namespace RevitIntelligentChat.Plugin.Revit
                 if (defError != null) throw new ToolFailure(defError);
             }
             var explicitTemplate = Str(args, "template");
-            long? requestedCategoryId = null;
+            long? parsedCategoryId = null;
+            var categoryText = Str(args, "category");
+            if (!string.IsNullOrWhiteSpace(categoryText))
+            {
+                long categoryId;
+                if (!long.TryParse(categoryText.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out categoryId))
+                {
+                    BuiltInCategory bic;
+                    if (!Enum.TryParse(categoryText.Trim(), true, out bic))
+                        throw new ToolFailure("category \"" + categoryText + "\" is not a BuiltInCategory name (OST_Doors, OST_Windows, ...) or numeric category id.");
+                    categoryId = (long)bic;
+                }
+                parsedCategoryId = categoryId;
+            }
+            // Only tag-fallback categories are assigned explicitly on the family document: dedicated
+            // templates already carry their category and arbitrary reassignment can be rejected by Revit.
+            long? requestedCategoryId = definition == null && parsedCategoryId.HasValue && RevitFamilyTemplateCatalog.IsTagFallbackCategory(parsedCategoryId.Value)
+                ? parsedCategoryId
+                : null;
             string template;
             string templateNotice = null;
             if (!string.IsNullOrWhiteSpace(explicitTemplate))
                 template = ResolveFamilyTemplatePath(app, explicitTemplate);
             else if (definition != null)
                 template = ResolveTemplateForDefinition(app, definition, out templateNotice);
-            else
+            else if (parsedCategoryId.HasValue)
             {
-                var categoryText = Str(args, "category");
-                if (!string.IsNullOrWhiteSpace(categoryText))
+                var placementText = Str(args, "placementType") ?? "";
+                if (string.IsNullOrWhiteSpace(placementText) && RevitFamilyTemplateCatalog.IsTagFallbackCategory(parsedCategoryId.Value))
+                    placementText = "ViewBased";
+                var pseudoDefinition = new JObject
                 {
-                    long categoryId;
-                    if (!long.TryParse(categoryText.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out categoryId))
-                    {
-                        BuiltInCategory bic;
-                        if (!Enum.TryParse(categoryText.Trim(), true, out bic))
-                            throw new ToolFailure("category \"" + categoryText + "\" is not a BuiltInCategory name (OST_Doors, OST_Windows, ...) or numeric category id.");
-                        categoryId = (long)bic;
-                    }
-                    requestedCategoryId = categoryId;
-                    var pseudoDefinition = new JObject
-                    {
-                        ["categoryId"] = categoryId,
-                        ["placementType"] = Str(args, "placementType") ?? "",
-                    };
-                    template = ResolveTemplateForDefinition(app, pseudoDefinition, out templateNotice);
-                }
-                else
-                    template = ResolveFamilyTemplatePath(app, null);
+                    ["categoryId"] = parsedCategoryId.Value,
+                    ["placementType"] = placementText,
+                };
+                template = ResolveTemplateForDefinition(app, pseudoDefinition, out templateNotice);
             }
+            else
+                template = ResolveFamilyTemplatePath(app, null);
             var parameters = Objects(args, "parameters").ToList();
             var shapes = Objects(args, "shapes").ToList();
             var lines = new List<string>
@@ -662,6 +670,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             List<string> warnings = new List<string>();
             var definitionWarnings = new List<string>();
             var definitionProblems = new List<string>();
+            var categoryWarnings = new List<string>();
             JObject definitionSummary = null;
             try
             {
@@ -688,7 +697,16 @@ namespace RevitIntelligentChat.Plugin.Revit
                             var wantedCategoryId = MakeId((long)payload["categoryId"]);
                             var ownerFamily = familyDoc.OwnerFamily;
                             if (ownerFamily != null && (ownerFamily.FamilyCategory == null || IdValue(ownerFamily.FamilyCategory.Id) != IdValue(wantedCategoryId)))
-                                ownerFamily.FamilyCategoryId = wantedCategoryId;
+                            {
+                                try
+                                {
+                                    ownerFamily.FamilyCategoryId = wantedCategoryId;
+                                }
+                                catch (Exception ex)
+                                {
+                                    categoryWarnings.Add("Could not assign family category " + IdValue(wantedCategoryId) + ": " + ex.Message + "; the family keeps the template category " + (ownerFamily.FamilyCategory != null ? ownerFamily.FamilyCategory.Name : "(none)") + ".");
+                                }
+                            }
                         }
                         var manager = familyDoc.FamilyManager;
                         if (manager.CurrentType == null)
@@ -724,6 +742,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                         shapeCount = AddFamilyShapes(familyDoc, Objects(payload, "shapes"));
                         return 0;
                     }, out warnings);
+                    if (categoryWarnings.Count > 0) warnings.AddRange(categoryWarnings);
                 }
                 ct.ThrowIfCancellationRequested();
                 var options = new SaveAsOptions { OverwriteExistingFile = overwrite };

@@ -96,7 +96,19 @@ namespace RevitIntelligentChat.Core.Revit
             { "-2000014|OneLevelBasedHosted", @"Metric Window.rft" },
         };
 
+        public const long PlantingTagsCategoryId = -2005021;
+        public const long SitePropertyLineSegmentTagsCategoryId = -2001269;
+        public const long SitePropertyTagsCategoryId = -2001267;
+
         public static int Count => RelativeTemplates.Count;
+
+        /// <summary>Tag categories without dedicated family templates that use the generic tag template.</summary>
+        public static bool IsTagFallbackCategory(long categoryId)
+        {
+            return categoryId == PlantingTagsCategoryId
+                || categoryId == SitePropertyLineSegmentTagsCategoryId
+                || categoryId == SitePropertyTagsCategoryId;
+        }
 
         public static bool TryGetExact(long categoryId, string placementType, out string relativePath)
         {

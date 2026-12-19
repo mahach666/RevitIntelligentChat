@@ -123,10 +123,10 @@ namespace RevitIntelligentChat.Plugin.Revit
             var onlyUntagged = Bool(args, "onlyUntagged", true);
             if (onlyUntagged)
             {
-                var tagged = new HashSet<long>(TaggedIdsOnView(doc, view).Select(IdValue));
+                var tagged = new HashSet<long>(TaggedIdsOnView(doc, null).Select(IdValue));
                 elements = elements.Where(e => !tagged.Contains(IdValue(e.Id))).ToList();
                 if (elements.Count == 0)
-                    return Plan("Tag elements", new[] { "All found elements already have tags in this view." }, new JObject(), "All found elements are already tagged in view «" + view.Name + "».");
+                    return Plan("Tag elements", new[] { "All found elements already have tags in the project." }, new JObject(), "All found elements are already tagged in the project.");
             }
             ElementType tagType = null;
             if (args["tagTypeId"] != null || !string.IsNullOrWhiteSpace(Str(args, "tagTypeName")))
@@ -1111,6 +1111,19 @@ namespace RevitIntelligentChat.Plugin.Revit
 
         private static Reference GetDimensionReference(Element element, View view, XYZ dimensionDirection = null)
         {
+            // Datum elements (grids, levels, reference planes) are dimensioned via their element reference.
+            if (element is Grid || element is Level || element is ReferencePlane)
+            {
+                try
+                {
+                    var datumReference = new Reference(element);
+                    if (datumReference != null)
+                        return datumReference;
+                }
+                catch (Exception)
+                {
+                }
+            }
             // Family instances expose dimensionable center/side reference planes; raw face references from
             // nested symbol geometry point to the family symbol rather than the placed instance.
             var familyReference = FamilyInstanceDimensionReference(element, dimensionDirection);
@@ -1142,8 +1155,30 @@ namespace RevitIntelligentChat.Plugin.Revit
             return null;
         }
 
-        private static XYZ ElementCenter(Element element)
+        private static XYZ ElementCenter(Element element, View view = null)
         {
+            if (element is Grid grid)
+            {
+                try
+                {
+                    Curve curve = null;
+                    if (view != null)
+                    {
+                        var curves = grid.GetCurvesInView(DatumExtentType.Model, view);
+                        if (curves == null || curves.Count == 0)
+                            curves = grid.GetCurvesInView(DatumExtentType.ViewSpecific, view);
+                        if (curves != null && curves.Count > 0)
+                            curve = curves[0];
+                    }
+                    if (curve == null)
+                        curve = grid.Curve;
+                    if (curve != null)
+                        return (curve.GetEndPoint(0) + curve.GetEndPoint(1)) / 2.0;
+                }
+                catch (Exception)
+                {
+                }
+            }
             var box = element?.get_BoundingBox(null);
             if (box != null)
                 return (box.Min + box.Max) / 2.0;
@@ -1600,7 +1635,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                                 problems.Add(new JObject { ["reason"] = "fewer than two elements were found for the dimension" });
                                 continue;
                             }
-                            var centers = dimElements.Select(ElementCenter).ToList();
+                            var centers = dimElements.Select(e => ElementCenter(e, view)).ToList();
                             var firstCenter = centers[0];
                             var lastCenter = centers[centers.Count - 1];
                             XYZ direction = null;

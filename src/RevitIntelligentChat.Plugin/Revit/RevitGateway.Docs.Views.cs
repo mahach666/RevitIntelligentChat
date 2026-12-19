@@ -380,8 +380,9 @@ namespace RevitIntelligentChat.Plugin.Revit
                                 switch (direction)
                                 {
                                     case "south": right = -XYZ.BasisX; up = XYZ.BasisZ; viewDir = XYZ.BasisY; break;
-                                    case "east": right = XYZ.BasisY; up = XYZ.BasisZ; viewDir = -XYZ.BasisX; break;
-                                    case "west": right = -XYZ.BasisY; up = XYZ.BasisZ; viewDir = XYZ.BasisX; break;
+                                    // right * up must equal viewDir (right-handed view basis): east needs -Y, west needs +Y.
+                                    case "east": right = -XYZ.BasisY; up = XYZ.BasisZ; viewDir = -XYZ.BasisX; break;
+                                    case "west": right = XYZ.BasisY; up = XYZ.BasisZ; viewDir = XYZ.BasisX; break;
                                     default: right = XYZ.BasisX; up = XYZ.BasisZ; viewDir = -XYZ.BasisY; break;
                                 }
                                 var transform = Transform.Identity;

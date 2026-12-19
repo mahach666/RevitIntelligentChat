@@ -2,7 +2,7 @@
 
 ## Core Automated Tests
 
-`tests/RevitIntelligentChat.Core.Tests` (xUnit, `net10.0`), **27 tests**, run:
+`tests/RevitIntelligentChat.Core.Tests` (xUnit, `net10.0`), **29 tests**, run:
 
 ```powershell
 dotnet test tests\RevitIntelligentChat.Core.Tests\RevitIntelligentChat.Core.Tests.csproj -c Release
@@ -18,9 +18,11 @@ Covered:
 - result-set publishing (`sN`), images, dataset expansion for `set_parameters` and bulk write tools;
 - file policy authorization (`AuthorizeReadFileAsync`, `AuthorizeWriteFileAsync`, `AuthorizeWriteFolderAsync`), including output paths for `create_family`, `create_project`, `export_families`, `fix_legacy_takeoff_fittings`, `manage_project_parameters`, and rejection of relative template traversal (`..\outside.rft`, `sub/outside.rft`), shared template path policy (`RevitTemplatePaths.IsRooted`/`ContainsTraversalOrSeparator`/`IsUnderRoot`);
 - family definition helpers: category/placement template catalog lookups and generic placement fallbacks, JSON definition shape/limits/nesting validation, `.json` definition file validation, serialized-size trimming with truncation markers, `create_family` rejection of malformed or oversized inline definitions before the gateway, and `definitionPath` authorization/validation;
+- prompt and tool-description discipline: system prompt requires inspection before writes, no silent placeholders, explicit fidelity-sensitive options and post-write verification; key tool descriptions (`create_view`, `set_view_properties`, `place_views_on_sheet`, `place_schedules_on_sheet`, `create_schedule`, `tag_elements`, `create_dimensions`, `create_material`, `create_family`, `analyze_sheet_layout`, `manage_warnings`, `create_stairs`) carry the same guardrails;
+- Code Mode integration: `CodeModeToolProvider` wrapping `RevitTools` exposes only `search`/`execute`, searches `list_levels`, executes a read tool via `tools.get_model_info` and returns the prompt note;
 - profile and ribbon label localization (`ru`/`en`).
 
-Last run result: **27/27 passed**.
+Last run result: **29/29 passed**.
 
 ## Build
 
@@ -33,9 +35,11 @@ The review fixes in the current branch were verified by compiling all 16 configu
 Live sessions were performed on copies of test models; target models were opened detached/read-only and never modified or copied into the working models.
 
 - **Revit 2022 (build 22.0.2.392)**: add-in loading, dockable panel, logging, settings, chat with the configured model, and read/write tool runs on test models. Third-party add-ins preloading Newtonsoft.Json 13.0.3 confirmed binary compatibility with the 13.0.1 compile target.
-- **External MCP startup (Revit 2022, shared chat 0.1.12)**: with `ExternalMcp.Enabled = true` in `settings.json` and the chat panel not opened, Revit started the host and loopback endpoint (`external-mcp-started`, port 37500); `initialize` returned `serverInfo.name = revit` and `tools.listChanged = false`, `tools/list` returned the 56 read-only tools, and `tools/call` for `get_model_info` and `list_views` returned data of the active model. After Revit closed the port was closed and the original settings restored.
+- **External MCP startup and Code Mode (Revit 2022, shared chat 0.1.13)**: with `ExternalMcp.Enabled = true` in `settings.json` and the chat panel not opened, Revit started the host and loopback endpoint (`external-mcp-started`, port 37500); `initialize` returned `serverInfo.name = revit` and `tools.listChanged = false`; `tools/list` returned only `search` and `execute` (Code Mode, marked read-only in Read-only mode); `tools/call` `search` found `list_levels` and `execute` ran `await tools.list_levels({})` and `await tools.get_model_info({})` (6 levels, model title `model_mcp`) with Jint/Acornima loaded from the embedded resources. After Revit closed the port was closed and the original settings restored.
 - **Revit 2020–2024 and 2027**: chat opened and `get_model_info`/read tools verified on each installed version; Revit 2027 was also exercised with a multi-discipline model (views, sheets, schedules, tags, dimensions, family creation, MEP routing/connections, links, PDF export). Revit 2025 crashed on startup on the test machine without add-ins; Revit 2026 was not installed.
 - **Document operations**: `open_document` now uses `OpenAndActivateDocument` with a fallback to `OpenDocumentFile` when the document was already open or activation failed. Live runs covered Revit 2022 and 2027, but `close_document` with an active-document switch was not re-verified live in the final review round.
+- **Tool-use discipline and defect fixes (Revit 2022, 2026-12-19)**: on a copy of the analog model the prompt/tool-description guardrails were exercised with a temporary runner (removed afterwards): `create_view` created east/west Section and Detail views, `create_dimensions` created dimensions between grid pairs, `tag_elements` with `onlyUntagged=true` refused duplicate door tags globally, auto view placement and schedule placement on a new A1 sheet returned bounds/overlap warnings, an explicitly off-sheet viewport returned `outsideSheet`, and `analyze_sheet_layout` reported both overlap and outside-sheet rows. Core tests were re-run and all 16 Debug/Release R20-R27 configurations built.
+
 - **Tool groups verified live at least once**: reading/inspection, levels/grids/walls/doors/families/instances, transforms and parameter writes, views/view templates/filters/crop boxes, sheets/schedules/revisions, annotations/text/detail lines/filled regions/dimensions, stairs/railings/stairs paths, curtain grids, project parameters/shared parameters, MEP runs/fittings/connections/insulations/systems/routing, links/imports, export (PNG/PDF/DWG/DXF/IFC/gbXML). Results were verified by re-reading the model (`get_element`, `query_elements`, `list_*`, reopened model checks).
 
 - **Family definition recreation (Revit 2022)**: `get_family_definition` -> `create_family` (definition mode) was exercised against the ADSK family library (1191 `.rfa` files in a local copy used only as reference input). First a 107-family cross-category sample covering all 75 categories plus rare features passed **107/107**. Then the full library run completed **1191/1191 created, reopened and re-read successfully**; after targeted fixes the 392 affected families were re-run **392/392 OK** and the remaining ElementId-value cases **9/9 OK** (merged final result: 1191/1191 OK; the merged JSONL report is kept outside the repository). Advanced targeted checks passed for profile families with unbound circles, 3D selected-path sweeps (hidden helper curves committed in a separate transaction), swept blends with profile symbols, reversed revolution angles/extrusion offsets, nested/profile family depth, connector plane helper faces, and category-parameter placeholder families (doors/windows/entourage/generic annotation).

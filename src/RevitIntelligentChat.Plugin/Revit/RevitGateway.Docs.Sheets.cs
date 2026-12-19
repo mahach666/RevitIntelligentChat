@@ -424,7 +424,8 @@ namespace RevitIntelligentChat.Plugin.Revit
             var items = (payload["placements"] as JArray) ?? new JArray();
             var created = new JArray();
             var problems = new JArray();
-            var slotBySheet = new Dictionary<long, int>();
+            var affectedSheets = new HashSet<long>();
+            var autoWarnings = new List<string>();
             List<string> warnings;
             InTransaction(doc, "RevitIntelligentChat: place views on sheets", () =>
             {
@@ -441,40 +442,92 @@ namespace RevitIntelligentChat.Plugin.Revit
                             problems.Add(new JObject { ["sheetId"] = sheetId, ["viewId"] = item["viewId"], ["reason"] = "view cannot be placed on the sheet" });
                             continue;
                         }
+                        var explicitPoint = item["point"] != null && item["point"].Type != JTokenType.Null;
+                        var sheetBounds = SheetViewportBounds(doc, sheet);
                         XYZ point;
-                        if (item["point"] != null)
+                        if (explicitPoint)
                             point = ToXyz(item["point"]);
                         else
-                        {
-                            var bounds = SheetViewportBounds(doc, sheet);
-                            var width = bounds.Max.X - bounds.Min.X;
-                            var height = bounds.Max.Y - bounds.Min.Y;
-                            var cellW = FromMm(110);
-                            var cellH = FromMm(80);
-                            var cols = Math.Max(1, (int)Math.Floor(width / cellW));
-                            var rows = Math.Max(1, (int)Math.Floor(height / cellH));
-                            int slot;
-                            if (!slotBySheet.TryGetValue(sheetId, out slot))
-                            {
-                                // Account for views already placed on the sheet so placements from separate calls do not overlap.
-                                slot = new FilteredElementCollector(doc, sheet.Id).OfClass(typeof(Viewport)).GetElementCount();
-                            }
-                            const int marginSlots = 1;
-                            var usableCols = Math.Max(1, cols);
-                            var usableRows = Math.Max(1, rows - marginSlots);
-                            var col = slot % usableCols;
-                            var row = (slot / usableCols) % usableRows;
-                            point = new XYZ(
-                                bounds.Min.X + cellW * (col + 0.5),
-                                bounds.Max.Y - cellH * (row + 0.5),
-                                0);
-                            slotBySheet[sheetId] = slot + 1;
-                        }
+                            point = new XYZ((sheetBounds.Min.X + sheetBounds.Max.X) / 2.0, (sheetBounds.Min.Y + sheetBounds.Max.Y) / 2.0, 0);
                         var vp = Viewport.Create(doc, sheet.Id, viewId, point);
-                        if (vp != null)
-                            created.Add(new JObject { ["viewportId"] = IdValue(vp.Id), ["sheetId"] = sheetId, ["viewId"] = (long)item["viewId"], ["center"] = PointJson(vp.GetBoxCenter()) });
-                        else
+                        if (vp == null)
+                        {
                             problems.Add(new JObject { ["sheetId"] = sheetId, ["viewId"] = item["viewId"], ["reason"] = "Revit did not create the viewport" });
+                            continue;
+                        }
+                        if (!explicitPoint)
+                        {
+                            try
+                            {
+                                var outline = vp.GetBoxOutline();
+                                var width = outline.MaximumPoint.X - outline.MinimumPoint.X;
+                                var height = outline.MaximumPoint.Y - outline.MinimumPoint.Y;
+                                var margin = FromMm(5);
+                                var gap = FromMm(5);
+                                var minX = sheetBounds.Min.X + margin;
+                                var maxX = sheetBounds.Max.X - margin;
+                                var minY = sheetBounds.Min.Y + margin;
+                                var maxY = sheetBounds.Max.Y - margin;
+                                if (width > maxX - minX || height > maxY - minY)
+                                {
+                                    autoWarnings.Add("Viewport for view #" + item["viewId"] + " (" + Round(width * 304.8, 1) + " x " + Round(height * 304.8, 1) + " mm) does not fit inside sheet " + sheet.SheetNumber + "; placed at sheet center");
+                                }
+                                else
+                                {
+                                    var occupied = new List<BoundingBoxXYZ>();
+                                    foreach (Viewport other in new FilteredElementCollector(doc, sheet.Id).OfClass(typeof(Viewport)).Cast<Viewport>())
+                                    {
+                                        if (other.Id == vp.Id) continue;
+                                        try
+                                        {
+                                            var oo = other.GetBoxOutline();
+                                            if (oo == null) continue;
+                                            occupied.Add(new BoundingBoxXYZ { Min = new XYZ(oo.MinimumPoint.X - gap, oo.MinimumPoint.Y - gap, 0), Max = new XYZ(oo.MaximumPoint.X + gap, oo.MaximumPoint.Y + gap, 0) });
+                                        }
+                                        catch (Exception)
+                                        {
+                                        }
+                                    }
+                                    var step = FromMm(10);
+                                    XYZ target = null;
+                                    for (var cy = maxY - height / 2.0; cy >= minY + height / 2.0 - 1e-9 && target == null; cy -= step)
+                                    {
+                                        for (var cx = minX + width / 2.0; cx <= maxX - width / 2.0 + 1e-9; cx += step)
+                                        {
+                                            var candidate = new BoundingBoxXYZ { Min = new XYZ(cx - width / 2.0, cy - height / 2.0, 0), Max = new XYZ(cx + width / 2.0, cy + height / 2.0, 0) };
+                                            var blocked = false;
+                                            foreach (var box in occupied)
+                                            {
+                                                if (Math.Min(candidate.Max.X, box.Max.X) - Math.Max(candidate.Min.X, box.Min.X) > 1e-6
+                                                    && Math.Min(candidate.Max.Y, box.Max.Y) - Math.Max(candidate.Min.Y, box.Min.Y) > 1e-6)
+                                                {
+                                                    blocked = true;
+                                                    break;
+                                                }
+                                            }
+                                            if (!blocked) { target = new XYZ(cx, cy, 0); break; }
+                                        }
+                                    }
+                                    if (target != null)
+                                    {
+                                        var current = vp.GetBoxCenter();
+                                        var delta = new XYZ(target.X - current.X, target.Y - current.Y, 0);
+                                        if (delta.GetLength() > 1e-6)
+                                            ElementTransformUtils.MoveElement(doc, vp.Id, delta);
+                                    }
+                                    else
+                                    {
+                                        autoWarnings.Add("No free position found on sheet " + sheet.SheetNumber + " for view #" + item["viewId"] + "; placed at sheet center (may overlap)");
+                                    }
+                                }
+                            }
+                            catch (Exception ex)
+                            {
+                                autoWarnings.Add("Auto placement warning for view #" + item["viewId"] + ": " + ex.Message);
+                            }
+                        }
+                        affectedSheets.Add(sheetId);
+                        created.Add(new JObject { ["viewportId"] = IdValue(vp.Id), ["sheetId"] = sheetId, ["viewId"] = (long)item["viewId"], ["center"] = PointJson(vp.GetBoxCenter()) });
                     }
                     catch (Exception ex)
                     {
@@ -483,9 +536,22 @@ namespace RevitIntelligentChat.Plugin.Revit
                 }
                 return 0;
             }, out warnings);
+            warnings = warnings ?? new List<string>();
+            warnings.AddRange(autoWarnings);
+            foreach (var sid in affectedSheets)
+            {
+                try
+                {
+                    var sheet = doc.GetElement(MakeId(sid)) as ViewSheet;
+                    if (sheet != null) warnings.AddRange(SheetLayoutWarnings(doc, sheet));
+                }
+                catch (Exception)
+                {
+                }
+            }
             var result = new JObject { ["applied"] = created.Count > 0, ["created"] = created };
             if (problems.Count > 0) result["problems"] = new JArray(problems.Take(50));
-            AddWarnings(result, warnings);
+            AddWarnings(result, warnings.Distinct().ToList());
             return result;
         }
 

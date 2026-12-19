@@ -106,6 +106,45 @@ namespace RevitIntelligentChat.Core.Tests
         }
 
         [Fact]
+        public void Catalog_DescriptionsGuideFidelityAndVerification()
+        {
+            var (tools, _, _, _) = Create();
+            var byName = tools.AllTools.ToDictionary(t => t.Name);
+            Assert.Contains("explicitly", byName["create_view"].Description);
+            Assert.Contains("analyze_sheet_layout", byName["place_views_on_sheet"].Description);
+            Assert.Contains("analyze_sheet_layout", byName["place_schedules_on_sheet"].Description);
+            Assert.Contains("itemized", byName["create_schedule"].Description);
+            Assert.Contains("hidden fields", byName["create_schedule"].Description);
+            Assert.Contains("materialClass", byName["create_material"].Description);
+            Assert.Contains("explicit tags array", byName["tag_elements"].Description);
+            Assert.Contains("definition/definitionPath", byName["create_family"].Description);
+            Assert.Contains("fix all overlaps", byName["analyze_sheet_layout"].Description);
+            Assert.Contains("never use it to hide modeling errors", byName["manage_warnings"].Description);
+            Assert.Contains("reference mode", byName["create_dimensions"].Description);
+            Assert.Contains("verify actual risers/treads/landings", byName["create_stairs"].Description);
+        }
+
+        [Fact]
+        public async Task Catalog_CodeModeGatewayExposesSearchAndExecuteOverRevitTools()
+        {
+            var (tools, _, _, _) = Create();
+            var codeMode = new CodeModeToolProvider(tools);
+            Assert.Equal(new[] { "search", "execute" }, codeMode.ListTools().Select(t => t.Name).ToArray());
+
+            var search = await codeMode.CallAsync("search", new JObject { ["code"] = "async () => search('levels')" }, CancellationToken.None);
+            Assert.False(search.IsError, search.Text);
+            Assert.Contains("list_levels", search.Text);
+
+            var executed = await codeMode.CallAsync("execute", new JObject
+            {
+                ["code"] = "async () => { const r = await tools.get_model_info({}); return { called: 'get_model_info', result: r.tool || r }; }",
+            }, CancellationToken.None);
+            Assert.False(executed.IsError, executed.Text);
+            Assert.Contains("get_model_info", executed.Text);
+            Assert.Contains("Code Mode is active", ((IPromptNoteSource)codeMode).PromptNotes());
+        }
+
+        [Fact]
         public void Catalog_IncludesProjectFamilyAndSheetToolsWithOptions()
         {
             var (tools, _, _, _) = Create();
@@ -653,6 +692,9 @@ namespace RevitIntelligentChat.Core.Tests
             Assert.Equal("RevitChat", profile.AutomationPrefix);
             Assert.Contains("query_elements", profile.SystemPrompt);
             Assert.Contains("set_parameters", profile.SystemPrompt);
+            Assert.Contains("Tool discipline: inspect first, then act, then verify", profile.SystemPrompt);
+            Assert.Contains("Never silently replace required fidelity", profile.SystemPrompt);
+            Assert.Contains("Verification: treat warnings and problems", profile.SystemPrompt);
             Assert.True(profile.ToolGroups.Count >= 8);
             Assert.NotEmpty(profile.Branding.Suggestions);
             Assert.Equal("Модель", profile.Branding.ContextLabel);

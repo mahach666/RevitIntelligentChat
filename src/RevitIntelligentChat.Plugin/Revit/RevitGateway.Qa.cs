@@ -373,7 +373,8 @@ namespace RevitIntelligentChat.Plugin.Revit
             var result = new List<ElementId>();
             try
             {
-                foreach (IndependentTag tag in new FilteredElementCollector(doc, view.Id).OfClass(typeof(IndependentTag)).Cast<IndependentTag>())
+                var tags = view == null ? new FilteredElementCollector(doc) : new FilteredElementCollector(doc, view.Id);
+                foreach (IndependentTag tag in tags.OfClass(typeof(IndependentTag)).Cast<IndependentTag>())
                 {
 #if REVIT2022_OR_LATER
                     var ids = tag.GetTaggedLocalElementIds();
@@ -392,7 +393,8 @@ namespace RevitIntelligentChat.Plugin.Revit
             try
             {
                 // RoomTag/AreaTag/SpaceTag are not each part of the native object model — use their common base SpatialElementTag.
-                foreach (SpatialElementTag tag in new FilteredElementCollector(doc, view.Id).OfClass(typeof(SpatialElementTag)).Cast<SpatialElementTag>())
+                var spatialTags = view == null ? new FilteredElementCollector(doc) : new FilteredElementCollector(doc, view.Id);
+                foreach (SpatialElementTag tag in spatialTags.OfClass(typeof(SpatialElementTag)).Cast<SpatialElementTag>())
                 {
                     if (tag is RoomTag roomTag && roomTag.Room != null)
                         result.Add(roomTag.Room.Id);
@@ -593,8 +595,22 @@ namespace RevitIntelligentChat.Plugin.Revit
                     rows.Add(new object[] { IdValue(sheet.Id), sheet.SheetNumber ?? "", sheet.Name ?? "", "noViewports", 0L, 0L, "The sheet has no viewports" });
                     continue;
                 }
+                var sheetBounds = SheetViewportBounds(doc, sheet);
                 for (var i = 0; i < viewports.Count && rows.Count < limit; i++)
                 {
+                    var box = viewports[i].Item3;
+                    var eps = 1e-4;
+                    if (sheetBounds != null && (box.Min.X < sheetBounds.Min.X - eps || box.Min.Y < sheetBounds.Min.Y - eps
+                        || box.Max.X > sheetBounds.Max.X + eps || box.Max.Y > sheetBounds.Max.Y + eps))
+                    {
+                        var view = doc.GetElement(MakeId(viewports[i].Item2)) as View;
+                        rows.Add(new object[]
+                        {
+                            IdValue(sheet.Id), sheet.SheetNumber ?? "", sheet.Name ?? "", "outsideSheet",
+                            viewports[i].Item1, viewports[i].Item2,
+                            "Viewport '" + (view?.Name ?? "") + "' extends outside the sheet bounds",
+                        });
+                    }
                     for (var j = i + 1; j < viewports.Count && rows.Count < limit; j++)
                     {
                         var a = viewports[i].Item3;
@@ -638,6 +654,52 @@ namespace RevitIntelligentChat.Plugin.Revit
                 }
             }
             return RevitReadResult.FromTable(new RevitTable("Sheet layout check", new[] { "sheetId", "sheetNumber", "sheetName", "issue", "viewportId", "viewId", "detail" }, rows));
+        }
+
+        private static List<string> SheetLayoutWarnings(Document doc, ViewSheet sheet)
+        {
+            var result = new List<string>();
+            if (sheet == null) return result;
+            var bounds = SheetViewportBounds(doc, sheet);
+            if (bounds == null) return result;
+            var eps = 1e-4;
+            var boxes = new List<Tuple<long, string, BoundingBoxXYZ>>();
+            try
+            {
+                foreach (Viewport vp in new FilteredElementCollector(doc, sheet.Id).OfClass(typeof(Viewport)).Cast<Viewport>())
+                {
+                    try
+                    {
+                        var outline = vp.GetBoxOutline();
+                        if (outline == null) continue;
+                        var box = new BoundingBoxXYZ { Min = outline.MinimumPoint, Max = outline.MaximumPoint };
+                        var name = (doc.GetElement(vp.ViewId) as View)?.Name ?? "";
+                        if (box.Min.X < bounds.Min.X - eps || box.Min.Y < bounds.Min.Y - eps
+                            || box.Max.X > bounds.Max.X + eps || box.Max.Y > bounds.Max.Y + eps)
+                            result.Add("Viewport #" + IdValue(vp.Id) + " '" + name + "' extends outside sheet " + sheet.SheetNumber + " bounds");
+                        boxes.Add(Tuple.Create(IdValue(vp.Id), name, box));
+                    }
+                    catch (Exception)
+                    {
+                    }
+                }
+            }
+            catch (Exception)
+            {
+            }
+            for (var i = 0; i < boxes.Count; i++)
+            {
+                for (var j = i + 1; j < boxes.Count; j++)
+                {
+                    var a = boxes[i].Item3;
+                    var b = boxes[j].Item3;
+                    var overlapX = Math.Min(a.Max.X, b.Max.X) - Math.Max(a.Min.X, b.Min.X);
+                    var overlapY = Math.Min(a.Max.Y, b.Max.Y) - Math.Max(a.Min.Y, b.Min.Y);
+                    if (overlapX > 1e-4 && overlapY > 1e-4)
+                        result.Add("Viewport #" + boxes[i].Item1 + " '" + boxes[i].Item2 + "' overlaps viewport #" + boxes[j].Item1 + " '" + boxes[j].Item2 + "' on sheet " + sheet.SheetNumber);
+                }
+            }
+            return result;
         }
 
         // ---- families ----

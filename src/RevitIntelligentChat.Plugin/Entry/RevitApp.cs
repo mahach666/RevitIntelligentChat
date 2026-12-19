@@ -12,8 +12,8 @@ namespace RevitIntelligentChat.Plugin.Entry
     /// <summary>
     /// Revit add-in entry point: creates the &lt;RevitIntelligentChat&gt; tab and the "Chat with AI" button, then starts the chat on demand.
     /// When the External MCP server is switched on in the saved settings, the chat host is created at startup so external agents can connect
-    /// without opening the panel first. Installs EmbeddedLibraries so that Newtonsoft.Json 13 is loaded from the right folder instead of being
-    /// replaced by Revit's version.
+    /// without opening the panel first. Installs EmbeddedLibraries so that Newtonsoft.Json 13, Jint and Acornima are loaded from the embedded resources instead of being
+    /// replaced by Revit's or another add-in's versions.
     /// </summary>
     public sealed class RevitApp : IExternalApplication
     {

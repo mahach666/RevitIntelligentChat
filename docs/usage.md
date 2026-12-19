@@ -98,7 +98,7 @@ The chat can expose the same Revit tools to other MCP agents (desktop assistants
 
 1. Open **Settings → Extensions → External MCP**.
 2. Tick **Enable the external MCP server**, set the port (1024-65535, default 37500) and click **Save**. The status line shows the live endpoint or the reason the server could not start (for example, the port is busy).
-3. Connect the external MCP client to `http://127.0.0.1:37500/mcp` (Streamable HTTP). The server name is `revit`, and `tools/list` returns the tools available in the chat's current access mode.
+3. Connect the external MCP client to `http://127.0.0.1:37500/mcp` (Streamable HTTP). The server name is `revit`, and `tools/list` returns only the Code Mode tools `search` and `execute` (marked read-only when the wrapped catalog has no write tools). `search` takes an async arrow function using `search(query)`/`describe(name)`; `execute` takes an async arrow function calling `await tools.<name>(args)` for the available tools discovered through `search`.
 
 - When the setting is saved and enabled, the endpoint starts together with Revit, before the chat panel is opened. The endpoint works on the active Revit document. Opening the chat panel for the first time after startup (or after switching to another document) recreates the host and briefly restarts the endpoint on the same port, so an external client has to reconnect.
 - Calls go through the same tool provider as the chat: in **Read-only** mode write tools are hidden and refused; in **With confirmation** mode a write call opens the confirmation card in the chat panel and the write runs only after you confirm; destructive and file tools keep their always-confirm rule. Tool groups disabled in **Access** are not available either.

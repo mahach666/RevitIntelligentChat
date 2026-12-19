@@ -271,6 +271,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 if (defError != null) throw new ToolFailure(defError);
             }
             var explicitTemplate = Str(args, "template");
+            long? requestedCategoryId = null;
             string template;
             string templateNotice = null;
             if (!string.IsNullOrWhiteSpace(explicitTemplate))
@@ -290,6 +291,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                             throw new ToolFailure("category \"" + categoryText + "\" is not a BuiltInCategory name (OST_Doors, OST_Windows, ...) or numeric category id.");
                         categoryId = (long)bic;
                     }
+                    requestedCategoryId = categoryId;
                     var pseudoDefinition = new JObject
                     {
                         ["categoryId"] = categoryId,
@@ -342,6 +344,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 ["shapes"] = new JArray(shapes.Select(s => s.DeepClone())),
             };
             if (!string.IsNullOrWhiteSpace(templateNotice)) payload["templateNotice"] = templateNotice;
+            if (requestedCategoryId.HasValue) payload["categoryId"] = requestedCategoryId.Value;
             if (definition != null)
             {
                 if (definitionFromFile) payload["definitionPath"] = definitionPath;
@@ -680,6 +683,13 @@ namespace RevitIntelligentChat.Plugin.Revit
                 {
                     InTransaction(familyDoc, "RevitIntelligentChat: create family", () =>
                     {
+                        if (payload["categoryId"] != null)
+                        {
+                            var wantedCategoryId = MakeId((long)payload["categoryId"]);
+                            var ownerFamily = familyDoc.OwnerFamily;
+                            if (ownerFamily != null && (ownerFamily.FamilyCategory == null || IdValue(ownerFamily.FamilyCategory.Id) != IdValue(wantedCategoryId)))
+                                ownerFamily.FamilyCategoryId = wantedCategoryId;
+                        }
                         var manager = familyDoc.FamilyManager;
                         if (manager.CurrentType == null)
                             manager.NewType(string.IsNullOrWhiteSpace(typeName) ? name : typeName);

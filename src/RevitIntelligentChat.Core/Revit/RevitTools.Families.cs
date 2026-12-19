@@ -65,7 +65,7 @@ namespace RevitIntelligentChat.Core.Revit
                 });
 
             yield return WriteTool(g, "create_family",
-                "Create a new .rfa family from a template and optionally load it into the project. Basic mode supports parameters/formulas and box/cylinder/prism shapes. Definition mode (definition or definitionPath JSON from get_family_definition) recreates parameters, types, reference planes, curves, forms, connectors, nested/profile families, filled regions and texts; API-limited items are reported in problems/warnings, and complete/status/problemCount/warningCount report the outcome. strict=true fails without saving when any problem is reported. Inline definitions are limited to 1.5 MB; .json definition files to 8 MB. Template is inferred from category/placement or passed by name/path. Path must be allowed; overwrite=true replaces an existing file (the plan states it); load=true (default) loads into the project. Use basic shapes only for simple massing; use definition/definitionPath for real families, multiple types, annotation content and openings, and verify with get_family_definition after creation. Always confirmed with a card. Details: docs/tools.md.",
+                "Create a new .rfa family from a template and optionally load it into the project. Basic mode supports parameters/formulas and box/cylinder/prism shapes. Definition mode (definition or definitionPath JSON from get_family_definition) recreates parameters, types, reference planes, curves, forms, connectors, nested/profile families, filled regions and texts; API-limited items are reported in problems/warnings, and complete/status/problemCount/warningCount report the outcome. strict=true fails without saving when any problem is reported. Inline definitions are limited to 1.5 MB; .json definition files to 8 MB. Template is inferred from category/placement or passed by name/path (tag categories without a dedicated template such as Planting Tags, Property Line Segment Tags and Property Line Tags use the generic tag template for ViewBased and set the family category, so their loaded tag types work with tag_elements). Path must be allowed; overwrite=true replaces an existing file (the plan states it); load=true (default) loads into the project. Use basic shapes only for simple massing; use definition/definitionPath for real families, multiple types, annotation content and openings, and verify with get_family_definition after creation. Always confirmed with a card. Details: docs/tools.md.",
                 ToolArgs.Schema(new JObject
                 {
                     ["name"] = Str("Family name"),
@@ -136,12 +136,13 @@ namespace RevitIntelligentChat.Core.Revit
                 });
 
             yield return GatewayWrite(g, "manage_family_types",
-                "Manage family types in the project: action=duplicate — create a copy of type typeId named newName; action=rename — rename type typeId to newName; action=delete — delete type typeId (if it has no instances). The change is confirmed with a card.",
+                "Manage family types in the project: action=duplicate — create a copy of type typeId named newName; action=rename — rename type typeId to newName; action=update — set type parameter values without renaming; action=delete — delete type typeId (if it has no instances). values object {parameterName: value} sets type parameters after duplicate/rename or for update (for lengths, a string with a unit or a number in project units). Returns the type id/name and valuesApplied/problems. Always confirmed with a card.",
                 ToolArgs.Schema(new JObject
                 {
-                    ["action"] = Enum("Operation", "duplicate", "rename", "delete"),
+                    ["action"] = Enum("Operation", "duplicate", "rename", "update", "delete"),
                     ["typeId"] = Int("ElementId of the type (FamilySymbol) from list_families"),
                     ["newName"] = Str("New type name (duplicate, rename)"),
+                    ["values"] = Obj("Type parameter values to set: {parameterName: value} (duplicate, rename, update)"),
                     ["dryRun"] = Bool("Show the plan without changing the model"),
                 }, "action", "typeId"));
 

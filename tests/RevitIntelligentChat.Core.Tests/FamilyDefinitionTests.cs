@@ -64,6 +64,12 @@ namespace RevitIntelligentChat.Core.Tests
             Assert.True(RevitFamilyTemplateCatalog.TryGetExact(-2000151, "WorkPlaneBased", out relative));
             Assert.Equal(@"Metric Generic Model face based.rft", relative);
             Assert.Contains(@"Metric Generic Model face based.rft", RevitFamilyTemplateCatalog.GetSameCategory(-2000151));
+            Assert.True(RevitFamilyTemplateCatalog.TryGetExact(-2005021, "ViewBased", out relative));
+            Assert.Contains("Tag", relative);
+            Assert.True(RevitFamilyTemplateCatalog.TryGetExact(-2001269, "ViewBased", out relative));
+            Assert.Contains("Tag", relative);
+            Assert.True(RevitFamilyTemplateCatalog.TryGetExact(-2001267, "ViewBased", out relative));
+            Assert.Contains("Tag", relative);
             Assert.Equal(@"Annotations\Metric Generic Annotation.rft", RevitFamilyTemplateCatalog.GetGenericForPlacement("ViewBased"));
             Assert.Equal(@"Metric Generic Model line based.rft", RevitFamilyTemplateCatalog.GetGenericForPlacement("CurveBasedDetail"));
             Assert.Equal(@"Metric Generic Model.rft", RevitFamilyTemplateCatalog.GetGenericForPlacement("UnknownPlacement"));

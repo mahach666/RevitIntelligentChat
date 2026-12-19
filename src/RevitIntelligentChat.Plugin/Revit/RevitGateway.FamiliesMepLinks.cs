@@ -106,20 +106,33 @@ namespace RevitIntelligentChat.Plugin.Revit
         {
             var doc = RequireDoc(app);
             var action = (RequiredStr(args, "action") ?? "").ToLowerInvariant();
-            if (action != "duplicate" && action != "rename" && action != "delete")
-                throw new ToolFailure("action must be duplicate, rename, or delete.");
+            if (action != "duplicate" && action != "rename" && action != "update" && action != "delete")
+                throw new ToolFailure("action must be duplicate, rename, update, or delete.");
             var typeId = OptLong(args, "typeId");
             if (!typeId.HasValue) throw new ToolFailure("Family type typeId is not specified.");
             var type = doc.GetElement(MakeId(typeId.Value)) as ElementType;
             if (type == null) throw new ToolFailure("Type with id " + typeId.Value + " not found.");
             var newName = Str(args, "newName");
+            var valuesObj = args["values"] as JObject;
+            if (valuesObj != null && action == "delete")
+                throw new ToolFailure("values cannot be used with action=delete.");
             var lines = new List<string>();
-            if (action == "duplicate" || action == "rename")
+            if (action == "update")
+            {
+                if (valuesObj == null || !valuesObj.Properties().Any())
+                    throw new ToolFailure("values object is required for action=update.");
+                ValidateTypeParameterValues(doc, type, valuesObj);
+                lines.Add("Set values on type \"" + (type.Name ?? "") + "\" (id " + typeId.Value + "): " + string.Join(", ", valuesObj.Properties().Select(p => p.Name)));
+            }
+            else if (action == "duplicate" || action == "rename")
             {
                 if (string.IsNullOrWhiteSpace(newName)) throw new ToolFailure("newName is required for " + action + ".");
                 if (action == "rename" && newName == type.Name)
                     return Plan("Rename type", new[] { "The name already matches." }, new JObject(), "The type name is already \"" + newName + "\".");
+                if (valuesObj != null) ValidateTypeParameterValues(doc, type, valuesObj);
                 lines.Add((action == "duplicate" ? "Duplicate type" : "Rename type") + " \"" + (type.Name ?? "") + "\" (id " + typeId.Value + ")" + (action == "duplicate" ? " to \"" + newName + "\"" : " → \"" + newName + "\""));
+                if (valuesObj != null && valuesObj.Properties().Any())
+                    lines.Add("Set parameter values: " + string.Join(", ", valuesObj.Properties().Select(p => p.Name)));
             }
             else
             {
@@ -135,12 +148,28 @@ namespace RevitIntelligentChat.Plugin.Revit
                     throw new ToolFailure("Cannot delete type \"" + (type.Name ?? "") + "\": the model contains instances of it (" + count + "). Change their type or delete them first.");
                 lines.Add("Delete type \"" + (type.Name ?? "") + "\" (id " + typeId.Value + ")");
             }
-            return Plan(action == "duplicate" ? "Duplicate family type" : action == "rename" ? "Rename family type" : "Delete family type", lines, new JObject
+            var payload = new JObject
             {
                 ["action"] = action,
                 ["typeId"] = typeId.Value,
                 ["newName"] = newName ?? "",
-            });
+            };
+            if (valuesObj != null && valuesObj.Properties().Any())
+                payload["values"] = valuesObj.DeepClone();
+            return Plan(action == "duplicate" ? "Duplicate family type" : action == "rename" ? "Rename family type" : action == "update" ? "Update family type" : "Delete family type", lines, payload);
+        }
+
+        private static void ValidateTypeParameterValues(Document doc, ElementType type, JObject values)
+        {
+            if (type == null || values == null) return;
+            foreach (var prop in values.Properties())
+            {
+                var match = FindParameter(doc, type, prop.Name);
+                if (match.Parameter == null)
+                    throw new ToolFailure("Parameter \"" + prop.Name + "\" not found on type \"" + (type.Name ?? "") + "\"" + (string.IsNullOrWhiteSpace(match.Error) ? "." : ": " + match.Error));
+                if (match.Parameter.IsReadOnly)
+                    throw new ToolFailure("Parameter \"" + prop.Name + "\" on type \"" + (type.Name ?? "") + "\" is read-only.");
+            }
         }
 
         private JObject ApplyManageFamilyTypes(UIApplication app, JObject payload)
@@ -149,6 +178,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             var action = (string)payload["action"];
             var typeId = MakeId((long)payload["typeId"]);
             var newName = (string)payload["newName"];
+            var values = payload["values"] as JObject;
             List<string> warnings;
             var result = new JObject { ["applied"] = true, ["action"] = action };
             InTransaction(doc, "RevitIntelligentChat: family types", () =>
@@ -159,12 +189,13 @@ namespace RevitIntelligentChat.Plugin.Revit
                 {
                     var newType = type.Duplicate(newName);
                     if (newType == null) throw new ToolFailure("Revit could not create a type named \"" + newName + "\" (the name may already be in use).");
+                    type = newType;
                     result["typeId"] = IdValue(newType.Id);
                     result["name"] = newType.Name ?? "";
                 }
-                else if (action == "rename")
+                else if (action == "rename" || action == "update")
                 {
-                    type.Name = newName;
+                    if (action == "rename") type.Name = newName;
                     result["typeId"] = IdValue(type.Id);
                     result["name"] = type.Name ?? "";
                 }
@@ -172,6 +203,30 @@ namespace RevitIntelligentChat.Plugin.Revit
                 {
                     doc.Delete(typeId);
                     result["deleted"] = true;
+                    return 0;
+                }
+                if (values != null && values.Properties().Any())
+                {
+                    var problems = new JArray();
+                    var applied = 0;
+                    foreach (var prop in values.Properties())
+                    {
+                        var match = FindParameter(doc, type, prop.Name);
+                        if (match.Parameter == null || match.Parameter.IsReadOnly)
+                        {
+                            problems.Add(new JObject { ["parameter"] = prop.Name, ["reason"] = match.Error ?? "parameter is read-only" });
+                            continue;
+                        }
+                        string before, after, error;
+                        if (!TrySetParameterValue(match.Parameter, prop.Value, false, out before, out after, out error))
+                        {
+                            problems.Add(new JObject { ["parameter"] = prop.Name, ["reason"] = error ?? "failed to write" });
+                            continue;
+                        }
+                        applied++;
+                    }
+                    result["valuesApplied"] = applied;
+                    if (problems.Count > 0) result["problems"] = new JArray(problems.Take(50));
                 }
                 return 0;
             }, out warnings);

@@ -23,6 +23,15 @@ namespace RevitIntelligentChat.Core.Revit
                 "Documents open in Revit: id, name, path, whether active, family or project, and whether there are unsaved changes.",
                 ToolArgs.Schema(new JObject()));
 
+            yield return GatewayRead(g, "compare_models",
+                "Full-fidelity verification: compare the active document (target) with another open project document (source). otherDocument is a document name or part of its path; if omitted and exactly one other project document is open it is used. Optional sections filter [project, phases, levels, materials, families, categories, views, sheets, schedules, rooms, warnings, all] (default all); maxRows caps returned difference rows (default 2000). Compares project information/units/points/sites, phase names/order, level elevations, materials (class/color/transparency/shininess/smoothness/description/URL/appearance asset/patterns), family types with instance counts, category instance counts, views and view templates (type/scale/detail/discipline/template/phase/phase filter), sheets (title block, placed views and schedules), schedules (fields/field names/key/template), room name/level/placement/area/perimeter and warning counts by text. Returns a dataset sN of differences (section, change, key, field, source, target) plus source/target info and per-section counts; use set_view/set_export for the full list. Read-only; open both documents first.",
+                ToolArgs.Schema(new JObject
+                {
+                    ["otherDocument"] = Str("Name or part of path of the comparison (source) model; default the only other open project document"),
+                    ["sections"] = Strs("Sections to compare: project, phases, levels, materials, families, categories, views, sheets, schedules, rooms, warnings, all"),
+                    ["maxRows"] = Int("Maximum difference rows returned in the dataset (default 2000)"),
+                }));
+
             yield return GatewayRead(g, "query_elements",
                 "Find model elements by categories, family, type, level, view, workset, phase, parameter values and bounding box in mm. Returns a set sN (first 25 rows in the answer, the rest via set_view, set_transform, set_export). Do not iterate over elements one by one and do not print set rows into the conversation. Categories: BuiltInCategory (OST_Walls), English or localized name. Parameter filters (filters): an object {parameter: value} or an array {parameter, op, value}, where op: equals, not_equals, contains, not_contains, starts_with, ends_with, gt, gte, lt, lte, has_value, no_value; the parameter name is a name, BuiltInParameter or shared parameter GUID.",
                 ToolArgs.Schema(new JObject

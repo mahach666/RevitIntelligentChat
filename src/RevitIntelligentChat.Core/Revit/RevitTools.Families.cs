@@ -70,7 +70,9 @@ namespace RevitIntelligentChat.Core.Revit
                 {
                     ["name"] = Str("Family name"),
                     ["path"] = Str("Full path to the new .rfa file"),
-                    ["template"] = Str("Family template name or full path to a .rft file (default Metric Generic Model.rft)"),
+                    ["template"] = Str("Family template name or full path to a .rft file (default Metric Generic Model.rft; when omitted with category/placementType the matching template is inferred, e.g. tag/annotation/title block templates)"),
+                    ["category"] = Str("BuiltInCategory name (OST_Doors) or numeric category id for template inference in basic mode"),
+                    ["placementType"] = Str("Family placement type for template inference: ViewBased, OneLevelBased, OneLevelBasedHosted, TwoLevelsBased, WorkPlaneBased, CurveBased, CurveBasedDetail"),
                     ["definition"] = Obj("Full family definition object returned by get_family_definition"),
                     ["definitionPath"] = Str("Path to a JSON file with a family definition returned by get_family_definition"),
                     ["strict"] = Bool("Definition mode: fail and do not save when any problem is reported (default false)"),
@@ -82,7 +84,7 @@ namespace RevitIntelligentChat.Core.Revit
                         P("name", Str("Parameter name")),
                         P("type", Enum("Parameter type", "Text", "Number", "Integer", "Length", "Area", "Volume", "Angle", "YesNo")),
                         P("instance", Bool("True for an instance parameter, false for a type parameter (default false)")),
-                        P("value", Str("Default value: Length in mm, Area in m?, Volume in m?, Angle in degrees; numbers or text")),
+                        P("value", Str("Default value: Length in mm, Area in m², Volume in m³, Angle in degrees; numbers or text")),
                         P("formula", Str("Optional Revit formula")),
                     }, "name", "type"), "Family parameters"),
                     ["shapes"] = Array(Object(new[]

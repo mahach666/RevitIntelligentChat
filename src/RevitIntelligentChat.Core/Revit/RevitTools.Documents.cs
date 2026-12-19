@@ -116,9 +116,10 @@ namespace RevitIntelligentChat.Core.Revit
                 });
 
             yield return GatewayWrite(g, "purge_unused",
-                "Purge unused families and types from the model (those with no instances in the model). Always confirmed with a card; dryRun shows the list and count. Does not delete views, materials or levels — only families and types.",
+                "Purge unused project assets left from a template. targets: array of {types (unused family types, including types referenced only by railing balusters/posts and rail profiles), materials (materials not referenced by geometry, layers, parameters, categories or paints), fillPatterns (fill patterns not referenced by materials, filled regions, parameters, color fill scheme entries, view filter/category/element overrides), linePatterns (line patterns not referenced by object styles/categories, parameters or view filter/category/element overrides), viewTemplates (view templates not applied to any view or view family type), views (non-template views not placed on any sheet, not active, without dependent views; explicit target only), filters (view filters not applied to any view), schedules (non-revision, non-template schedules not placed on any sheet; key schedules are skipped; explicit target only), all (the default safe set: types, materials, fillPatterns, linePatterns, viewTemplates, filters; excludes views and schedules)}; default [\"types\"]. On Revit 2024+ Revit's Document.GetUnusedElements is used for types/materials/patterns/view templates, with the reference checks above as fallback on older versions. Always confirmed with a card; dryRun shows the plan without changing the model. The plan lists candidate counts and up to 25 names per target (full ids are in the payload/result); the result reports deleted counts/ids, cascade-deleted elements and skipped items with reasons.",
                 ToolArgs.Schema(new JObject
                 {
+                    ["targets"] = Strs("Asset kinds to purge: types, materials, fillPatterns, linePatterns, viewTemplates, views, filters, schedules, all (default [\"types\"])"),
                     ["dryRun"] = Bool("Show what will be deleted without changing the model"),
                 }));
 

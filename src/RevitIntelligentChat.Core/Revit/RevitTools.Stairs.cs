@@ -29,7 +29,7 @@ namespace RevitIntelligentChat.Core.Revit
             const string g = RevitToolGroups.Edit;
 
             yield return GatewayWrite(g, "create_stairs",
-                "Create stairs with straight runs and automatic or sketched landings in a StairsEditScope. stairs array of {reference?, typeName or typeId of the stairs type (default first available), baseLevel (name or id), topLevel (name or id), baseOffset mm (optional Base Offset From Level), topOffset mm (optional Top Offset From Level), desiredRisersNumber (optional), actualTreadDepth mm (optional instance tread depth used to lay out runs), runs: [{reference?, start {x,y,z} mm, end {x,y,z} mm — center line from bottom to top at the run base elevation, actualRunWidth mm (optional), justification=Center|Left|Right|LeftExterior|RightExterior (default Center), beginsWithRiser?, endsWithRiser?, extensionBelowRiserBase mm?, extensionBelowTreadBase mm?}], landings?: [{kind: automatic (default) | sketched, afterRun (reference of the run ending at an automatic landing), beforeRun (reference of the run starting at an automatic landing), boundary: [{x,y}] closed loop in mm projected to the stairs base elevation (sketched), baseElevation mm relative to the stairs base elevation (sketched, default 0)}]}. Revit creates hosted railings on the stairs automatically at commit; their ids are returned in railingIds and can be replaced with create_railings replaceExisting=true. Returns created stairs ids, run and landing ids and problems. Inspect returned problems and verify actual risers/treads/landings against the requested layout; duplicated stairs types may not resolve?use a listed type or report the gap.",
+                "Create stairs with straight runs and automatic or sketched landings in a StairsEditScope. stairs array of {reference?, typeName or typeId of the stairs type (any loaded/duplicated StairsType is resolved by id, exact/partial name or Family: Type; use manage_stairs_types to create types with exact max riser/min tread/min run width; default first available), baseLevel (name or id), topLevel (name or id), baseOffset mm (optional Base Offset From Level), topOffset mm (optional Top Offset From Level), desiredRisersNumber (optional), actualTreadDepth mm (optional instance tread depth used to lay out runs), railingTypeName/railingTypeId (optional: replace the automatically created hosted railings with this RailingType), railingPlacement?: Treads|Stringer|Undefined (default Treads), runs: [{reference?, start {x,y,z} mm, end {x,y,z} mm — center line from bottom to top at the run base elevation, actualRunWidth mm (optional), justification=Center|Left|Right|LeftExterior|RightExterior (default Center), beginsWithRiser?, endsWithRiser?, extensionBelowRiserBase mm?, extensionBelowTreadBase mm?}], landings?: [{kind: automatic (default) | sketched, afterRun (reference of the run ending at an automatic landing), beforeRun (reference of the run starting at an automatic landing), boundary: [{x,y}] closed loop in mm projected to the stairs base elevation (sketched), baseElevation mm relative to the stairs base elevation (sketched, default 0)}]}. Revit creates hosted railings on the stairs automatically at commit; when railingTypeName/railingTypeId is specified the automatic railings are replaced in the same call, otherwise their ids are returned in railingIds and can be replaced with create_railings replaceExisting=true. Returns created stairs ids with actual risers/treads, run widths/elevations, landing ids and problems. Inspect returned problems and verify actual risers/treads/landings and railing type against the requested layout.",
                 ToolArgs.Schema(new JObject
                 {
                     ["stairs"] = Array(Object(new[]
@@ -43,6 +43,9 @@ namespace RevitIntelligentChat.Core.Revit
                         P("topOffset", Num("Top Offset From Level, mm (optional)")),
                         P("desiredRisersNumber", Int("Desired Number of Risers (optional)")),
                         P("actualTreadDepth", Num("Actual tread depth in mm (optional instance tread depth)")),
+                        P("railingTypeName", Str("Optional RailingType name to replace the automatically created stairs railings")),
+                        P("railingTypeId", Int("Optional RailingType ElementId to replace the automatically created stairs railings")),
+                        P("railingPlacement", Enum("Stairs railing placement position when railingType is specified", "Treads", "Stringer", "Undefined")),
                         P("runs", Array(Object(new[]
                         {
                             P("reference", Str("Run reference used by landings (default run0, run1, ...)")),
@@ -91,7 +94,7 @@ namespace RevitIntelligentChat.Core.Revit
                 }, "items"));
 
             yield return GatewayWrite(g, "create_railings",
-                "Create railings. items array of {kind: stairs (default) | path, stairsId (existing Stairs, kind=stairs), replaceExisting?: bool (delete existing hosted railings of the stairs first, default false), placement?: Treads|Stringer|Undefined (placement position for stairs railings, default Treads), path: [{x,y}] closed loop in mm (kind=path), level (name or id, kind=path), railingTypeName or railingTypeId}. Hosted stairs railings are created by Railing.Create on the stairs element and usually produce one railing per side; path railings are standalone railings on a level. Returns created railing ids, removed counts and problems.",
+                "Create railings. items array of {kind: stairs (default) | path, stairsId (existing Stairs, kind=stairs), replaceExisting?: bool (delete existing hosted railings of the stairs first, default false), placement?: Treads|Stringer|Undefined (placement position for stairs railings, default Treads), path: [{x,y}] polyline in mm (kind=path; default open path, set closed=true to close it into a loop; at least 2 points for an open path, 3 for a closed loop), level (name or id, kind=path), railingTypeName or railingTypeId}. Hosted stairs railings are created by Railing.Create on the stairs element and usually produce one railing per side; path railings are standalone railings on a level (open paths are supported; closed workarounds are no longer required). Returns created railing ids, counts, open/closed flag, removed counts and problems.",
                 ToolArgs.Schema(new JObject
                 {
                     ["items"] = Array(Object(new[]
@@ -100,7 +103,8 @@ namespace RevitIntelligentChat.Core.Revit
                         P("stairsId", Int("ElementId of an existing Stairs (kind=stairs)")),
                         P("replaceExisting", Bool("Delete existing hosted railings of this stairs before creating new ones")),
                         P("placement", Enum("Stairs railing placement position", "Treads", "Stringer", "Undefined")),
-                        P("path", Points("Closed railing path loop in mm (kind=path)")),
+                        P("path", Points("Railing path polyline in mm: open by default, or closed loop when closed=true (kind=path)")),
+                        P("closed", Bool("Close the path polyline into a loop (default false)")),
                         P("level", Str("Base level name or id (kind=path)")),
                         P("railingTypeName", Str("Railing type name")),
                         P("railingTypeId", Int("ElementId of the RailingType")),

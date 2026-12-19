@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using Newtonsoft.Json.Linq;
 using NetIntelligentChat.Core.Tools;
 using static RevitIntelligentChat.Core.Revit.RevitSchema;
@@ -11,14 +12,15 @@ namespace RevitIntelligentChat.Core.Revit
         {
             const string g = RevitToolGroups.Documentation;
 
-            yield return GatewayWrite(g, "create_view",
-                "Create views in one call: kind=FloorPlan, CeilingPlan or AreaPlan (requires level; AreaPlan uses areaSchemeName/areaSchemeId); kind=ThreeD (isometric); kind=Section (bboxMin and bboxMax in mm — the volume captured by the section, and direction — where the view looks: north/south/east/west, default south); kind=Elevation (point — the elevation marker point on the plan in mm and direction — cardinal direction); kind=DraftingView. Optional name, viewFamilyTypeName/viewFamilyTypeId (ViewFamilyType of the matching view family; default first type of that family), scale (1:N), detailLevel, templateName/templateId. Returns ids of created views. Supports kind=Detail and exact sectionBox {min,max,origin,basisX,basisY,basisZ} for Section/Detail and orientation {eye,forward,up} for ThreeD. Pass source scale, detailLevel and templateName/templateId explicitly when recreating views; verify with list_views/get_sheet_content after creation.",
+            yield return WriteTool(g, "create_view",
+                "Create views in one call: kind=FloorPlan, CeilingPlan or AreaPlan (requires level; AreaPlan uses areaSchemeName/areaSchemeId); kind=ThreeD (isometric); kind=Section (bboxMin and bboxMax in mm — the volume captured by the section, and direction — where the view looks: north/south/east/west, default south); kind=Elevation (point — the elevation marker point on the plan in mm and direction — cardinal direction); kind=DraftingView; kind=Rendering creates an image/rendering view (ImageView) from imagePath (PNG/JPG/BMP/TIF; the file path must be allowed to the chat — use export_document format=image to produce an image from a 3D view first when recreating saved renderings). Optional name, viewFamilyTypeName/viewFamilyTypeId (ViewFamilyType of the matching view family; default first type of that family), scale (1:N), detailLevel, templateName/templateId, phase (phase name or id), phaseFilter (phase filter name or id). Returns ids of created views. Supports kind=Detail and exact sectionBox {min,max,origin,basisX,basisY,basisZ} for Section/Detail and orientation {eye,forward,up} for ThreeD. Pass source scale, detailLevel, phase/phaseFilter and templateName/templateId explicitly when recreating views; verify with list_views/get_sheet_content after creation.",
                 ToolArgs.Schema(new JObject
                 {
                     ["views"] = Array(Object(new[]
                     {
-                        P("kind", Enum("View type", "FloorPlan", "CeilingPlan", "AreaPlan", "Section", "Detail", "Elevation", "ThreeD", "DraftingView")),
+                        P("kind", Enum("View type", "FloorPlan", "CeilingPlan", "AreaPlan", "Section", "Detail", "Elevation", "ThreeD", "DraftingView", "Rendering")),
                         P("name", Str("View name")),
+                        P("imagePath", Str("Path to the image file for kind=Rendering (PNG/JPG/BMP/TIF; must be allowed to the chat)")),
                         P("level", Str("Level name or id (FloorPlan, CeilingPlan, AreaPlan)")),
                         P("areaSchemeName", Str("Area scheme name (AreaPlan; optional if the project has one scheme)")),
                         P("areaSchemeId", Int("ElementId of the AreaScheme (AreaPlan)")),
@@ -47,9 +49,26 @@ namespace RevitIntelligentChat.Core.Revit
                         P("viewFamilyTypeId", Int("ElementId of the ViewFamilyType (optional)")),
                         P("templateName", Str("View template name")),
                         P("templateId", Int("ElementId of the view template")),
+                        P("phase", Str("Phase name or id (optional)")),
+                        P("phaseFilter", Str("Phase filter name or id (optional)")),
                     }, "kind"), "Views to create"),
                     ["dryRun"] = Bool("Show the plan without changing the model"),
-                }, "views"));
+                }, "views"),
+                async (args, ct) =>
+                {
+                    var copy = (JObject)args.DeepClone();
+                    var views = copy["views"] as JArray;
+                    if (views != null)
+                    {
+                        foreach (var item in views.OfType<JObject>())
+                        {
+                            var imagePath = item["imagePath"] != null && item["imagePath"].Type == JTokenType.String ? (string)item["imagePath"] : null;
+                            if (!string.IsNullOrWhiteSpace(imagePath))
+                                item["imagePath"] = await AuthorizeReadFileAsync(imagePath, ct).ConfigureAwait(false);
+                        }
+                    }
+                    return await WriteAsync("create_view", copy, ct, ToolArgs.Bool(args, "dryRun")).ConfigureAwait(false);
+                });
 
             yield return GatewayWrite(g, "duplicate_view",
                 "Duplicate views (viewIds): option=duplicate (without detailing), dependent (dependent view), withDetailing (with detailing, default). For a single view you can specify name; for several — prefix and/or suffix for the name. Returns ids of the new views.",
@@ -75,13 +94,14 @@ namespace RevitIntelligentChat.Core.Revit
                 }, "viewIds"));
 
             yield return GatewayWrite(g, "create_view_template",
-                "Create view template templateName from existing view sourceViewId (view settings are copied). Returns the template id.",
+                "Create view template templateName either from existing view sourceViewId (its settings are copied) or, when sourceViewId is omitted, from explicit settings in view — same fields as one create_view item (kind, level, areaSchemeName/Id, viewFamilyTypeName/Id, scale, detailLevel, discipline, phase, phaseFilter, cropActive, cropVisible, viewRange offsets/levels, sectionBox/orientation, bboxMin/Max for Section/Detail, point/direction for Elevation). The explicit-settings mode creates a temporary view with those settings, turns it into a template and deletes the temporary view. After creation use set_parameters on the template id for any additional template-level parameters and apply_view_template/set_view_properties to apply or edit overrides. Returns the template id.",
                 ToolArgs.Schema(new JObject
                 {
-                    ["sourceViewId"] = Int("ElementId of the sample view"),
+                    ["sourceViewId"] = Int("ElementId of the sample view (optional when view is specified)"),
                     ["templateName"] = Str("New template name"),
+                    ["view"] = Obj("Explicit view settings (create_view item fields) used when sourceViewId is omitted"),
                     ["dryRun"] = Bool("Show the plan without changing the model"),
-                }, "sourceViewId", "templateName"));
+                }, "templateName"));
 
             yield return GatewayWrite(g, "set_view_properties",
                 "Change view properties (viewId; default active view): name, scale (1:N), detailLevel, discipline, phase (phase name or id), cropActive, cropVisible, cropBoxMin/cropBoxMax (view crop box local corners, mm; the existing view crop transform is preserved, so plan views use model x/y and rotated elevation/section views use local coordinates), viewRangeTopOffset/viewRangeCutOffset/viewRangeBottomOffset/viewRangeDepthOffset and viewRangeTopLevel/viewRangeCutLevel/viewRangeBottomLevel/viewRangeDepthLevel (plan views and view templates; offsets in mm, plane levels by name or id, or none/-1), annotationCropActive, annotationCropVisible, sectionBoxMin/sectionBoxMax (for a 3D view, mm), nonControlledTemplateParams (for a view template: BuiltInParameter names such as VIEW_SCALE/VIEW_DETAIL_LEVEL/VIEW_DISCIPLINE or shared/project parameter names to make overridable per view). Setting a value equal to the current one is a no-op. Only the specified properties are changed. Read list_views/get_sheet_content before and after to verify effective scale, detail level, template, crop, phase and ranges.",
@@ -93,6 +113,7 @@ namespace RevitIntelligentChat.Core.Revit
                     ["detailLevel"] = Enum("Detail level", "Coarse", "Medium", "Fine"),
                     ["discipline"] = Enum("Discipline", "Architectural", "Structural", "Mechanical", "Electrical", "Plumbing", "Coordination"),
                     ["phase"] = Str("Phase name or id"),
+                    ["phaseFilter"] = Str("Phase filter name or id"),
                     ["cropActive"] = Bool("Crop region enabled"),
                     ["cropVisible"] = Bool("Show crop region"),
                     ["cropBoxMin"] = Point("View crop box minimum corner in model coordinates, mm"),
@@ -547,13 +568,15 @@ namespace RevitIntelligentChat.Core.Revit
                 (args, ct) => ReadFromGateway("list_schedulable_fields", args, ct));
 
             yield return GatewayWrite(g, "create_schedule",
-                "Create a schedule: name, category (BuiltInCategory name or numeric id; omit or 'multi' for multi-category; Areas uses areaScheme/areaSchemeId), scheduleType=regular|materialTakeoff|key|viewList|sheetList|keynoteLegend, fields — field names from list_schedulable_fields or field spec objects (name, paramId, fieldType, columnHeading, hidden, displayType, align, headingOrient, sheetWidthMm, gridWidthMm, totalByAssembly, multiDisp, multiCustom, fmt, combined:[{paramId, paramName, categoryId, separator, prefix, suffix}]), filters — [{field, fieldType, fieldOccurrence, op/filterType, valKind, value}], sort — [{field, fieldType, fieldOccurrence, sortOrder, descending, showHeader, showBlankLine, showFooter, showFooterTitle, showFooterCount}]. Optional keyParameter (key schedules), asTemplate/templateName (create a schedule template and delete the source schedule), lenient (skip unavailable fields/filters instead of failing), itemized, showTitle, showHeaders, showGridLines, showGrandTotal, showGrandTotalTitle, showGrandTotalCount, grandTotalTitle, includeLinks, striped, stripedOnSheets, imageRowHeightMm, titleTextType/headerTextType/bodyTextType. Calculated (Formula/Percentage) fields cannot be created through the Revit API. Pass itemized and hidden fields explicitly when matching a source schedule (Revit defaults to itemized every instance); verify with get_schedule_definition and get_schedule_data. Returns the schedule id and problems.",
+                "Create a schedule: name, category (BuiltInCategory name or numeric id; omit or 'multi' for multi-category; Areas uses areaScheme/areaSchemeId), scheduleType=regular|materialTakeoff|key|viewList|sheetList|keynoteLegend|noteBlock, fields — field names from list_schedulable_fields or field spec objects (name, paramId, fieldType, columnHeading, hidden, displayType, align, headingOrient, sheetWidthMm, gridWidthMm, totalByAssembly, multiDisp, multiCustom, fmt, combined:[{paramId, paramName, categoryId, separator, prefix, suffix}]), filters — [{field, fieldType, fieldOccurrence, op/filterType, valKind, value}], sort — [{field, fieldType, fieldOccurrence, sortOrder, descending, showHeader, showBlankLine, showFooter, showFooterTitle, showFooterCount}]. Optional keyParameter (key schedules), asTemplate/templateName (create a schedule template and delete the source schedule), lenient (skip unavailable fields/filters instead of failing), itemized, showTitle, showHeaders, showGridLines, showGrandTotal, showGrandTotalTitle, showGrandTotalCount, grandTotalTitle, includeLinks, striped, stripedOnSheets, imageRowHeightMm, titleTextType/headerTextType/bodyTextType. Calculated (Formula/Percentage) fields cannot be created through the Revit API. Pass itemized and hidden fields explicitly when matching a source schedule (Revit defaults to itemized every instance); verify with get_schedule_definition and get_schedule_data. Returns the schedule id and problems.",
                 ToolArgs.Schema(new JObject
                 {
                     ["name"] = Str("Schedule name"),
                     ["category"] = Str("Category: OST_Doors, Doors, “Doors”, numeric category id, or 'multi' for multi-category"),
-                    ["scheduleType"] = Enum("Schedule type", "regular", "materialTakeoff", "key", "viewList", "sheetList", "keynoteLegend"),
+                    ["scheduleType"] = Enum("Schedule type", "regular", "materialTakeoff", "key", "viewList", "sheetList", "keynoteLegend", "noteBlock"),
                     ["keyParameter"] = Str("Key schedule parameter name (scheduleType=key)"),
+                    ["noteBlockFamilyName"] = Str("Loaded note block family name (scheduleType=noteBlock)"),
+                    ["noteBlockFamilyId"] = Int("Loaded note block family ElementId (scheduleType=noteBlock)"),
                     ["areaScheme"] = Str("Area scheme name (Areas category)"),
                     ["areaSchemeId"] = Int("Area scheme ElementId (Areas category)"),
                     ["lenient"] = Bool("Skip unavailable fields/filters/sort fields instead of failing"),

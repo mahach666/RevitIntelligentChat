@@ -1,0 +1,46 @@
+using System.Collections.Generic;
+
+namespace RevitIntelligentChat.Core.Revit
+{
+    /// <summary>Small pure decision helpers shared by the Revit gateway and covered by Core unit tests.</summary>
+    public static class RevitToolLogic
+    {
+        /// <summary>
+        /// Returns indexes of existing entries that must be carried over when updating a color fill
+        /// scheme with replaceEntries=false (unlisted existing entries are preserved).
+        /// </summary>
+        public static List<int> PreserveExistingEntryIndexes<TKey>(IList<TKey> existingKeys, ICollection<TKey> incomingKeys, bool replaceEntries)
+        {
+            var result = new List<int>();
+            if (replaceEntries || existingKeys == null) return result;
+            var incoming = new HashSet<TKey>();
+            if (incomingKeys != null)
+            {
+                foreach (var key in incomingKeys)
+                {
+                    if (!ReferenceEquals(key, null)) incoming.Add(key);
+                }
+            }
+            for (var i = 0; i < existingKeys.Count; i++)
+            {
+                var key = existingKeys[i];
+                if (ReferenceEquals(key, null)) continue;
+                if (incoming.Contains(key)) continue;
+                result.Add(i);
+            }
+            return result;
+        }
+
+        /// <summary>Replacing existing mullions must roll back when fewer replacements were created than existed (including zero).</summary>
+        public static bool ShouldRollbackMullionReplacement(bool replaceExisting, int existingCount, int createdCount)
+        {
+            return replaceExisting && existingCount > 0 && createdCount < existingCount;
+        }
+
+        /// <summary>A room replacement is rolled back whenever the new room is not placed.</summary>
+        public static bool ShouldRollbackRoomReplacement(bool placed)
+        {
+            return !placed;
+        }
+    }
+}

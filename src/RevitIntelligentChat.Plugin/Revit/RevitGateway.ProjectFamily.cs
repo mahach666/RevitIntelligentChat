@@ -278,7 +278,28 @@ namespace RevitIntelligentChat.Plugin.Revit
             else if (definition != null)
                 template = ResolveTemplateForDefinition(app, definition, out templateNotice);
             else
-                template = ResolveFamilyTemplatePath(app, null);
+            {
+                var categoryText = Str(args, "category");
+                if (!string.IsNullOrWhiteSpace(categoryText))
+                {
+                    long categoryId;
+                    if (!long.TryParse(categoryText.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out categoryId))
+                    {
+                        BuiltInCategory bic;
+                        if (!Enum.TryParse(categoryText.Trim(), true, out bic))
+                            throw new ToolFailure("category \"" + categoryText + "\" is not a BuiltInCategory name (OST_Doors, OST_Windows, ...) or numeric category id.");
+                        categoryId = (long)bic;
+                    }
+                    var pseudoDefinition = new JObject
+                    {
+                        ["categoryId"] = categoryId,
+                        ["placementType"] = Str(args, "placementType") ?? "",
+                    };
+                    template = ResolveTemplateForDefinition(app, pseudoDefinition, out templateNotice);
+                }
+                else
+                    template = ResolveFamilyTemplatePath(app, null);
+            }
             var parameters = Objects(args, "parameters").ToList();
             var shapes = Objects(args, "shapes").ToList();
             var lines = new List<string>

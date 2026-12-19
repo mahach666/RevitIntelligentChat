@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using Autodesk.Revit.DB;
+using Autodesk.Revit.DB.Architecture;
 using Autodesk.Revit.UI;
 using Newtonsoft.Json.Linq;
 using NetIntelligentChat.Core.Tools;
@@ -14,6 +15,10 @@ namespace RevitIntelligentChat.Plugin.Revit
     internal sealed partial class RevitGateway
     {
         private static readonly string[] AllPurgeTargets = { "types", "materials", "fillPatterns", "linePatterns", "viewTemplates", "views", "filters", "schedules" };
+
+        // "all" deliberately excludes views and schedules: for those targets "unused" means "not placed on a sheet",
+        // which would delete ordinary working views and unplaced schedules. They remain explicit opt-in targets.
+        private static readonly string[] DefaultAllPurgeTargets = { "types", "materials", "fillPatterns", "linePatterns", "viewTemplates", "filters" };
 
         private static void VisitCategories(CategoryNameMap map, Action<Category> visit)
         {
@@ -53,7 +58,174 @@ namespace RevitIntelligentChat.Plugin.Revit
             return "#" + IdValue(e.Id) + " " + (label ?? "");
         }
 
-        private static List<Element> PurgeCandidates(Document doc, string target)
+        private static List<ElementId> PurgeCategoryIds(Document doc)
+        {
+            var ids = new List<ElementId>();
+            var seen = new HashSet<long>();
+            VisitCategories(doc.Settings.Categories, c =>
+            {
+                try
+                {
+                    var id = c.Id;
+                    if (id == null || id == ElementId.InvalidElementId) return;
+                    if (seen.Add(IdValue(id))) ids.Add(id);
+                }
+                catch (Exception) { }
+            });
+            return ids;
+        }
+
+        private static bool PurgeViewSupportsGraphicOverrides(View v)
+        {
+            if (v == null || v is ViewSchedule) return false;
+            var vt = v.ViewType;
+            return vt != ViewType.ProjectBrowser && vt != ViewType.SystemBrowser && vt != ViewType.Internal && vt != ViewType.Report;
+        }
+
+        private static void AddOverrideGraphicPatterns(OverrideGraphicSettings ogs, bool fill, HashSet<long> referenced)
+        {
+            if (ogs == null) return;
+            if (fill)
+            {
+                try { AddPatternId(referenced, ogs.SurfaceForegroundPatternId); } catch (Exception) { }
+                try { AddPatternId(referenced, ogs.SurfaceBackgroundPatternId); } catch (Exception) { }
+                try { AddPatternId(referenced, ogs.CutForegroundPatternId); } catch (Exception) { }
+                try { AddPatternId(referenced, ogs.CutBackgroundPatternId); } catch (Exception) { }
+            }
+            else
+            {
+                try { AddPatternId(referenced, ogs.ProjectionLinePatternId); } catch (Exception) { }
+                try { AddPatternId(referenced, ogs.CutLinePatternId); } catch (Exception) { }
+            }
+        }
+
+        /// <summary>Collects fill or line patterns referenced by view filters, category overrides in views (including templates) and element overrides in views.</summary>
+        private static void AddViewOverridePatternReferences(Document doc, bool fill, HashSet<long> referenced)
+        {
+            var categoryIds = PurgeCategoryIds(doc);
+            var views = new FilteredElementCollector(doc).OfClass(typeof(View)).Cast<View>().ToList();
+            foreach (var v in views)
+            {
+                if (v == null || !PurgeViewSupportsGraphicOverrides(v)) continue;
+                try
+                {
+                    foreach (var fid in v.GetFilters())
+                    {
+                        try { AddOverrideGraphicPatterns(v.GetFilterOverrides(fid), fill, referenced); } catch (Exception) { }
+                    }
+                }
+                catch (Exception) { }
+                // Category overrides: scan all project categories (values are defaults for categories without overrides).
+                foreach (var cid in categoryIds)
+                {
+                    try { AddOverrideGraphicPatterns(v.GetCategoryOverrides(cid), fill, referenced); } catch (Exception) { }
+                }
+                // Element overrides: only non-template views keep per-element overrides; collect visible elements on demand.
+                if (v.IsTemplate) continue;
+                List<ElementId> elementIds;
+                try { elementIds = new FilteredElementCollector(doc, v.Id).WhereElementIsNotElementType().ToElementIds().ToList(); }
+                catch (Exception) { continue; }
+                foreach (var eid in elementIds)
+                {
+                    try { AddOverrideGraphicPatterns(v.GetElementOverrides(eid), fill, referenced); } catch (Exception) { }
+                }
+            }
+        }
+
+        private static void AddTypeOrFamilyReference(Document doc, HashSet<long> used, ElementId id, int depth = 0)
+        {
+            if (id == null || id == ElementId.InvalidElementId) return;
+            AddValidId(used, id);
+            if (depth > 2) return;
+            try
+            {
+                var el = doc.GetElement(id);
+                var family = el as Family;
+                if (family != null)
+                {
+                    foreach (var sid in family.GetFamilySymbolIds() ?? new HashSet<ElementId>()) AddValidId(used, sid);
+                    return;
+                }
+                var railType = el as ContinuousRailType;
+                if (railType != null) AddTypeOrFamilyReference(doc, used, railType.ProfileId, depth + 1);
+            }
+            catch (Exception) { }
+        }
+
+        /// <summary>Baluster/post families and rail profiles of railing types are not reachable through element parameters.</summary>
+        private static void AddRailingTypeReferences(Document doc, HashSet<long> used)
+        {
+            foreach (RailingType rt in new FilteredElementCollector(doc).OfClass(typeof(RailingType)).Cast<RailingType>())
+            {
+                try { AddTypeOrFamilyReference(doc, used, rt.TopRailType); } catch (Exception) { }
+                try { AddTypeOrFamilyReference(doc, used, rt.PrimaryHandrailType); } catch (Exception) { }
+                try { AddTypeOrFamilyReference(doc, used, rt.SecondaryHandrailType); } catch (Exception) { }
+                try
+                {
+                    var placement = rt.BalusterPlacement;
+                    if (placement == null) continue;
+                    AddTypeOrFamilyReference(doc, used, placement.BalusterPerTreadFamilyId);
+                    var balusterPattern = placement.BalusterPattern;
+                    if (balusterPattern != null)
+                    {
+                        var count = balusterPattern.GetBalusterCount();
+                        for (var i = 0; i < count; i++)
+                        {
+                            var info = balusterPattern.GetBaluster(i);
+                            if (info != null) AddTypeOrFamilyReference(doc, used, info.BalusterFamilyId);
+                        }
+                        AddTypeOrFamilyReference(doc, used, balusterPattern.ExcessLengthFillBalusterId);
+                    }
+                    var postPattern = placement.PostPattern;
+                    if (postPattern != null)
+                    {
+                        if (postPattern.StartPost != null) AddTypeOrFamilyReference(doc, used, postPattern.StartPost.BalusterFamilyId);
+                        if (postPattern.EndPost != null) AddTypeOrFamilyReference(doc, used, postPattern.EndPost.BalusterFamilyId);
+                        if (postPattern.CornerPost != null) AddTypeOrFamilyReference(doc, used, postPattern.CornerPost.BalusterFamilyId);
+                    }
+                }
+                catch (Exception) { }
+                try
+                {
+                    var railStructure = rt.RailStructure;
+                    if (railStructure == null) continue;
+                    var count = railStructure.GetNonContinuousRailCount();
+                    for (var i = 0; i < count; i++)
+                    {
+                        var rail = railStructure.GetNonContinuousRail(i);
+                        if (rail != null) AddTypeOrFamilyReference(doc, used, rail.ProfileId);
+                    }
+                }
+                catch (Exception) { }
+            }
+        }
+
+#if REVIT2024_OR_LATER
+        private static HashSet<long> TryGetRevitUnused(Document doc)
+        {
+            try
+            {
+                var ids = doc.GetUnusedElements(new HashSet<ElementId>());
+                if (ids == null) return new HashSet<long>();
+                var set = new HashSet<long>();
+                foreach (var id in ids)
+                {
+                    if (id == null || id == ElementId.InvalidElementId) continue;
+                    var v = IdValue(id);
+                    if (v != 0) set.Add(v);
+                }
+                return set;
+            }
+            catch (Exception) { return null; }
+        }
+#endif
+
+        private static bool PurgeTargetUsesRevitUnused(string target)
+        {
+            return target == "types" || target == "materials" || target == "fillPatterns" || target == "linePatterns" || target == "viewTemplates";
+        }
+
+        private static List<Element> PurgeCandidates(Document doc, string target, HashSet<long> revitUnused = null)
         {
             var list = new List<Element>();
             switch (target)
@@ -90,6 +262,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                         }
                         catch (Exception) { }
                     }
+                    AddRailingTypeReferences(doc, used);
                     foreach (FamilySymbol symbol in new FilteredElementCollector(doc).OfClass(typeof(FamilySymbol)).Cast<FamilySymbol>().OrderBy(t => t.Name))
                     {
                         if (!used.Contains(IdValue(symbol.Id))) list.Add(symbol);
@@ -191,22 +364,20 @@ namespace RevitIntelligentChat.Plugin.Revit
                         {
                             if (doc.GetElement(MakeId(id)) is FillPatternElement) referenced.Add(id);
                         }
-                        foreach (View v in new FilteredElementCollector(doc).OfClass(typeof(View)).Cast<View>())
+#if REVIT2022_OR_LATER
+                        foreach (ColorFillScheme scheme in new FilteredElementCollector(doc).OfClass(typeof(ColorFillScheme)).Cast<ColorFillScheme>())
                         {
                             try
                             {
-                                foreach (var fid in v.GetFilters())
+                                foreach (var entry in scheme.GetEntries() ?? new List<ColorFillSchemeEntry>())
                                 {
-                                    var ogs = v.GetFilterOverrides(fid);
-                                    if (ogs == null) continue;
-                                    AddPatternId(referenced, ogs.SurfaceForegroundPatternId);
-                                    AddPatternId(referenced, ogs.SurfaceBackgroundPatternId);
-                                    AddPatternId(referenced, ogs.CutForegroundPatternId);
-                                    AddPatternId(referenced, ogs.CutBackgroundPatternId);
+                                    if (entry != null) AddPatternId(referenced, entry.FillPatternId);
                                 }
                             }
                             catch (Exception) { }
                         }
+#endif
+                        AddViewOverridePatternReferences(doc, true, referenced);
                         foreach (FillPatternElement fpe in new FilteredElementCollector(doc).OfClass(typeof(FillPatternElement)).Cast<FillPatternElement>().OrderBy(f => f.Name))
                         {
                             if (!referenced.Contains(IdValue(fpe.Id))) list.Add(fpe);
@@ -228,20 +399,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                         {
                             if (doc.GetElement(MakeId(id)) is LinePatternElement) referenced.Add(id);
                         }
-                        foreach (View v in new FilteredElementCollector(doc).OfClass(typeof(View)).Cast<View>())
-                        {
-                            try
-                            {
-                                foreach (var fid in v.GetFilters())
-                                {
-                                    var ogs = v.GetFilterOverrides(fid);
-                                    if (ogs == null) continue;
-                                    AddPatternId(referenced, ogs.ProjectionLinePatternId);
-                                    AddPatternId(referenced, ogs.CutLinePatternId);
-                                }
-                            }
-                            catch (Exception) { }
-                        }
+                        AddViewOverridePatternReferences(doc, false, referenced);
                         foreach (LinePatternElement lpe in new FilteredElementCollector(doc).OfClass(typeof(LinePatternElement)).Cast<LinePatternElement>().OrderBy(l => l.Name))
                         {
                             if (!referenced.Contains(IdValue(lpe.Id))) list.Add(lpe);
@@ -316,12 +474,17 @@ namespace RevitIntelligentChat.Plugin.Revit
                     {
                         if (s.IsTitleblockRevisionSchedule) continue;
                         if (s.IsTemplate) continue;
+                        var isKeySchedule = false;
+                        try { isKeySchedule = s.Definition != null && s.Definition.IsKeySchedule; } catch (Exception) { }
+                        if (isKeySchedule) continue;
                         if (placed.Contains(IdValue(s.Id))) continue;
                         list.Add(s);
                     }
                     break;
                 }
             }
+            if (revitUnused != null && PurgeTargetUsesRevitUnused(target))
+                list = list.Where(e => revitUnused.Contains(IdValue(e.Id))).ToList();
             return list;
         }
 
@@ -335,7 +498,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             var targets = new List<string>();
             if (wantAll)
             {
-                targets.AddRange(AllPurgeTargets);
+                targets.AddRange(DefaultAllPurgeTargets);
             }
             else if (requested.Count == 0)
             {
@@ -351,15 +514,19 @@ namespace RevitIntelligentChat.Plugin.Revit
                     if (!targets.Contains(canonical)) targets.Add(canonical);
                 }
             }
+            HashSet<long> revitUnused = null;
+#if REVIT2024_OR_LATER
+            if (targets.Any(PurgeTargetUsesRevitUnused)) revitUnused = TryGetRevitUnused(doc);
+#endif
             var payload = new JObject();
             var lines = new List<string>();
             var total = 0;
             foreach (var target in targets)
             {
-                var candidates = PurgeCandidates(doc, target);
+                var candidates = PurgeCandidates(doc, target, revitUnused);
                 payload[target] = ToJArray(candidates.Select(e => IdValue(e.Id)));
                 total += candidates.Count;
-                lines.Add(target + ": " + candidates.Count + (candidates.Count == 0 ? "" : " — " + string.Join(", ", candidates.Take(6).Select(e => ElementLabelForPurge(doc, e))) + (candidates.Count > 6 ? ", …" : "")));
+                lines.Add(target + ": " + candidates.Count + (candidates.Count == 0 ? "" : " — " + string.Join(", ", candidates.Select(e => ElementLabelForPurge(doc, e)))));
             }
             if (total == 0)
                 return Plan("Purge unused assets", new[] { "No unused assets found for: " + string.Join(", ", targets) }, new JObject(), "No unused assets found for the selected targets (" + string.Join(", ", targets) + ").");
@@ -372,6 +539,9 @@ namespace RevitIntelligentChat.Plugin.Revit
             var deletedByTarget = new JObject();
             var problems = new JArray();
             var allDeleted = new List<long>();
+            var cascadeIds = new List<long>();
+            var cascadeSet = new HashSet<long>();
+            var cascadeDeleted = new JArray();
             var warnings = new List<string>();
             foreach (var target in AllPurgeTargets)
             {
@@ -388,6 +558,29 @@ namespace RevitIntelligentChat.Plugin.Revit
                             problems.Add(new JObject { ["target"] = target, ["elementId"] = id, ["reason"] = "element not found" });
                             continue;
                         }
+                        // Capture labels of dependent elements before deletion, because after the transaction
+                        // cascade they cannot be looked up anymore.
+                        var dependentLabels = new Dictionary<long, string>();
+                        try
+                        {
+                            var dependents = el.GetDependentElements(null);
+                            if (dependents != null)
+                            {
+                                foreach (var depId in dependents)
+                                {
+                                    if (depId == null) continue;
+                                    var dv = IdValue(depId);
+                                    if (dv == 0 || dv == id || dependentLabels.ContainsKey(dv)) continue;
+                                    try
+                                    {
+                                        var depEl = doc.GetElement(depId);
+                                        if (depEl != null) dependentLabels[dv] = ElementLabelForPurge(doc, depEl);
+                                    }
+                                    catch (Exception) { }
+                                }
+                            }
+                        }
+                        catch (Exception) { }
                         ICollection<ElementId> removed = null;
                         var txWarnings = new List<string>();
                         try
@@ -407,6 +600,22 @@ namespace RevitIntelligentChat.Plugin.Revit
                         {
                             deleted.Add(id);
                             allDeleted.Add(id);
+                            foreach (var removedId in removed)
+                            {
+                                if (removedId == null) continue;
+                                var rv = IdValue(removedId);
+                                if (rv == 0 || rv == id || !cascadeSet.Add(rv)) continue;
+                                cascadeIds.Add(rv);
+                                string label;
+                                dependentLabels.TryGetValue(rv, out label);
+                                cascadeDeleted.Add(new JObject
+                                {
+                                    ["target"] = target,
+                                    ["requestedId"] = id,
+                                    ["id"] = rv,
+                                    ["label"] = label ?? "",
+                                });
+                            }
                         }
                         else
                             problems.Add(new JObject { ["target"] = target, ["elementId"] = id, ["reason"] = "Revit did not delete the element" });
@@ -424,6 +633,9 @@ namespace RevitIntelligentChat.Plugin.Revit
                 ["deletedCount"] = allDeleted.Count,
                 ["deletedIds"] = ToJArray(allDeleted),
                 ["deletedByTarget"] = deletedByTarget,
+                ["cascadeDeletedCount"] = cascadeIds.Count,
+                ["cascadeDeletedIds"] = ToJArray(cascadeIds),
+                ["cascadeDeleted"] = cascadeDeleted,
             };
             if (problems.Count > 0) result["problems"] = new JArray(problems.Take(100));
             AddWarnings(result, warnings);

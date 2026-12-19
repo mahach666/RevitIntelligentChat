@@ -84,7 +84,7 @@ namespace RevitIntelligentChat.Core.Revit
                         P("name", Str("Parameter name")),
                         P("type", Enum("Parameter type", "Text", "Number", "Integer", "Length", "Area", "Volume", "Angle", "YesNo")),
                         P("instance", Bool("True for an instance parameter, false for a type parameter (default false)")),
-                        P("value", Str("Default value: Length in mm, Area in m?, Volume in m?, Angle in degrees; numbers or text")),
+                        P("value", Str("Default value: Length in mm, Area in m², Volume in m³, Angle in degrees; numbers or text")),
                         P("formula", Str("Optional Revit formula")),
                     }, "name", "type"), "Family parameters"),
                     ["shapes"] = Array(Object(new[]

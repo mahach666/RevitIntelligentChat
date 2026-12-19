@@ -1242,7 +1242,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                     var raw = new List<XYZ>();
                     foreach (var token in profileIn) raw.Add(ToXyz(token));
                     if (raw.Count > 1 && raw[0].IsAlmostEqualTo(raw[raw.Count - 1], 1e-4))
-                        throw new ToolFailure("Extrusion roof profile must be an open polyline. Do not close the profile (do not repeat the first point) and do not pass the closed roof cross-section loop; pass the top profile chain (for example eave ? ridge ? eave).");
+                        throw new ToolFailure("Extrusion roof profile must be an open polyline. Do not close the profile (do not repeat the first point) and do not pass the closed roof cross-section loop; pass the top profile chain (for example eave → ridge → eave).");
                     // remove consecutive duplicates
                     var cleaned = new List<XYZ>();
                     foreach (var p in raw) if (cleaned.Count == 0 || !cleaned[cleaned.Count - 1].IsAlmostEqualTo(p, 1e-4)) cleaned.Add(p);
@@ -1316,7 +1316,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                     };
                     if (item["baseOffset"] != null) entry["baseOffset"] = Num(item, "baseOffset", 0);
                     payloadItems.Add(entry);
-                    lines.Add("Extrusion roof: open profile " + projected.Count + " points, vertical plane origin " + PointJson(origin).ToString(Newtonsoft.Json.Formatting.None) + ", extrusion " + extrusionStart.ToString("0.###", CultureInfo.InvariantCulture) + " ? " + extrusionEnd.ToString("0.###", CultureInfo.InvariantCulture) + " mm, type " + (type.Name ?? "") + ", level " + level.Name);
+                    lines.Add("Extrusion roof: open profile " + projected.Count + " points, vertical plane origin " + PointJson(origin).ToString(Newtonsoft.Json.Formatting.None) + ", extrusion " + extrusionStart.ToString("0.###", CultureInfo.InvariantCulture) + " → " + extrusionEnd.ToString("0.###", CultureInfo.InvariantCulture) + " mm, type " + (type.Name ?? "") + ", level " + level.Name);
                     continue;
                 }
                 var points = item["points"] as JArray;

@@ -1085,7 +1085,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                     family = new FilteredElementCollector(doc).OfClass(typeof(Family)).Cast<Family>().FirstOrDefault(f => string.Equals(f.Name ?? "", familyName, StringComparison.OrdinalIgnoreCase));
                 if (family == null) throw new ToolFailure("noteBlock schedule requires noteBlockFamilyId or noteBlockFamilyName of a loaded note block family (a generic annotation family).");
                 payload["familyId"] = IdValue(family.Id);
-                lines.Add("Note block family: ?" + (family.Name ?? "") + "? (#" + IdValue(family.Id) + ")");
+                lines.Add("Note block family: «" + (family.Name ?? "") + "» (#" + IdValue(family.Id) + ")");
             }
             if (fields != null) payload["fields"] = fields.DeepClone();
             payload["filters"] = new JArray(filters.Select(f => f.DeepClone()));

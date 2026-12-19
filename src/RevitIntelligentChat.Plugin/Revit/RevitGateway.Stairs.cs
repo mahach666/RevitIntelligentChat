@@ -220,7 +220,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 lines.Add("Stairs: type \"" + (type.Name ?? "") + "\", " + baseLevel.Name + " -> " + topLevel.Name + ", runs " + runsOut.Count + ", landings " + landingsOut.Count
                     + (Math.Abs(baseOffset) > 1e-9 ? ", base offset " + baseOffset.ToString("0.###", CultureInfo.InvariantCulture) + " mm" : "")
                     + (Math.Abs(topOffset) > 1e-9 ? ", top offset " + topOffset.ToString("0.###", CultureInfo.InvariantCulture) + " mm" : "")
-                    + (railingType != null ? ", railing type ?" + (railingType.Name ?? "") + "? (" + railingPlacement + ")" : ""));
+                    + (railingType != null ? ", railing type «" + (railingType.Name ?? "") + "» (" + railingPlacement + ")" : ""));
             }
             return Plan("Create stairs: " + payloadItems.Count, lines.Take(20), new JObject { ["stairs"] = payloadItems });
         }
@@ -474,7 +474,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                                     }
                                     var created = Railing.Create(doc, MakeId(stairsIdValue), rType.Id, rPos);
                                     if (created == null || created.Count == 0)
-                                        throw new ToolFailure("Revit did not create replacement railings of type ?" + (rType.Name ?? "") + "? on the stairs.");
+                                        throw new ToolFailure("Revit did not create replacement railings of type «" + (rType.Name ?? "") + "» on the stairs.");
                                     newRailingIds = new JArray(created.Select(rid => (object)IdValue(rid)));
                                     return 0;
                                 }, out rWarnings);

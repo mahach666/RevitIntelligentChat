@@ -543,10 +543,10 @@ namespace RevitIntelligentChat.Plugin.Revit
                     {
                         var matches = sites.Where(x => string.Equals(x.Name ?? "", sname, StringComparison.OrdinalIgnoreCase)).ToList();
                         if (matches.Count == 1) site = matches[0];
-                        else throw new ToolFailure("SiteLocation \"" + sname + "\" " + (matches.Count == 0 ? "not found." : "is ambiguous; specify siteId (ids: " + string.Join(", ", sites.Select(x => IdValue(x.Id) + " ?" + (x.Name ?? "") + "?")) + ")."));
+                        else throw new ToolFailure("SiteLocation \"" + sname + "\" " + (matches.Count == 0 ? "not found." : "is ambiguous; specify siteId (ids: " + string.Join(", ", sites.Select(x => IdValue(x.Id) + " «" + (x.Name ?? "") + "»")) + ")."));
                     }
                     else if (sites.Count == 1) site = sites[0];
-                    else throw new ToolFailure("Specify siteId or siteName (project has sites: " + string.Join(", ", sites.Select(x => IdValue(x.Id) + " ?" + (x.Name ?? "") + "?")) + ").");
+                    else throw new ToolFailure("Specify siteId or siteName (project has sites: " + string.Join(", ", sites.Select(x => IdValue(x.Id) + " «" + (x.Name ?? "") + "»")) + ").");
                 }
                 if (site == null) throw new ToolFailure("SiteLocation not found.");
                 payload["siteId"] = IdValue(site.Id);
@@ -557,7 +557,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 if (!string.IsNullOrWhiteSpace(place)) payload["placeName"] = place;
                 if (payload["latitude"] == null && payload["longitude"] == null && payload["timeZone"] == null && payload["placeName"] == null)
                     throw new ToolFailure("Specify latitudeDeg, longitudeDeg, timeZone and/or placeName for updateSite.");
-                lines.Add("Update SiteLocation #" + IdValue(site.Id) + " ?" + (site.Name ?? "") + "?");
+                lines.Add("Update SiteLocation #" + IdValue(site.Id) + " «" + (site.Name ?? "") + "»");
             }
             else throw new ToolFailure("action must be moveProjectBasePoint, moveSurveyPoint, setClippedProjectBasePoint, setClippedSurveyPoint, acquireCoordinates, rotateProjectBasePoint, or updateSite.");
             return Plan("Project location: " + action, lines, payload);

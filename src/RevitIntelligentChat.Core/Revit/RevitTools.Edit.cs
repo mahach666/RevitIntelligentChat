@@ -195,7 +195,7 @@ namespace RevitIntelligentChat.Core.Revit
                 }, "items"));
 
             yield return GatewayWrite(g, "create_floors",
-                "Create floors from a closed loop points (mm) on level level (name or id): points (single loop) or loops (array of closed loops; first loop is the outer boundary and the rest are openings) ? all in mm, typeName or typeId of the floor type (default first available), offset mm (default 0), structural. Loops are closed automatically.",
+                "Create floors from a closed loop points (mm) on level level (name or id): points (single loop) or loops (array of closed loops; first loop is the outer boundary and the rest are openings) — all in mm, typeName or typeId of the floor type (default first available), offset mm (default 0), structural. Loops are closed automatically.",
                 ToolArgs.Schema(new JObject
                 {
                     ["floors"] = Array(Object(new[]
@@ -203,7 +203,7 @@ namespace RevitIntelligentChat.Core.Revit
                         P("points", Points("Closed floor loop, mm (when loops is not specified)")),
                         P("loops", Array(Points("Closed loop points, mm"), "Closed loops: first is outer boundary, others are openings")),
                         P("level", Str("Level name or id")),
-                        P("typeName", Str("Floor type name or ?Family: Type?")),
+                        P("typeName", Str("Floor type name or «Family: Type»")),
                         P("typeId", Int("ElementId of the floor type")),
                         P("offset", Num("Offset from the level, mm (default 0)")),
                         P("structural", Bool("Structural floor")),
@@ -212,7 +212,7 @@ namespace RevitIntelligentChat.Core.Revit
                 }, "floors"));
 
             yield return GatewayWrite(g, "create_roofs",
-                "Create roofs in one call. kind=footprint (default): footprint roofs from closed loops points (mm) on level level (name or id): points (single loop) or loops (array of closed loops; first loop is outer boundary and the rest are openings), typeName or typeId of the roof type (default first available), slopeAngle in degrees (optional; defines sloped roof planes if set), slopeEdges=all|longest|shortest (which footprint edges define slope; default all - hip roof), edgeSlopes (optional per-edge slope definitions array of {a: {x,y}, b: {x,y}, definesSlope?: bool (default true), slopeAngle?: number degrees}; edges are matched to footprint curves by XY endpoints and replace slopeAngle/slopeEdges), overhang mm (optional offset outward from the footprint curves), baseOffset mm (optional Roof Base Offset From Level). kind=extrusion: extrusion roofs from an OPEN vertical-plane profile profile (3D points in model mm forming a contiguous open polyline in a vertical plane, plane normal horizontal; do not repeat the first point or pass the closed cross-section loop ? pass the top profile chain such as eave ? ridge ? eave; the plane is fitted from the points or specified as plane {origin, xAxis, yAxis}, at least three non-collinear points unless plane is specified) extruded along the reference plane normal from extrusionStart to extrusionEnd mm (defaults 0 and required extrusionEnd; normal = xAxis ? yAxis where xAxis is horizontal in the profile plane and yAxis points up; the reference plane is built from the plane), typeName/typeId RoofType (for extrusion use a sloped glazing or roof type valid for extrusions), level (name or id). Returns ids of created roofs, kinds, extrusion plane info and warnings/problems. Inspect roofs with query_elements/get_geometry to verify kind and bounds.",
+                "Create roofs in one call. kind=footprint (default): footprint roofs from closed loops points (mm) on level level (name or id): points (single loop) or loops (array of closed loops; first loop is outer boundary and the rest are openings), typeName or typeId of the roof type (default first available), slopeAngle in degrees (optional; defines sloped roof planes if set), slopeEdges=all|longest|shortest (which footprint edges define slope; default all - hip roof), edgeSlopes (optional per-edge slope definitions array of {a: {x,y}, b: {x,y}, definesSlope?: bool (default true), slopeAngle?: number degrees}; edges are matched to footprint curves by XY endpoints and replace slopeAngle/slopeEdges), overhang mm (optional offset outward from the footprint curves), baseOffset mm (optional Roof Base Offset From Level). kind=extrusion: extrusion roofs from an OPEN vertical-plane profile profile (3D points in model mm forming a contiguous open polyline in a vertical plane, plane normal horizontal; do not repeat the first point or pass the closed cross-section loop — pass the top profile chain such as eave → ridge → eave; the plane is fitted from the points or specified as plane {origin, xAxis, yAxis}, at least three non-collinear points unless plane is specified) extruded along the reference plane normal from extrusionStart to extrusionEnd mm (defaults 0 and required extrusionEnd; normal = xAxis × yAxis where xAxis is horizontal in the profile plane and yAxis points up; the reference plane is built from the plane), typeName/typeId RoofType (for extrusion use a sloped glazing or roof type valid for extrusions), level (name or id). Returns ids of created roofs, kinds, extrusion plane info and warnings/problems. Inspect roofs with query_elements/get_geometry to verify kind and bounds.",
                 ToolArgs.Schema(new JObject
                 {
                     ["roofs"] = Array(Object(new[]
@@ -248,7 +248,7 @@ namespace RevitIntelligentChat.Core.Revit
                 }, "roofs"));
 
             yield return GatewayWrite(g, "create_ceilings",
-                "Create ceilings from a closed loop points (mm) on level level (name or id): points (single loop) or loops (array of closed loops; first loop is the outer boundary and the rest are openings) ? all in mm, typeName or typeId of the ceiling type (default first available), offset mm (default 0). Loops are closed automatically.",
+                "Create ceilings from a closed loop points (mm) on level level (name or id): points (single loop) or loops (array of closed loops; first loop is the outer boundary and the rest are openings) — all in mm, typeName or typeId of the ceiling type (default first available), offset mm (default 0). Loops are closed automatically.",
                 ToolArgs.Schema(new JObject
                 {
                     ["ceilings"] = Array(Object(new[]
@@ -256,7 +256,7 @@ namespace RevitIntelligentChat.Core.Revit
                         P("points", Points("Closed ceiling loop, mm (when loops is not specified)")),
                         P("loops", Array(Points("Closed loop points, mm"), "Closed loops: first is outer boundary, others are openings")),
                         P("level", Str("Level name or id")),
-                        P("typeName", Str("Ceiling type name or ?Family: Type?")),
+                        P("typeName", Str("Ceiling type name or «Family: Type»")),
                         P("typeId", Int("ElementId of the ceiling type")),
                         P("offset", Num("Offset from the level, mm (default 0)")),
                     }, "level"), "Ceilings to create"),
@@ -452,19 +452,19 @@ namespace RevitIntelligentChat.Core.Revit
                 }, "members"));
 
             yield return GatewayWrite(g, "create_material",
-                "Create a material (or copy an existing one with duplicateFrom, or update the existing material with the same name): name, colorR/colorG/colorB (0?255), transparency (0?100), shininess (0?100), smoothness (0?100), description, materialClass, keywords, url, appearanceAssetName or appearanceAssetId (assign an existing AppearanceAssetElement), duplicateAppearanceFrom (existing material name or appearance asset name whose render appearance is duplicated), appearanceAssetDuplicateName (name of the duplicated appearance asset; default derived from the material name), surfaceForegroundPatternName/surfaceBackgroundPatternName/cutForegroundPatternName/cutBackgroundPatternName and surfaceForegroundColor/surfaceBackgroundColor/cutForegroundColor/cutBackgroundColor (#RRGGBB or [r,g,b]) for material display patterns. Pass materialClass and all descriptive fields when recreating project materials, and verify with list_materials. Returns the id, updated flag, appearance asset id and the material fields read back; problems list unsupported/failed fields.",
+                "Create a material (or copy an existing one with duplicateFrom, or update the existing material with the same name): name, colorR/colorG/colorB (0–255), transparency (0–100), shininess (0–100), smoothness (0–100), description, materialClass, keywords, url, appearanceAssetName or appearanceAssetId (assign an existing AppearanceAssetElement), duplicateAppearanceFrom (existing material name or appearance asset name whose render appearance is duplicated), appearanceAssetDuplicateName (name of the duplicated appearance asset; default derived from the material name), surfaceForegroundPatternName/surfaceBackgroundPatternName/cutForegroundPatternName/cutBackgroundPatternName and surfaceForegroundColor/surfaceBackgroundColor/cutForegroundColor/cutBackgroundColor (#RRGGBB or [r,g,b]) for material display patterns. Pass materialClass and all descriptive fields when recreating project materials, and verify with list_materials. Returns the id, updated flag, appearance asset id and the material fields read back; problems list unsupported/failed fields.",
                 ToolArgs.Schema(new JObject
                 {
                     ["materials"] = Array(Object(new[]
                     {
                         P("name", Str("Material name")),
                         P("duplicateFrom", Str("Name of an existing material to copy")),
-                        P("colorR", Int("Red 0?255")),
-                        P("colorG", Int("Green 0?255")),
-                        P("colorB", Int("Blue 0?255")),
-                        P("transparency", Int("Transparency 0?100")),
-                        P("shininess", Int("Shininess 0?100")),
-                        P("smoothness", Int("Smoothness 0?100")),
+                        P("colorR", Int("Red 0–255")),
+                        P("colorG", Int("Green 0–255")),
+                        P("colorB", Int("Blue 0–255")),
+                        P("transparency", Int("Transparency 0–100")),
+                        P("shininess", Int("Shininess 0–100")),
+                        P("smoothness", Int("Smoothness 0–100")),
                         P("description", Str("Material description")),
                         P("materialClass", Str("Material class (for example Concrete, Masonry, Metal)")),
                         P("keywords", Str("Material keywords")),
@@ -472,7 +472,7 @@ namespace RevitIntelligentChat.Core.Revit
                         P("appearanceAssetName", Str("Existing AppearanceAssetElement name to assign")),
                         P("appearanceAssetId", Int("Existing AppearanceAssetElement ElementId to assign")),
                         P("duplicateAppearanceFrom", Str("Existing material name or AppearanceAssetElement name to duplicate the render appearance from")),
-                        P("appearanceAssetDuplicateName", Str("Name for the duplicated appearance asset (default: material name + ? Appearance?)")),
+                        P("appearanceAssetDuplicateName", Str("Name for the duplicated appearance asset (default: material name + « Appearance»)")),
                         P("surfaceForegroundPatternName", Str("Surface foreground fill pattern name")),
                         P("surfaceBackgroundPatternName", Str("Surface background fill pattern name")),
                         P("cutForegroundPatternName", Str("Cut foreground fill pattern name")),

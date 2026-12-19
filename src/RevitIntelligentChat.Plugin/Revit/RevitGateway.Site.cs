@@ -88,6 +88,58 @@ namespace RevitIntelligentChat.Plugin.Revit
 
         // ---- create_topography ----
 
+        /// <summary>Deduplicates points within tolerance in near-linear time using a spatial grid.</summary>
+        private static List<XYZ> DistinctPointsTolerant(IList<XYZ> points, double tolerance)
+        {
+            var distinct = new List<XYZ>();
+            if (points == null || points.Count == 0) return distinct;
+            if (tolerance <= 0) tolerance = 1e-6;
+            var cells = new Dictionary<long, List<XYZ>>();
+            foreach (var p in points)
+            {
+                if (p == null) continue;
+                var cx = (long)Math.Floor(p.X / tolerance);
+                var cy = (long)Math.Floor(p.Y / tolerance);
+                var cz = (long)Math.Floor(p.Z / tolerance);
+                var duplicate = false;
+                for (var dx = -1; dx <= 1 && !duplicate; dx++)
+                {
+                    for (var dy = -1; dy <= 1 && !duplicate; dy++)
+                    {
+                        for (var dz = -1; dz <= 1 && !duplicate; dz++)
+                        {
+                            List<XYZ> bucket;
+                            if (!cells.TryGetValue(CellKey(cx + dx, cy + dy, cz + dz), out bucket)) continue;
+                            foreach (var q in bucket)
+                            {
+                                if (q.IsAlmostEqualTo(p, tolerance)) { duplicate = true; break; }
+                            }
+                        }
+                    }
+                }
+                if (duplicate) continue;
+                distinct.Add(p);
+                var key = CellKey(cx, cy, cz);
+                List<XYZ> own;
+                if (!cells.TryGetValue(key, out own))
+                {
+                    own = new List<XYZ>();
+                    cells[key] = own;
+                }
+                own.Add(p);
+            }
+            return distinct;
+        }
+
+        private static long CellKey(long x, long y, long z)
+        {
+            unchecked
+            {
+                // large primes for a compact spatial hash key; collisions only cause an extra tolerance comparison
+                return x * 73856093L ^ y * 19349663L ^ z * 83492791L;
+            }
+        }
+
         private RevitWritePlan PrepareCreateTopography(UIApplication app, JObject args)
         {
             var doc = RequireDoc(app);
@@ -101,19 +153,19 @@ namespace RevitIntelligentChat.Plugin.Revit
                 if (pointsIn == null || pointsIn.Count < 3) throw new ToolFailure("Topography requires points with at least three {x,y,z} entries in mm.");
                 var points = new List<XYZ>();
                 foreach (var token in pointsIn) points.Add(ToXyz(token));
-                var distinct = points.Where((p, i) => points.FindIndex(q => q.IsAlmostEqualTo(p, 1e-5)) == i).ToList();
+                var distinct = DistinctPointsTolerant(points, 1e-5);
                 if (distinct.Count < 3) throw new ToolFailure("Topography points must contain at least three distinct points.");
-                // check non-collinearity using XY and XZ/YZ projections
+                // Non-collinearity check in O(n): test each point against the line through the first two distinct points.
+                var basePoint = distinct[0];
+                var baseDirection = distinct[1] - basePoint;
                 var nonCollinear = false;
-                for (var i = 1; i < distinct.Count && !nonCollinear; i++)
+                for (var k = 2; k < distinct.Count; k++)
                 {
-                    for (var j = i + 1; j < distinct.Count; j++)
+                    var cross = baseDirection.CrossProduct(distinct[k] - basePoint);
+                    if (cross != null && cross.GetLength() > 1e-7)
                     {
-                        if ((distinct[i] - distinct[0]).CrossProduct(distinct[j] - distinct[0]).GetLength() > 1e-7)
-                        {
-                            nonCollinear = true;
-                            break;
-                        }
+                        nonCollinear = true;
+                        break;
                     }
                 }
                 if (!nonCollinear) throw new ToolFailure("Topography points are collinear.");
@@ -134,7 +186,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 {
                     ["kind"] = kind,
                     ["name"] = Str(item, "name") ?? "",
-                    ["points"] = new JArray(points.Select(PointJson)),
+                    ["points"] = new JArray(distinct.Select(PointJson)),
                 };
 #if REVIT2024_OR_LATER
                 if (kind == "Toposolid")
@@ -153,7 +205,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                         level = ResolveLevel(doc, Str(item, "level"));
                     else
                     {
-                        var minZ = points.Min(p => p.Z);
+                        var minZ = distinct.Min(p => p.Z);
                         level = new FilteredElementCollector(doc).OfClass(typeof(Level)).Cast<Level>().OrderBy(l => Math.Abs(l.Elevation - minZ)).FirstOrDefault() ?? DefaultLevel(doc);
                     }
                     entry["typeId"] = IdValue(type.Id);
@@ -161,7 +213,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 }
 #endif
                 payloadItems.Add(entry);
-                var line = kind + " topography: " + points.Count + " points";
+                var line = kind + " topography: " + distinct.Count + " distinct points" + (distinct.Count < points.Count ? " (" + (points.Count - distinct.Count) + " duplicate point(s) skipped)" : "");
                 var name = Str(item, "name");
                 if (!string.IsNullOrWhiteSpace(name)) line += ", name «" + name + "»";
                 lines.Add(line);
@@ -507,6 +559,136 @@ namespace RevitIntelligentChat.Plugin.Revit
 
         // ---- repair_rooms ----
 
+        private sealed class RoomParameterSnapshot
+        {
+            public string Name;
+            public BuiltInParameter BuiltIn = BuiltInParameter.INVALID;
+            public Guid Guid = Guid.Empty;
+            public bool Shared;
+            public StorageType StorageType;
+            public string StringValue;
+            public int IntValue;
+            public double DoubleValue;
+            public ElementId ElementIdValue;
+        }
+
+        private static List<RoomParameterSnapshot> SnapshotRoomParameters(Room room)
+        {
+            var list = new List<RoomParameterSnapshot>();
+            if (room == null) return list;
+            foreach (Parameter p in room.Parameters)
+            {
+                try
+                {
+                    if (p == null || p.IsReadOnly || p.Definition == null || !p.HasValue) continue;
+                    var internalDef = p.Definition as InternalDefinition;
+                    var bip = internalDef != null ? internalDef.BuiltInParameter : BuiltInParameter.INVALID;
+                    // Name, number, phase and level are handled explicitly on the replacement room.
+                    if (bip == BuiltInParameter.ROOM_NUMBER || bip == BuiltInParameter.ROOM_NAME || bip == BuiltInParameter.ROOM_PHASE_ID
+                        || bip == BuiltInParameter.ROOM_PHASE || bip == BuiltInParameter.ROOM_LEVEL_ID)
+                        continue;
+                    var snap = new RoomParameterSnapshot
+                    {
+                        Name = p.Definition.Name ?? "",
+                        BuiltIn = bip,
+                        Shared = p.IsShared,
+                        Guid = p.IsShared ? p.GUID : Guid.Empty,
+                        StorageType = p.StorageType,
+                    };
+                    if (p.StorageType == StorageType.String) snap.StringValue = p.AsString();
+                    else if (p.StorageType == StorageType.Integer) snap.IntValue = p.AsInteger();
+                    else if (p.StorageType == StorageType.Double) snap.DoubleValue = p.AsDouble();
+                    else if (p.StorageType == StorageType.ElementId) snap.ElementIdValue = p.AsElementId();
+                    else continue;
+                    list.Add(snap);
+                }
+                catch (Exception) { }
+            }
+            return list;
+        }
+
+        private static int ApplyRoomParameters(Room room, List<RoomParameterSnapshot> snapshots, List<string> failures)
+        {
+            var copied = 0;
+            if (room == null || snapshots == null) return 0;
+            foreach (var snap in snapshots)
+            {
+                try
+                {
+                    Parameter target = null;
+                    if (snap.Shared && snap.Guid != Guid.Empty) target = room.get_Parameter(snap.Guid);
+                    if (target == null && snap.BuiltIn != BuiltInParameter.INVALID) target = room.get_Parameter(snap.BuiltIn);
+                    if (target == null)
+                    {
+                        foreach (Parameter candidate in room.Parameters)
+                        {
+                            if (candidate == null || candidate.Definition == null) continue;
+                            if (string.Equals(candidate.Definition.Name ?? "", snap.Name ?? "", StringComparison.Ordinal)) { target = candidate; break; }
+                        }
+                    }
+                    if (target == null || target.IsReadOnly) continue;
+                    bool ok;
+                    if (snap.StorageType == StorageType.String) ok = target.Set(snap.StringValue ?? "");
+                    else if (snap.StorageType == StorageType.Integer) ok = target.Set(snap.IntValue);
+                    else if (snap.StorageType == StorageType.Double) ok = target.Set(snap.DoubleValue);
+                    else if (snap.StorageType == StorageType.ElementId) ok = target.Set(snap.ElementIdValue ?? ElementId.InvalidElementId);
+                    else continue;
+                    if (ok) copied++;
+                    else failures.Add(snap.Name);
+                }
+                catch (Exception)
+                {
+                    failures.Add(snap.Name);
+                }
+            }
+            return copied;
+        }
+
+        private static ElementId RoomPhaseId(Room room)
+        {
+            if (room == null) return null;
+            try
+            {
+                var p = room.get_Parameter(BuiltInParameter.ROOM_PHASE_ID);
+                if (p != null)
+                {
+                    var id = p.AsElementId();
+                    if (id != null && id != ElementId.InvalidElementId) return id;
+                }
+            }
+            catch (Exception) { }
+            try { return room.CreatedPhaseId; } catch (Exception) { return null; }
+        }
+
+        private static bool TryPreserveRoomPhase(Room room, ElementId phaseId)
+        {
+            if (room == null || phaseId == null || phaseId == ElementId.InvalidElementId) return true;
+            try
+            {
+                var current = RoomPhaseId(room);
+                if (current != null && IdValue(current) == IdValue(phaseId)) return true;
+            }
+            catch (Exception) { }
+            try
+            {
+                room.CreatedPhaseId = phaseId;
+                var current = RoomPhaseId(room);
+                if (current != null && IdValue(current) == IdValue(phaseId)) return true;
+            }
+            catch (Exception) { }
+            try
+            {
+                var p = room.get_Parameter(BuiltInParameter.ROOM_PHASE_ID);
+                if (p != null && !p.IsReadOnly && p.Set(phaseId))
+                {
+                    var current = RoomPhaseId(room);
+                    if (current != null && IdValue(current) == IdValue(phaseId)) return true;
+                }
+            }
+            catch (Exception) { }
+            return false;
+        }
+
         private RevitWritePlan PrepareRepairRooms(UIApplication app, JObject args)
         {
             var doc = RequireDoc(app);
@@ -551,30 +733,72 @@ namespace RevitIntelligentChat.Plugin.Revit
             {
                 foreach (JObject item in items.OfType<JObject>())
                 {
+                    var oldId = MakeId((long)item["roomId"]);
+                    SubTransaction sub = null;
                     try
                     {
-                        var oldId = MakeId((long)item["roomId"]);
                         var oldRoom = doc.GetElement(oldId) as Room;
                         if (oldRoom == null) throw new ToolFailure("Existing room not found.");
                         var level = doc.GetElement(MakeId((long)item["levelId"])) as Level;
                         if (level == null) throw new ToolFailure("Level not found.");
                         var oldName = oldRoom.Name;
-                        doc.Delete(oldId);
+                        var oldPhaseId = RoomPhaseId(oldRoom);
+                        var snapshots = SnapshotRoomParameters(oldRoom);
+                        sub = new SubTransaction(doc);
+                        sub.Start();
+                        // Delete first: NewRoom only places a room in a plan circuit that has no room yet.
+                        // Everything runs in the subtransaction, so a failure below rolls the deletion back
+                        // and keeps the existing room intact.
+                        ICollection<ElementId> removedOld = null;
+                        try { removedOld = doc.Delete(oldId); }
+                        catch (Exception ex) { throw new ToolFailure("Could not remove the existing room: " + ex.Message); }
                         var room = doc.Create.NewRoom(level, new UV(FromMm((double)item["x"]), FromMm((double)item["y"])));
                         if (room == null) throw new ToolFailure("Revit did not create the replacement room.");
+                        var phasePreserved = TryPreserveRoomPhase(room, oldPhaseId);
+                        var roomWarnings = new List<string>();
                         var name = (string)item["name"];
                         var number = (string)item["number"];
-                        if (!string.IsNullOrWhiteSpace(number)) { try { room.Number = number; } catch (Exception) { } }
-                        if (!string.IsNullOrWhiteSpace(name)) { try { room.Name = name; } catch (Exception) { } }
+                        if (!string.IsNullOrWhiteSpace(number))
+                        {
+                            try { room.Number = number; } catch (Exception ex) { roomWarnings.Add("number: " + ex.Message); }
+                        }
+                        if (!string.IsNullOrWhiteSpace(name))
+                        {
+                            try { room.Name = name; } catch (Exception ex) { roomWarnings.Add("name: " + ex.Message); }
+                        }
+                        var copyFailures = new List<string>();
+                        var copied = ApplyRoomParameters(room, snapshots, copyFailures);
                         var info = RoomDiagnosticsJson(room);
+                        if (!(info["placed"] != null && (bool)info["placed"]))
+                            throw new ToolFailure("Replacement room is not placed at the specified point (point is outside enclosed boundaries or walls have gaps). The existing room was kept; add/fix walls and room separation lines, then retry.");
+                        foreach (var failure in copyFailures) roomWarnings.Add("parameter " + failure);
+                        sub.Commit();
+                        sub = null;
                         info["removedRoomId"] = IdValue(oldId);
                         info["oldName"] = oldName ?? "";
+                        info["phasePreserved"] = phasePreserved;
+                        info["copiedParameters"] = copied;
+                        if (!phasePreserved) roomWarnings.Add("phase: the replacement room uses the active view phase");
+                        if (removedOld != null)
+                        {
+                            var cascade = new JArray();
+                            foreach (var removedId in removedOld)
+                            {
+                                if (removedId == null) continue;
+                                var rv = IdValue(removedId);
+                                if (rv != IdValue(oldId) && rv != 0) cascade.Add(rv);
+                            }
+                            if (cascade.Count > 0) info["cascadeDeletedIds"] = cascade;
+                        }
+                        if (roomWarnings.Count > 0) info["warnings"] = new JArray(roomWarnings.Distinct().Take(10));
                         created.Add(info);
-                        if (!(info["placed"] != null && (bool)info["placed"]))
-                            problems.Add(new JObject { ["roomId"] = IdValue(room.Id), ["reason"] = "Replacement room is not placed at the specified point (point is outside enclosed boundaries or walls have gaps). Add/fix walls and room separation lines, then retry." });
                     }
                     catch (Exception ex)
                     {
+                        if (sub != null)
+                        {
+                            try { if (sub.GetStatus() == TransactionStatus.Started) sub.RollBack(); } catch (Exception) { }
+                        }
                         problems.Add(new JObject { ["roomId"] = item["roomId"], ["reason"] = ex.Message });
                     }
                 }

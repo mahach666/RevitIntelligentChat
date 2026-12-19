@@ -272,11 +272,29 @@ namespace RevitIntelligentChat.Plugin.Revit
                             var current = existing.GetFillPattern();
                             if (current != null && !current.Target.Equals(target))
                             {
-                                // Revit does not allow changing the target of an existing pattern: create a new element with the target and delete the old one when unused.
-                                var created = FillPatternElement.Create(doc, pattern);
-                                if (created == null) throw new ToolFailure("Revit did not create the fill pattern with the requested target.");
-                                try { doc.Delete(existing.Id); } catch (Exception) { }
-                                results.Add(new JObject { ["kind"] = "fillPattern", ["id"] = IdValue(created.Id), ["name"] = created.Name ?? name, ["updated"] = false, ["target"] = target.ToString() });
+                                // Revit does not allow changing the target of an existing pattern in place.
+                                // Replace it atomically: delete the old pattern and create the new one (same name)
+                                // inside a subtransaction; on any failure roll back so the existing pattern is kept.
+                                SubTransaction sub = null;
+                                try
+                                {
+                                    sub = new SubTransaction(doc);
+                                    sub.Start();
+                                    doc.Delete(existing.Id);
+                                    var created = FillPatternElement.Create(doc, pattern);
+                                    if (created == null) throw new ToolFailure("Revit did not create the fill pattern with the requested target.");
+                                    sub.Commit();
+                                    sub = null;
+                                    results.Add(new JObject { ["kind"] = "fillPattern", ["id"] = IdValue(created.Id), ["name"] = created.Name ?? name, ["updated"] = false, ["target"] = target.ToString(), ["grids"] = created.GetFillPattern() != null ? created.GetFillPattern().GridCount : 0 });
+                                }
+                                catch (Exception ex)
+                                {
+                                    if (sub != null)
+                                    {
+                                        try { if (sub.GetStatus() == TransactionStatus.Started) sub.RollBack(); } catch (Exception) { }
+                                    }
+                                    problems.Add(new JObject { ["kind"] = "fillPattern", ["name"] = name, ["reason"] = "Changing target failed and the existing pattern was kept: " + ex.Message });
+                                }
                                 continue;
                             }
                             try { existing.SetFillPattern(pattern); }

@@ -127,7 +127,8 @@ namespace RevitIntelligentChat.Plugin.Revit
                 var entriesIn = args["entries"] as JArray;
                 if (entriesIn != null && entriesIn.Count > 0)
                 {
-                    payload["replaceEntries"] = args["replaceEntries"] == null || args["replaceEntries"].Type == JTokenType.Null || Bool(args, "replaceEntries", true);
+                    var replaceEntries = args["replaceEntries"] == null || args["replaceEntries"].Type == JTokenType.Null || Bool(args, "replaceEntries", true);
+                    payload["replaceEntries"] = replaceEntries;
                     var entriesOut = new JArray();
                     foreach (JObject e in entriesIn.OfType<JObject>())
                     {
@@ -150,7 +151,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 }
                 if (payload["title"] == null && payload["isByRange"] == null && payload["entries"] == null)
                     throw new ToolFailure("Specify title, isByRange and/or entries for update.");
-                lines.Add("Update color fill scheme «" + (scheme.Name ?? "") + "» (#" + IdValue(scheme.Id) + ")" + (payload["entries"] != null ? ", " + ((JArray)payload["entries"]).Count + " entries" : ""));
+                lines.Add("Update color fill scheme «" + (scheme.Name ?? "") + "» (#" + IdValue(scheme.Id) + ")" + (payload["entries"] != null ? ", " + ((JArray)payload["entries"]).Count + " entries (" + ((bool)payload["replaceEntries"] ? "replace: entries not listed are removed where Revit allows it" : "update/add: unlisted entries are kept") + ")" : ""));
             }
             else if (string.Equals(action, "delete", StringComparison.OrdinalIgnoreCase))
             {
@@ -245,7 +246,9 @@ namespace RevitIntelligentChat.Plugin.Revit
                         {
                             try { if (o != null && o.FillPatternId != null && o.FillPatternId != ElementId.InvalidElementId) { defaultPattern = o.FillPatternId; break; } } catch (Exception) { }
                         }
+                        var replaceEntries = payload["replaceEntries"] == null || (bool)payload["replaceEntries"];
                         var entries = new List<ColorFillSchemeEntry>();
+                        var inputKeys = new HashSet<string>();
                         foreach (JObject e in entriesIn.OfType<JObject>())
                         {
                             var entry = new ColorFillSchemeEntry(scheme.StorageType);
@@ -266,6 +269,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                                 else if (scheme.StorageType == StorageType.ElementId) entry.SetElementIdValue(MakeId(val.Value<long>()));
                             }
                             var key = valueKey(entry);
+                            inputKeys.Add(key);
                             var old = oldEntries.FirstOrDefault(o => o != null && valueKey(o) == key);
                             if (e["color"] == null && old != null) { try { entry.Color = old.Color; } catch (Exception) { } }
                             if (e["patternId"] == null)
@@ -275,6 +279,31 @@ namespace RevitIntelligentChat.Plugin.Revit
                             }
                             if (e["visible"] == null) { try { entry.IsVisible = old != null ? old.IsVisible : true; } catch (Exception) { } }
                             entries.Add(entry);
+                        }
+                        if (!replaceEntries)
+                        {
+                            // Keep unlisted existing entries: SetEntries removes unused entries that are not in the input,
+                            // so pass copies of all existing entries that were not specified.
+                            foreach (var old in oldEntries)
+                            {
+                                if (old == null) continue;
+                                var key = valueKey(old);
+                                if (string.IsNullOrEmpty(key) || key == "?" || inputKeys.Contains(key)) continue;
+                                try
+                                {
+                                    var copy = new ColorFillSchemeEntry(scheme.StorageType);
+                                    copy.Caption = old.Caption ?? "";
+                                    try { copy.Color = old.Color; } catch (Exception) { }
+                                    try { copy.FillPatternId = old.FillPatternId; } catch (Exception) { }
+                                    try { copy.IsVisible = old.IsVisible; } catch (Exception) { }
+                                    if (scheme.StorageType == StorageType.String) copy.SetStringValue(old.GetStringValue() ?? "");
+                                    else if (scheme.StorageType == StorageType.Integer) copy.SetIntegerValue(old.GetIntegerValue());
+                                    else if (scheme.StorageType == StorageType.Double) copy.SetDoubleValue(old.GetDoubleValue());
+                                    else if (scheme.StorageType == StorageType.ElementId) copy.SetElementIdValue(old.GetElementIdValue());
+                                    entries.Add(copy);
+                                }
+                                catch (Exception) { }
+                            }
                         }
                         scheme.SetEntries(entries);
                     }

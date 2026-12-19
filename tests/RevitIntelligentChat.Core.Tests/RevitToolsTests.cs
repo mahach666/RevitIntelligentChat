@@ -736,12 +736,57 @@ namespace RevitIntelligentChat.Core.Tests
             Assert.Contains("properties", props("manage_appearance_assets"));
             Assert.Contains("replaceEntries", byName["manage_color_fill_schemes"].Description);
             Assert.Contains("ShowOverriden", byName["manage_phases"].Description);
+            Assert.DoesNotContain("ShowHidden", byName["manage_phases"].Description);
+            Assert.Contains("DontShow", byName["manage_phases"].Description);
             Assert.Contains("noteBlock", byName["create_schedule"].Description);
             Assert.Contains("open polyline", byName["create_roofs"].Description);
             Assert.True(RevitTools.AlwaysAsksConfirmation("repair_rooms"));
             Assert.True(RevitTools.AlwaysAsksConfirmation("manage_curtain_mullions"));
             Assert.True(RevitTools.AlwaysAsksConfirmation("create_title_block"));
             Assert.True(RevitTools.AlwaysAsksConfirmation("manage_view_templates"));
+            foreach (var name in new[] { "manage_project_location", "manage_stairs_types", "manage_phases" })
+                Assert.True(RevitTools.AlwaysAsksConfirmation(name), name);
+            foreach (var field in new[] { "siteId", "siteName", "latitudeDeg", "longitudeDeg", "timeZone", "placeName" })
+                Assert.Contains(field, props("manage_project_location"));
+            var presentationsSchema = (JObject)((JObject)((JObject)byName["manage_phases"].InputSchema["properties"])["presentations"]);
+            var presentationsDesc = (string)presentationsSchema["description"];
+            Assert.Contains("DontShow", presentationsDesc);
+            Assert.Contains("ShowOverriden", presentationsDesc);
+            Assert.DoesNotContain("ShowHidden", presentationsDesc);
+            Assert.Contains("excludes views and schedules", byName["purge_unused"].Description);
+            Assert.Contains("key schedules", byName["purge_unused"].Description);
+            Assert.Contains("Document.GetUnusedElements", byName["purge_unused"].Description);
+            Assert.Contains("cascade", byName["purge_unused"].Description);
+            Assert.Contains("rolls back", byName["repair_rooms"].Description);
+            Assert.Contains("atomically", byName["manage_patterns"].Description);
+            Assert.Contains("replaceEntries=false", byName["manage_color_fill_schemes"].Description);
+        }
+
+        [Fact]
+        public void Catalog_AllToolSchemasAreWellFormed()
+        {
+            var (tools, _, _, _) = Create();
+            Assert.Equal(174, tools.AllTools.Count);
+            Assert.Equal(tools.AllTools.Count, tools.AllTools.Select(t => t.Name).Distinct(StringComparer.Ordinal).Count());
+            foreach (var tool in tools.AllTools)
+            {
+                Assert.False(string.IsNullOrWhiteSpace(tool.Name), "tool name");
+                Assert.False(string.IsNullOrWhiteSpace(tool.Description), tool.Name);
+                var schema = tool.InputSchema as JObject;
+                Assert.NotNull(schema);
+                var properties = schema["properties"] as JObject;
+                if (properties != null)
+                {
+                    foreach (var prop in properties.Properties())
+                        Assert.IsType<JObject>(prop.Value);
+                }
+                var required = schema["required"] as JArray;
+                if (required != null && properties != null)
+                {
+                    foreach (var r in required)
+                        Assert.True(properties[r.ToString()] != null, tool.Name + " requires undeclared property " + r);
+                }
+            }
         }
 
         [Fact]

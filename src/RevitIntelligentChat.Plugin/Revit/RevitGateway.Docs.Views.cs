@@ -130,7 +130,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                     if (string.IsNullOrWhiteSpace(imagePath))
                         throw new ToolFailure("kind=Rendering requires imagePath (the image file to show in the rendering/ImageView).");
                     entry["imagePath"] = imagePath;
-                    lines.Add("Rendering view (ImageView) from image " + imagePath + (string.IsNullOrEmpty(name) ? "" : " named ?" + name + "?"));
+                    lines.Add("Rendering view (ImageView) from image " + imagePath + (string.IsNullOrEmpty(name) ? "" : " named «" + name + "»"));
                     payloadItems.Add(entry);
                     continue;
                 }
@@ -680,7 +680,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 var source = doc.GetElement(MakeId(sourceId.Value)) as View;
                 if (source == null) throw new ToolFailure("Source view with id " + sourceId.Value + " not found.");
                 if (source.IsTemplate) throw new ToolFailure("View " + sourceId.Value + " is already a template.");
-                return Plan("Create view template ?" + name + "?", new[] { "From view ?" + source.Name + "? (" + ViewTypeName(source) + ")" }, new JObject
+                return Plan("Create view template «" + name + "»", new[] { "From view «" + source.Name + "» (" + ViewTypeName(source) + ")" }, new JObject
                 {
                     ["sourceViewId"] = sourceId.Value,
                     ["templateName"] = name,
@@ -692,9 +692,9 @@ namespace RevitIntelligentChat.Plugin.Revit
             var inner = PrepareCreateView(app, prepArgs);
             var items = inner.Payload["views"] as JArray;
             if (items == null || items.Count != 1) throw new ToolFailure("Could not validate the view settings.");
-            var lines = new List<string> { "Create view template ?" + name + "? from explicit settings:" };
+            var lines = new List<string> { "Create view template «" + name + "» from explicit settings:" };
             lines.AddRange(inner.Lines ?? new string[0]);
-            return Plan("Create view template ?" + name + "?", lines.Take(20), new JObject
+            return Plan("Create view template «" + name + "»", lines.Take(20), new JObject
             {
                 ["view"] = items[0].DeepClone(),
                 ["templateName"] = name,
@@ -715,7 +715,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                     var source = doc.GetElement(MakeId((long)sourceId)) as View;
                     if (source == null) throw new ToolFailure("Source view not found.");
                     template = source.CreateViewTemplate();
-                    if (template == null) throw new ToolFailure("Revit did not create a view template from ?" + (source.Name ?? "") + "?.");
+                    if (template == null) throw new ToolFailure("Revit did not create a view template from «" + (source.Name ?? "") + "».");
                     template.Name = templateName;
                 }
                 else

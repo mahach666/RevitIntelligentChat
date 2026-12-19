@@ -281,6 +281,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 foreach (JObject item in items.OfType<JObject>())
                 {
                     var row = new JObject { ["hostId"] = item["hostId"] };
+                    SubTransaction sub = null;
                     try
                     {
                         Element host;
@@ -297,16 +298,20 @@ namespace RevitIntelligentChat.Plugin.Revit
                         {
                             if (mullionType == null) throw new ToolFailure("MullionType is required for " + action + ".");
                         }
+                        sub = new SubTransaction(doc);
+                        sub.Start();
                         if (action == "remove")
                         {
                             var mullions = MullionsOnGridLines(doc, grids, selected);
                             var removed = 0;
+                            var errors = new List<string>();
                             foreach (var m in mullions)
                             {
                                 try { var del = doc.Delete(m.Id); if (del != null && del.Count > 0) removed++; }
-                                catch (Exception) { }
+                                catch (Exception ex) { errors.Add(ex.Message); }
                             }
                             row["removed"] = removed;
+                            if (errors.Count > 0) row["errors"] = new JArray(errors.Distinct().Take(5));
                         }
                         else if (action == "setType")
                         {
@@ -332,20 +337,25 @@ namespace RevitIntelligentChat.Plugin.Revit
                         }
                         else
                         {
-                            if (item["replaceExisting"] != null && (bool)item["replaceExisting"])
+                            var replaceExisting = item["replaceExisting"] != null && (bool)item["replaceExisting"];
+                            var existingCount = 0;
+                            if (replaceExisting)
                             {
                                 var existing = MullionsOnGridLines(doc, grids, selected);
+                                existingCount = existing.Count;
                                 var removed = 0;
+                                var deleteErrors = new List<string>();
                                 foreach (var m in existing)
                                 {
                                     try { var del = doc.Delete(m.Id); if (del != null && del.Count > 0) removed++; }
-                                    catch (Exception) { }
+                                    catch (Exception ex) { deleteErrors.Add(ex.Message); }
                                 }
                                 row["removed"] = removed;
+                                if (deleteErrors.Count > 0) row["deleteErrors"] = new JArray(deleteErrors.Distinct().Take(5));
                             }
                             var oneSegment = item["oneSegmentOnly"] != null && (bool)item["oneSegmentOnly"];
                             var createdIds = new List<long>();
-                            var errors = new List<string>();
+                            var errorsList = new List<string>();
                             foreach (var gl in selected)
                             {
                                 var segments = new List<Curve>();
@@ -370,9 +380,9 @@ namespace RevitIntelligentChat.Plugin.Revit
                                             addedForLine++;
                                         }
                                     }
-                                    catch (Exception ex) { errors.Add(ex.Message); }
+                                    catch (Exception ex) { errorsList.Add(ex.Message); }
                                 }
-                                if (addedForLine == 0 && errors.Count > 0 && segments.Count > 0)
+                                if (addedForLine == 0 && errorsList.Count > 0 && segments.Count > 0)
                                 {
                                     // try full-curve mode as a fallback when segment curves are not accepted
                                     try
@@ -391,19 +401,39 @@ namespace RevitIntelligentChat.Plugin.Revit
                                             }
                                         }
                                     }
-                                    catch (Exception ex) { errors.Add(ex.Message); }
+                                    catch (Exception ex) { errorsList.Add(ex.Message); }
                                 }
                             }
                             row["created"] = createdIds.Count;
                             row["createdIds"] = new JArray(createdIds);
-                            if (errors.Count > 0) row["errors"] = new JArray(errors.Distinct().Take(5));
-                            if (createdIds.Count == 0 && errors.Count > 0)
-                                problems.Add(new JObject { ["hostId"] = item["hostId"], ["reason"] = errors[0] });
+                            if (errorsList.Count > 0) row["errors"] = new JArray(errorsList.Distinct().Take(5));
+                            if (replaceExisting && existingCount > 0 && createdIds.Count == 0)
+                            {
+                                // Atomic replacement: roll back deletions and partial adds so the existing mullions remain.
+                                if (sub.GetStatus() == TransactionStatus.Started) sub.RollBack();
+                                sub = null;
+                                row["removed"] = 0;
+                                row["restoredExisting"] = existingCount;
+                                row["ok"] = false;
+                                var reason = "No replacement mullions were created; the existing mullions were restored." + (errorsList.Count > 0 ? " " + errorsList[0] : "");
+                                row["error"] = reason;
+                                problems.Add(new JObject { ["hostId"] = item["hostId"], ["reason"] = reason });
+                                rows.Add(row);
+                                continue;
+                            }
+                            if (createdIds.Count == 0 && errorsList.Count > 0)
+                                problems.Add(new JObject { ["hostId"] = item["hostId"], ["reason"] = errorsList[0] });
                         }
+                        sub.Commit();
+                        sub = null;
                         row["ok"] = true;
                     }
                     catch (Exception ex)
                     {
+                        if (sub != null)
+                        {
+                            try { if (sub.GetStatus() == TransactionStatus.Started) sub.RollBack(); } catch (Exception) { }
+                        }
                         row["ok"] = false;
                         row["error"] = ex.Message;
                         problems.Add(new JObject { ["hostId"] = item["hostId"], ["reason"] = ex.Message });
@@ -412,7 +442,8 @@ namespace RevitIntelligentChat.Plugin.Revit
                 }
                 return 0;
             }, out warnings);
-            var result = new JObject { ["applied"] = rows.Count > 0, ["action"] = action, ["items"] = rows };
+            var applied = rows.OfType<JObject>().Any(r => r["ok"] != null && (bool)r["ok"]);
+            var result = new JObject { ["applied"] = applied, ["action"] = action, ["items"] = rows };
             if (problems.Count > 0) result["problems"] = new JArray(problems.Take(50));
             AddWarnings(result, warnings);
             return result;

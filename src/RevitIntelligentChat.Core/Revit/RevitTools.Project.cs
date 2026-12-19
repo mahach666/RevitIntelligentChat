@@ -14,7 +14,7 @@ namespace RevitIntelligentChat.Core.Revit
             // ---- project setup and cleanup (Documents) ----
 
             yield return GatewayWrite(RevitToolGroups.Documents, "manage_phases",
-                "Manage project phases and phase filters. action=renamePhase attempts to rename phaseId/phaseName to newName (Revit 2022+ rejects Phase.Name assignment as read-only, so this action reports the API limitation; the Revit API exposes no phase creation, deletion or reordering ? manage phase filters and assignments instead). action=createPhaseFilter creates a phase filter name with status presentations presentations {existing, new, demolished, temporary}: DontShow | ShowByCategory | ShowOverriden (ShowOverridden also accepted; default New=ShowByCategory and others=ShowOverriden). action=updatePhaseFilter updates names/presentations of filterId/filterName (newName optional). action=deletePhaseFilter deletes filterId/filterName (assigned views fall back to the default filter). Returns ids, names, presentations and problems.",
+                "Manage project phases and phase filters. action=renamePhase attempts to rename phaseId/phaseName to newName (Revit 2022+ rejects Phase.Name assignment as read-only, so this action reports the API limitation; the Revit API exposes no phase creation, deletion or reordering — manage phase filters and assignments instead). action=createPhaseFilter creates a phase filter name with status presentations presentations {existing, new, demolished, temporary}: DontShow | ShowByCategory | ShowOverriden (ShowOverridden also accepted; default New=ShowByCategory and others=ShowOverriden). action=updatePhaseFilter updates names/presentations of filterId/filterName (newName optional). action=deletePhaseFilter deletes filterId/filterName (assigned views fall back to the default filter). Returns ids, names, presentations and problems. Always confirmed with a card.",
                 ToolArgs.Schema(new JObject
                 {
                     ["action"] = Enum("Operation", "renamePhase", "createPhaseFilter", "updatePhaseFilter", "deletePhaseFilter"),
@@ -24,7 +24,7 @@ namespace RevitIntelligentChat.Core.Revit
                     ["filterName"] = Str("PhaseFilter name (updatePhaseFilter/deletePhaseFilter; alternative to filterId)"),
                     ["name"] = Str("New phase filter name (createPhaseFilter) or new filter name (updatePhaseFilter with newName)"),
                     ["newName"] = Str("New name (renamePhase/updatePhaseFilter)"),
-                    ["presentations"] = Obj("Phase status presentations: {existing, new, demolished, temporary} with PhaseStatusPresentation names (ShowByCategory, ShowOverridden, ShowHidden, …)"),
+                    ["presentations"] = Obj("Phase status presentations: {existing, new, demolished, temporary} with PhaseStatusPresentation values DontShow, ShowByCategory, ShowOverriden (ShowOverridden also accepted)"),
                     ["dryRun"] = Bool("Show the plan without changing the model"),
                 }, "action"));
 
@@ -37,7 +37,7 @@ namespace RevitIntelligentChat.Core.Revit
                 }, "units"));
 
             yield return GatewayWrite(RevitToolGroups.Documents, "manage_project_location",
-                "Manage shared coordinates and project/survey points. action=moveProjectBasePoint|moveSurveyPoint moves the point by offset {x,y,z} mm (relative translation in project coordinates) and optionally sets clipped; action=setClippedProjectBasePoint/setClippedSurveyPoint sets clipped; action=acquireCoordinates acquires shared coordinates from a linked model instance linkId; action=rotateProjectBasePoint rotates the project base point around its position by angleDeg around the vertical axis; action=updateSite updates a SiteLocation (siteId or unique siteName; default the only site): latitudeDeg, longitudeDeg, timeZone, placeName. Returns the point positions and shared coordinates.",
+                "Manage shared coordinates and project/survey points. action=moveProjectBasePoint|moveSurveyPoint moves the point by offset {x,y,z} mm (relative translation in project coordinates) and optionally sets clipped; action=setClippedProjectBasePoint/setClippedSurveyPoint sets clipped; action=acquireCoordinates acquires shared coordinates from a linked model instance linkId; action=rotateProjectBasePoint rotates the project base point around its position by angleDeg around the vertical axis; action=updateSite updates a SiteLocation (siteId or unique siteName; default the only site): latitudeDeg, longitudeDeg, timeZone, placeName. Returns the point positions and shared coordinates. Moving the base point changes all model coordinates, so this tool is always confirmed with a card.",
                 ToolArgs.Schema(new JObject
                 {
                     ["action"] = Enum("Operation", "moveProjectBasePoint", "moveSurveyPoint", "setClippedProjectBasePoint", "setClippedSurveyPoint", "acquireCoordinates", "rotateProjectBasePoint", "updateSite"),
@@ -45,11 +45,17 @@ namespace RevitIntelligentChat.Core.Revit
                     ["clipped"] = Bool("Clipped state for setClipped actions"),
                     ["angleDeg"] = Num("Rotation angle in degrees around the vertical axis"),
                     ["linkId"] = Int("ElementId of a linked Revit model instance (acquireCoordinates)"),
+                    ["siteId"] = Int("SiteLocation ElementId (updateSite)"),
+                    ["siteName"] = Str("SiteLocation name (updateSite; alternative to siteId)"),
+                    ["latitudeDeg"] = Num("Site latitude in degrees (updateSite)"),
+                    ["longitudeDeg"] = Num("Site longitude in degrees (updateSite)"),
+                    ["timeZone"] = Num("Site time zone value (updateSite)"),
+                    ["placeName"] = Str("Site place name (updateSite)"),
                     ["dryRun"] = Bool("Show the plan without changing the model"),
                 }, "action"));
 
             yield return GatewayWrite(RevitToolGroups.Edit, "manage_stairs_types",
-                "Create and configure stairs types (StairsType). action=duplicate copies base typeId/typeName to newName; action=update configures typeId/typeName; action=rename renames typeId/typeName to newName; action=delete deletes an unused type. Parameters: maxRiserHeightMm (Max Riser Height), minTreadDepthMm (Minimum Tread Depth), minRunWidthMm (Minimum Run Width), runTypeName/runTypeId (StairsRunType), landingTypeName/landingTypeId (StairsLandingType), endConnectionType (StairsEndConnectionType name), hasMiddleSupports, middleSupportsNumber, middleSupportTypeName/middleSupportTypeId, leftSideSupportTypeName/Id, rightSideSupportTypeName/Id, leftLateralOffsetMm, rightLateralOffsetMm, notchExtensionMm, notchHorizontalGapMm, notchThicknessMm, notchVerticalGapMm. Returns the type id, name and read-back values.",
+                "Create and configure stairs types (StairsType). action=duplicate copies base typeId/typeName to newName; action=update configures typeId/typeName; action=rename renames typeId/typeName to newName; action=delete deletes an unused type. Parameters: maxRiserHeightMm (Max Riser Height), minTreadDepthMm (Minimum Tread Depth), minRunWidthMm (Minimum Run Width), runTypeName/runTypeId (StairsRunType), landingTypeName/landingTypeId (StairsLandingType), endConnectionType (StairsEndConnectionType name), hasMiddleSupports, middleSupportsNumber, middleSupportTypeName/middleSupportTypeId, leftSideSupportTypeName/Id, rightSideSupportTypeName/Id, leftLateralOffsetMm, rightLateralOffsetMm, notchExtensionMm, notchHorizontalGapMm, notchThicknessMm, notchVerticalGapMm. Returns the type id, name and read-back values. Always confirmed with a card.",
                 ToolArgs.Schema(new JObject
                 {
                     ["action"] = Enum("Operation", "duplicate", "update", "rename", "delete"),
@@ -84,7 +90,7 @@ namespace RevitIntelligentChat.Core.Revit
             // ---- site, rooms and boundaries (Edit) ----
 
             yield return GatewayWrite(RevitToolGroups.Edit, "create_topography",
-                "Create topography: items [{points: [{x,y,z}] in model mm (at least 3 non-collinear), name?, level?, typeName?, typeId?, kind?: Toposolid|TopographySurface}]. In Revit 2020-2023 (and kind=TopographySurface) creates a TopographySurface from the points. In Revit 2024+ kind=Toposolid (default) creates a Toposolid using typeName/typeId or the first ToposolidType and level (default level closest to the point elevations). Returns created ids, kinds, point counts and bounding boxes.",
+                "Create topography: items [{points: [{x,y,z}] in model mm (at least 3 non-collinear), name?, level?, typeName?, typeId?, kind?: Toposolid|TopographySurface}]. Duplicate points are skipped. In Revit 2020-2023 (and kind=TopographySurface) creates a TopographySurface from the points. In Revit 2024+ kind=Toposolid (default) creates a Toposolid using typeName/typeId or the first ToposolidType and level (default level closest to the point elevations). Returns created ids, kinds, point counts and bounding boxes.",
                 ToolArgs.Schema(new JObject
                 {
                     ["items"] = Array(Object(new[]
@@ -129,7 +135,7 @@ namespace RevitIntelligentChat.Core.Revit
                 }, "items"));
 
             yield return GatewayWrite(RevitToolGroups.Edit, "repair_rooms",
-                "Recreate rooms at corrected placement points (for unplaced rooms, rooms absorbing area from adjacent spaces or rooms needing new boundaries after separation lines). items [{roomId: existing Room ElementId, point: new point {x,y} in mm inside the closed boundary, name?/number?: optional overrides (default keeps the existing values), level?: optional level override (default keeps the existing level)}]. Deletes the existing room and creates a placed room at point in one transaction, keeping name and number when possible. Returns removed id, new room id, placed, area, perimeter, loop count and problems. Always confirmed with a card.",
+                "Recreate rooms at corrected placement points (for unplaced rooms, rooms absorbing area from adjacent spaces or rooms needing new boundaries after separation lines). items [{roomId: existing Room ElementId, point: new point {x,y} in mm inside the closed boundary, name?/number?: optional overrides (default keeps the existing values), level?: optional level override (default keeps the existing level)}]. Replaces the room in a subtransaction (removes the old room, creates the replacement, copies writable room parameters such as department, occupancy, limits/offsets and custom values, preserves the phase when Revit allows it); if the replacement is not placed or fails, the subtransaction rolls back and the existing room is kept. Returns removed id, new room id, placed, area, perimeter, loop count, copied parameter count, phase flag and problems. Always confirmed with a card.",
                 ToolArgs.Schema(new JObject
                 {
                     ["items"] = Array(Object(new[]
@@ -146,7 +152,7 @@ namespace RevitIntelligentChat.Core.Revit
             // ---- roofs, curtains, mullions ----
 
             yield return GatewayWrite(RevitToolGroups.Edit, "manage_curtain_mullions",
-                "Add, remove or retype mullions on curtain wall grids or sloped glazing roof curtain grids. items [{wallId or roofId (+ gridIndex for roofs), gridLineIds?: explicit CurtainGridLine ids, which?: all|u|v (default all), indices?: optional zero-based indices among the selected grid lines, mullionTypeName/mullionTypeId, replaceExisting?: bool (delete existing mullions on the selected grid lines before adding, default false), oneSegmentOnly?: bool (default false = all segments)}]. action=add adds mullions to the selected grid lines via CurtainGridLine.AddMullions; action=remove deletes mullions on selected grid lines (or all mullions on the host when no grid lines are specified); action=setType changes the MullionType of existing mullions in the selection. Returns per-host counts and problems. Always confirmed with a card.",
+                "Add, remove or retype mullions on curtain wall grids or sloped glazing roof curtain grids. items [{wallId or roofId (+ gridIndex for roofs), gridLineIds?: explicit CurtainGridLine ids, which?: all|u|v (default all), indices?: optional zero-based indices among the selected grid lines, mullionTypeName/mullionTypeId, replaceExisting?: bool (replace existing mullions on the selected grid lines before adding, default false; the item runs in a subtransaction and existing mullions are restored if no replacement is created), oneSegmentOnly?: bool (default false = all segments)}]. action=add adds mullions to the selected grid lines via CurtainGridLine.AddMullions; action=remove deletes mullions on selected grid lines (or all mullions on the host when no grid lines are specified); action=setType changes the MullionType of existing mullions in the selection. Returns per-host counts and problems. Always confirmed with a card.",
                 ToolArgs.Schema(new JObject
                 {
                     ["action"] = Enum("Operation", "add", "remove", "setType"),
@@ -190,7 +196,7 @@ namespace RevitIntelligentChat.Core.Revit
                 }, "action"));
 
             yield return GatewayWrite(RevitToolGroups.Documentation, "manage_patterns",
-                "Create or update line patterns and fill patterns. linePatterns: [{name, segments: [{type: Dash|Space|Dot, lengthMm}]}] (the existing pattern with the same name is updated in place). fillPatterns: [{name, target: Drafting|Model, orientation: ToView|AsText|ToHost, angleDeg, spacing1Mm (line spacing), spacing2Mm (second direction spacing, optional; creates a cross hatch), shiftMm?}] (existing pattern with the same name is updated in place; a missing pattern is created). Returns created/updated pattern ids, names, kinds and problems; use list_materials/get_schedule_data/set_parameters/inspect_view_graphics to verify usage.",
+                "Create or update line patterns and fill patterns. linePatterns: [{name, segments: [{type: Dash|Space|Dot, lengthMm}]}] (the existing pattern with the same name is updated in place). fillPatterns: [{name, target: Drafting|Model, orientation: ToView|AsText|ToHost, angleDeg, spacing1Mm (line spacing), spacing2Mm (second direction spacing, optional; creates a cross hatch), shiftMm?}] (existing pattern with the same name is updated in place; a missing pattern is created; changing target recreates the pattern atomically and keeps the existing pattern if recreation fails). Returns created/updated pattern ids, names, kinds and problems; use list_materials/get_schedule_data/set_parameters/inspect_view_graphics to verify usage.",
                 ToolArgs.Schema(new JObject
                 {
                     ["linePatterns"] = Array(Object(new[]
@@ -304,7 +310,7 @@ namespace RevitIntelligentChat.Core.Revit
                 }));
 
             yield return GatewayWrite(RevitToolGroups.Documentation, "manage_color_fill_schemes",
-                "Manage color fill schemes and color fill legends. action=duplicate copies sourceId/sourceName to name; action=update updates schemeId/name (title, isByRange, entries [{caption, color (#RRGGBB or [r,g,b]), patternName?, value?: string/number, visible?: bool}], replaceEntries default true): existing entries with the same value are updated, new values are added, and entries not listed are removed when replaceEntries=true and Revit allows it (entries in use by the model may remain); action=delete deletes schemeId/name; action=apply applies schemeId/name to viewId for category (View.SetColorFillSchemeId); action=createLegend creates ColorFillLegend on viewId at origin {x,y} mm for category with schemeId/name. The Revit API cannot create a color fill scheme from scratch: duplicate requires an existing source scheme in the project (for example from a template or another model); if none exists the tool reports that.",
+                "Manage color fill schemes and color fill legends. action=duplicate copies sourceId/sourceName to name; action=update updates schemeId/name (title, isByRange, entries [{caption, color (#RRGGBB or [r,g,b]), patternName?, value?: string/number, visible?: bool}], replaceEntries default true): entries with matching values are updated and new values are added; with replaceEntries=true existing entries not listed are removed when Revit allows it (entries in use by the model may remain); with replaceEntries=false unlisted existing entries are kept; action=delete deletes schemeId/name; action=apply applies schemeId/name to viewId for category (View.SetColorFillSchemeId); action=createLegend creates ColorFillLegend on viewId at origin {x,y} mm for category with schemeId/name. The Revit API cannot create a color fill scheme from scratch: duplicate requires an existing source scheme in the project (for example from a template or another model); if none exists the tool reports that.",
                 ToolArgs.Schema(new JObject
                 {
                     ["action"] = Enum("Operation", "duplicate", "update", "delete", "apply", "createLegend"),

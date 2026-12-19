@@ -64,6 +64,17 @@ namespace RevitIntelligentChat.Core.Tests
             Assert.True(RevitFamilyTemplateCatalog.TryGetExact(-2000151, "WorkPlaneBased", out relative));
             Assert.Equal(@"Metric Generic Model face based.rft", relative);
             Assert.Contains(@"Metric Generic Model face based.rft", RevitFamilyTemplateCatalog.GetSameCategory(-2000151));
+            // BuiltInCategory ids: -2005021 Planting Tags, -2001269 Property Line Segment Tags, -2001267 Property Line Tags.
+            Assert.True(RevitFamilyTemplateCatalog.TryGetExact(RevitFamilyTemplateCatalog.PlantingTagsCategoryId, "ViewBased", out relative));
+            Assert.Equal(@"Annotations\Metric Generic Tag.rft", relative);
+            Assert.True(RevitFamilyTemplateCatalog.TryGetExact(RevitFamilyTemplateCatalog.SitePropertyLineSegmentTagsCategoryId, "ViewBased", out relative));
+            Assert.Equal(@"Annotations\Metric Generic Tag.rft", relative);
+            Assert.True(RevitFamilyTemplateCatalog.TryGetExact(RevitFamilyTemplateCatalog.SitePropertyTagsCategoryId, "ViewBased", out relative));
+            Assert.Equal(@"Annotations\Metric Generic Tag.rft", relative);
+            Assert.True(RevitFamilyTemplateCatalog.IsTagFallbackCategory(RevitFamilyTemplateCatalog.PlantingTagsCategoryId));
+            Assert.True(RevitFamilyTemplateCatalog.IsTagFallbackCategory(RevitFamilyTemplateCatalog.SitePropertyLineSegmentTagsCategoryId));
+            Assert.True(RevitFamilyTemplateCatalog.IsTagFallbackCategory(RevitFamilyTemplateCatalog.SitePropertyTagsCategoryId));
+            Assert.False(RevitFamilyTemplateCatalog.IsTagFallbackCategory(-2000023));
             Assert.Equal(@"Annotations\Metric Generic Annotation.rft", RevitFamilyTemplateCatalog.GetGenericForPlacement("ViewBased"));
             Assert.Equal(@"Metric Generic Model line based.rft", RevitFamilyTemplateCatalog.GetGenericForPlacement("CurveBasedDetail"));
             Assert.Equal(@"Metric Generic Model.rft", RevitFamilyTemplateCatalog.GetGenericForPlacement("UnknownPlacement"));

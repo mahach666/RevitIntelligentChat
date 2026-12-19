@@ -36,7 +36,10 @@ namespace RevitIntelligentChat.Core.Revit
             { "-2006020|ViewBased", @"Annotations\Metric Level Head.rft" },
             { "-2005100|ViewBased", @"Annotations\Metric Spot Elevation Symbol.rft" },
             { "-2005022|ViewBased", @"Annotations\Metric Multi-Category Tag.rft" },
+            { "-2005021|ViewBased", @"Annotations\Metric Generic Tag.rft" },
             { "-2005013|ViewBased", @"Annotations\Metric Generic Tag.rft" },
+            { "-2001269|ViewBased", @"Annotations\Metric Generic Tag.rft" },
+            { "-2001267|ViewBased", @"Annotations\Metric Generic Tag.rft" },
             { "-2005004|ViewBased", @"Annotations\Metric Electrical Device Tag.rft" },
             { "-2005003|ViewBased", @"Annotations\Metric Electrical Equipment Tag.rft" },
             { "-2003400|WorkPlaneBased", @"Conceptual Mass\Metric Mass.rft" },
@@ -93,7 +96,19 @@ namespace RevitIntelligentChat.Core.Revit
             { "-2000014|OneLevelBasedHosted", @"Metric Window.rft" },
         };
 
+        public const long PlantingTagsCategoryId = -2005021;
+        public const long SitePropertyLineSegmentTagsCategoryId = -2001269;
+        public const long SitePropertyTagsCategoryId = -2001267;
+
         public static int Count => RelativeTemplates.Count;
+
+        /// <summary>Tag categories without dedicated family templates that use the generic tag template.</summary>
+        public static bool IsTagFallbackCategory(long categoryId)
+        {
+            return categoryId == PlantingTagsCategoryId
+                || categoryId == SitePropertyLineSegmentTagsCategoryId
+                || categoryId == SitePropertyTagsCategoryId;
+        }
 
         public static bool TryGetExact(long categoryId, string placementType, out string relativePath)
         {

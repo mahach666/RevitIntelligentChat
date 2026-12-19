@@ -188,6 +188,7 @@ namespace RevitIntelligentChat.Core.Revit
             "manage_curtain_mullions", "manage_view_templates", "manage_color_fill_schemes",
             "manage_project_location", "manage_stairs_types", "manage_phases",
             "manage_patterns", "manage_graphics_styles", "set_project_units", "manage_appearance_assets",
+            "manage_family_types",
         };
 
         public static bool AlwaysAsksConfirmation(string tool) => AlwaysConfirmed.Contains(tool);

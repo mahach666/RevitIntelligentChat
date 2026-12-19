@@ -379,6 +379,21 @@ namespace RevitIntelligentChat.Plugin.Revit
                 case "export_document": return PrepareExportDocument(app, args);
                 case "purge_unused": return PreparePurgeUnused(app, args);
                 case "manage_worksets": return PrepareManageWorksets(app, args);
+                case "manage_phases": return PrepareManagePhases(app, args);
+                case "set_project_units": return PrepareSetProjectUnits(app, args);
+                case "manage_project_location": return PrepareManageProjectLocation(app, args);
+                case "manage_stairs_types": return PrepareManageStairsTypes(app, args);
+                case "create_topography": return PrepareCreateTopography(app, args);
+                case "create_building_pads": return PrepareCreateBuildingPads(app, args);
+                case "create_room_separation_lines": return PrepareCreateRoomSeparationLines(app, args);
+                case "repair_rooms": return PrepareRepairRooms(app, args);
+                case "manage_curtain_mullions": return PrepareManageCurtainMullions(app, args);
+                case "manage_view_templates": return PrepareManageViewTemplates(app, args);
+                case "manage_patterns": return PrepareManagePatterns(app, args);
+                case "manage_graphics_styles": return PrepareManageGraphicsStyles(app, args);
+                case "create_title_block": return PrepareCreateTitleBlock(app, args);
+                case "manage_color_fill_schemes": return PrepareManageColorFillSchemes(app, args);
+                case "manage_appearance_assets": return PrepareManageAppearanceAssets(app, args);
                 default:
                     throw new ToolFailure("Tool \"" + tool + "\" is not implemented yet.");
             }
@@ -492,6 +507,21 @@ namespace RevitIntelligentChat.Plugin.Revit
                 case "export_document": return ApplyExportDocument(app, payload);
                 case "purge_unused": return ApplyPurgeUnused(app, payload);
                 case "manage_worksets": return ApplyManageWorksets(app, payload);
+                case "manage_phases": return ApplyManagePhases(app, payload);
+                case "set_project_units": return ApplySetProjectUnits(app, payload);
+                case "manage_project_location": return ApplyManageProjectLocation(app, payload);
+                case "manage_stairs_types": return ApplyManageStairsTypes(app, payload);
+                case "create_topography": return ApplyCreateTopography(app, payload);
+                case "create_building_pads": return ApplyCreateBuildingPads(app, payload);
+                case "create_room_separation_lines": return ApplyCreateRoomSeparationLines(app, payload);
+                case "repair_rooms": return ApplyRepairRooms(app, payload);
+                case "manage_curtain_mullions": return ApplyManageCurtainMullions(app, payload);
+                case "manage_view_templates": return ApplyManageViewTemplates(app, payload);
+                case "manage_patterns": return ApplyManagePatterns(app, payload);
+                case "manage_graphics_styles": return ApplyManageGraphicsStyles(app, payload);
+                case "create_title_block": return ApplyCreateTitleBlock(app, payload);
+                case "manage_color_fill_schemes": return ApplyManageColorFillSchemes(app, payload);
+                case "manage_appearance_assets": return ApplyManageAppearanceAssets(app, payload);
                 default:
                     throw new ToolFailure("Tool \"" + tool + "\" does not support applying changes yet.");
             }

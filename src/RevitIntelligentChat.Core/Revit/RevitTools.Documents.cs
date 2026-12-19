@@ -116,9 +116,10 @@ namespace RevitIntelligentChat.Core.Revit
                 });
 
             yield return GatewayWrite(g, "purge_unused",
-                "Purge unused families and types from the model (those with no instances in the model). Always confirmed with a card; dryRun shows the list and count. Does not delete views, materials or levels — only families and types.",
+                "Purge unused project assets left from a template. targets: array of {types (unused family types), materials (materials not referenced by geometry, layers, parameters, categories or paints), fillPatterns (fill patterns not referenced by materials/filled regions/parameters), linePatterns (line patterns not referenced by object styles/categories/view filters/parameters), viewTemplates (view templates not applied to any view), views (non-template views not placed on any sheet and not active), filters (view filters not applied to any view), schedules (non-revision schedules not placed on any sheet), all (all of the above)}; default [\"types\"]. Always confirmed with a card; dryRun shows counts and examples without changing the model. The plan lists candidate counts/examples and the result reports deleted counts/ids and skipped items with reasons.",
                 ToolArgs.Schema(new JObject
                 {
+                    ["targets"] = Strs("Asset kinds to purge: types, materials, fillPatterns, linePatterns, viewTemplates, views, filters, schedules, all (default [\"types\"])"),
                     ["dryRun"] = Bool("Show what will be deleted without changing the model"),
                 }));
 

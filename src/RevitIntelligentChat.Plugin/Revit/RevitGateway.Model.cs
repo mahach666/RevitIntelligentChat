@@ -996,7 +996,9 @@ namespace RevitIntelligentChat.Plugin.Revit
                 if (schedule.IsTitleblockRevisionSchedule)
                     continue;
                 var def = schedule.Definition;
-                var type = def != null && def.IsMaterialTakeoff ? "MaterialTakeoff" : def != null && def.IsKeySchedule ? "KeySchedule" : "Schedule";
+                var isNoteBlock = false;
+                try { isNoteBlock = def != null && def.FamilyId != null && def.FamilyId != ElementId.InvalidElementId; } catch (Exception) { }
+                var type = def != null && def.IsMaterialTakeoff ? "MaterialTakeoff" : def != null && def.IsKeySchedule ? "KeySchedule" : isNoteBlock ? "NoteBlock" : "Schedule";
                 var category = "";
                 try
                 {
@@ -1044,7 +1046,25 @@ namespace RevitIntelligentChat.Plugin.Revit
                 {
                     var row = new object[colCount];
                     for (var c = 0; c < colCount; c++)
-                        row[c] = body.GetCellText(firstRow + r, firstCol + c) ?? "";
+                    {
+                        var absRow = firstRow + r;
+                        var absCol = firstCol + c;
+                        string text = null;
+                        try { text = body.GetCellText(absRow, absCol); } catch (Exception) { }
+                        if (string.IsNullOrEmpty(text))
+                        {
+                            try { text = schedule.GetCellText(SectionType.Body, absRow, absCol); } catch (Exception) { }
+                        }
+                        if (string.IsNullOrEmpty(text) && r != absRow)
+                        {
+                            try { text = schedule.GetCellText(SectionType.Body, r, absCol); } catch (Exception) { }
+                        }
+                        if (string.IsNullOrEmpty(text) && c != absCol)
+                        {
+                            try { text = body.GetCellText(absRow, c); } catch (Exception) { }
+                        }
+                        row[c] = text ?? "";
+                    }
                     rows.Add(row);
                 }
             }

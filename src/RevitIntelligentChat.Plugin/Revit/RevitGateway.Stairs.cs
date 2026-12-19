@@ -61,6 +61,8 @@ namespace RevitIntelligentChat.Plugin.Revit
 
         private static bool SafeBool(Func<bool> f) { try { return f(); } catch (Exception) { return false; } }
         private static long SafeLong(Func<long> f) { try { return f(); } catch (Exception) { return -1; } }
+        private static int SafeInt(Func<int> f) { try { return f(); } catch (Exception) { return -1; } }
+        private static double SafeDouble(Func<double> f) { try { return f(); } catch (Exception) { return 0; } }
 
         private RevitWritePlan PrepareCreateStairs(UIApplication app, JObject args)
         {
@@ -71,8 +73,45 @@ namespace RevitIntelligentChat.Plugin.Revit
             var lines = new List<string>();
             foreach (var item in items)
             {
-                var type = ResolveType(doc, item, typeof(StairsType), allowDefault: true, what: "stairs type") as StairsType;
+                ElementType type = null;
+                var requestedTypeId = OptLong(item, "typeId");
+                if (requestedTypeId.HasValue)
+                {
+                    var el = doc.GetElement(MakeId(requestedTypeId.Value));
+                    if (el is StairsType) type = el as StairsType;
+                    else
+                    {
+                        var et = el as ElementType;
+                        if (et != null && et.Category != null && IdValue(et.Category.Id) == (long)(int)BuiltInCategory.OST_Stairs)
+                            throw new ToolFailure("Element " + requestedTypeId.Value + " is a legacy generic ElementType copy of a stairs type (not a StairsType); Revit cannot assign it to a Stairs element. Create a valid stairs type with manage_stairs_types action=duplicate from an existing StairsType and pass its typeId/typeName.");
+                    }
+                    if (type == null) throw new ToolFailure("Element " + requestedTypeId.Value + " is not a StairsType.");
+                }
+                else
+                {
+                    try { type = ResolveStairsType(doc, item, true); }
+                    catch (ToolFailure)
+                    {
+                        var requestedName = Str(item, "typeName");
+                        if (string.IsNullOrWhiteSpace(requestedName)) throw;
+                        var stairsTypes = new FilteredElementCollector(doc).WhereElementIsElementType().Cast<ElementType>()
+                            .Where(t => t.Category != null && IdValue(t.Category.Id) == (long)(int)BuiltInCategory.OST_Stairs).ToList();
+                        var exact = stairsTypes.FirstOrDefault(t => string.Equals(t.Name ?? "", requestedName, StringComparison.OrdinalIgnoreCase));
+                        if (exact == null)
+                            throw new ToolFailure("Stairs type \"" + requestedName + "\" was not found. Available stairs types: " + string.Join(", ", stairsTypes.Select(t => (t.Name ?? "") + " (#" + IdValue(t.Id) + ")")));
+                        if (!(exact is StairsType))
+                            throw new ToolFailure("Stairs type \"" + requestedName + "\" (id " + IdValue(exact.Id) + ") is a legacy generic ElementType copy (not a StairsType) that Revit cannot assign to a Stairs element. Create a valid stairs type with manage_stairs_types action=duplicate from an existing StairsType.");
+                        type = exact;
+                    }
+                }
                 if (type == null) throw new ToolFailure("Stairs type not found.");
+                RailingType railingType = null;
+                if (item["railingTypeName"] != null || item["railingTypeId"] != null)
+                    railingType = ResolveType(doc, item, typeof(RailingType), allowDefault: false, typeNameField: "railingTypeName", typeIdField: "railingTypeId", what: "railing type") as RailingType;
+                RailingPlacementPosition railingPlacement = RailingPlacementPosition.Treads;
+                var placementText = Str(item, "railingPlacement");
+                if (!string.IsNullOrWhiteSpace(placementText) && !Enum.TryParse(placementText, true, out railingPlacement))
+                    throw new ToolFailure("railingPlacement must be Treads, Stringer, or Undefined.");
                 var baseLevel = ResolveLevel(doc, RequiredStr(item, "baseLevel"));
                 var topLevel = ResolveLevel(doc, RequiredStr(item, "topLevel"));
                 var startTopLevel = topLevel;
@@ -171,10 +210,17 @@ namespace RevitIntelligentChat.Plugin.Revit
                 };
                 if (desiredRisers.HasValue) entry["desiredRisersNumber"] = desiredRisers.Value;
                 if (actualTreadDepth.HasValue) entry["actualTreadDepth"] = actualTreadDepth.Value;
+                if (railingType != null)
+                {
+                    entry["railingTypeId"] = IdValue(railingType.Id);
+                    entry["railingTypeName"] = railingType.Name ?? "";
+                    entry["railingPlacement"] = railingPlacement.ToString();
+                }
                 payloadItems.Add(entry);
                 lines.Add("Stairs: type \"" + (type.Name ?? "") + "\", " + baseLevel.Name + " -> " + topLevel.Name + ", runs " + runsOut.Count + ", landings " + landingsOut.Count
                     + (Math.Abs(baseOffset) > 1e-9 ? ", base offset " + baseOffset.ToString("0.###", CultureInfo.InvariantCulture) + " mm" : "")
-                    + (Math.Abs(topOffset) > 1e-9 ? ", top offset " + topOffset.ToString("0.###", CultureInfo.InvariantCulture) + " mm" : ""));
+                    + (Math.Abs(topOffset) > 1e-9 ? ", top offset " + topOffset.ToString("0.###", CultureInfo.InvariantCulture) + " mm" : "")
+                    + (railingType != null ? ", railing type ?" + (railingType.Name ?? "") + "? (" + railingPlacement + ")" : ""));
             }
             return Plan("Create stairs: " + payloadItems.Count, lines.Take(20), new JObject { ["stairs"] = payloadItems });
         }
@@ -189,7 +235,9 @@ namespace RevitIntelligentChat.Plugin.Revit
             foreach (JObject item in items)
             {
                 var reference = item["reference"] != null ? (string)item["reference"] : "";
-                var type = doc.GetElement(MakeId((long)item["typeId"])) as StairsType;
+                var type = doc.GetElement(MakeId((long)item["typeId"])) as ElementType;
+                if (type != null && !(type is StairsType) && (type.Category == null || IdValue(type.Category.Id) != (long)(int)BuiltInCategory.OST_Stairs))
+                    type = null;
                 var baseLevel = doc.GetElement(MakeId((long)item["baseLevelId"])) as Level;
                 var topLevel = doc.GetElement(MakeId((long)item["topLevelId"])) as Level;
                 var startTopLevel = item["startTopLevelId"] != null ? doc.GetElement(MakeId((long)item["startTopLevelId"])) as Level : topLevel;
@@ -401,17 +449,69 @@ namespace RevitIntelligentChat.Plugin.Revit
                             }
                             var railingIds = new JArray();
                             try { foreach (var rid in committed.GetAssociatedRailings()) railingIds.Add(IdValue(rid)); } catch (Exception) { }
-                            results.Add(new JObject
+                            if (item["railingTypeId"] != null)
+                            {
+                                var rType = doc.GetElement(MakeId((long)item["railingTypeId"])) as RailingType;
+                                if (rType == null) throw new ToolFailure("RailingType not found for replacement.");
+                                RailingPlacementPosition rPos = RailingPlacementPosition.Treads;
+                                if (item["railingPlacement"] != null) Enum.TryParse((string)item["railingPlacement"], true, out rPos);
+                                JArray newRailingIds = null;
+                                List<string> rWarnings;
+                                InTransaction(doc, "RevitIntelligentChat: replace stairs railings", () =>
+                                {
+                                    var stNow = doc.GetElement(MakeId(stairsIdValue)) as Stairs;
+                                    if (stNow == null) throw new ToolFailure("Stairs not found before railing replacement.");
+                                    var oldIds = new HashSet<long>();
+                                    try { foreach (var rid in stNow.GetAssociatedRailings()) oldIds.Add(IdValue(rid)); } catch (Exception) { }
+                                    foreach (Railing rr in new FilteredElementCollector(doc).OfClass(typeof(Railing)).Cast<Railing>())
+                                    {
+                                        try { if (rr.HasHost && IdValue(rr.HostId) == stairsIdValue) oldIds.Add(IdValue(rr.Id)); } catch (Exception) { }
+                                    }
+                                    foreach (var oldId in oldIds.ToList())
+                                    {
+                                        var el = doc.GetElement(MakeId(oldId));
+                                        if (el != null) doc.Delete(el.Id);
+                                    }
+                                    var created = Railing.Create(doc, MakeId(stairsIdValue), rType.Id, rPos);
+                                    if (created == null || created.Count == 0)
+                                        throw new ToolFailure("Revit did not create replacement railings of type ?" + (rType.Name ?? "") + "? on the stairs.");
+                                    newRailingIds = new JArray(created.Select(rid => (object)IdValue(rid)));
+                                    return 0;
+                                }, out rWarnings);
+                                if (rWarnings != null) warnings.AddRange(rWarnings);
+                                if (newRailingIds != null) railingIds = newRailingIds;
+                            }
+                            var enrichedRuns = new JArray();
+                            foreach (JObject rObj in runRows.OfType<JObject>())
+                            {
+                                var rOut = (JObject)rObj.DeepClone();
+                                var runEl = doc.GetElement(MakeId((long)rObj["id"])) as StairsRun;
+                                if (runEl != null)
+                                {
+                                    try { rOut["actualRunWidthMm"] = Round(ToMm(runEl.ActualRunWidth), 2); } catch (Exception) { }
+                                    try { rOut["actualRisersNumber"] = runEl.ActualRisersNumber; } catch (Exception) { }
+                                    try { rOut["actualTreadsNumber"] = runEl.ActualTreadsNumber; } catch (Exception) { }
+                                    try { rOut["baseElevationMm"] = Round(ToMm(runEl.BaseElevation), 2); } catch (Exception) { }
+                                    try { rOut["topElevationMm"] = Round(ToMm(runEl.TopElevation), 2); } catch (Exception) { }
+                                }
+                                enrichedRuns.Add(rOut);
+                            }
+                            var resultObj = new JObject
                             {
                                 ["reference"] = reference,
                                 ["stairsId"] = stairsIdValue,
+                                ["typeId"] = IdValue(committed.GetTypeId()),
                                 ["typeName"] = type.Name ?? "",
                                 ["baseElevationMm"] = Math.Round(committed.BaseElevation * 304.8, 3),
                                 ["topElevationMm"] = Math.Round(committed.TopElevation * 304.8, 3),
-                                ["runs"] = runRows,
+                                ["actualRisersNumber"] = SafeInt(() => committed.ActualRisersNumber),
+                                ["actualTreadDepthMm"] = Round(ToMm(SafeDouble(() => committed.ActualTreadDepth)), 2),
+                                ["runs"] = enrichedRuns,
                                 ["landingIds"] = landingIds,
                                 ["railingIds"] = railingIds,
-                            });
+                            };
+                            if (item["railingTypeId"] != null) resultObj["railingTypeName"] = item["railingTypeName"] != null ? (string)item["railingTypeName"] : "";
+                            results.Add(resultObj);
                         }
                         catch (Exception)
                         {
@@ -482,6 +582,37 @@ namespace RevitIntelligentChat.Plugin.Revit
             return true;
         }
 
+        private static CurveLoop PathLoopFromPoints(JArray points, double zFeet, bool closed)
+        {
+            if (points == null) throw new ToolFailure("Railing path points are missing.");
+            var pts = new List<XYZ>();
+            foreach (var token in points)
+            {
+                var p = ToXyz(token);
+                var q = new XYZ(p.X, p.Y, zFeet);
+                if (pts.Count == 0 || !pts[pts.Count - 1].IsAlmostEqualTo(q, 1e-5))
+                    pts.Add(q);
+            }
+            if (closed && pts.Count > 1 && pts[0].IsAlmostEqualTo(pts[pts.Count - 1], 1e-5))
+                pts.RemoveAt(pts.Count - 1);
+            if (pts.Count < 2 || (closed && pts.Count < 3))
+                throw new ToolFailure(closed ? "A closed railing path requires at least three distinct points." : "An open railing path requires at least two distinct points.");
+            var loop = new CurveLoop();
+            var count = pts.Count;
+            var segmentCount = closed ? count : count - 1;
+            for (var i = 0; i < segmentCount; i++)
+            {
+                var a = pts[i];
+                var b = pts[(i + 1) % count];
+                if (a.IsAlmostEqualTo(b)) continue;
+                loop.Append(Line.CreateBound(a, b));
+            }
+            var actual = 0;
+            foreach (Curve c in loop) actual++;
+            if (actual == 0) throw new ToolFailure("Railing path has no valid segments.");
+            return loop;
+        }
+
         private RevitWritePlan PrepareCreateRailings(UIApplication app, JObject args)
         {
             var doc = RequireDoc(app);
@@ -516,8 +647,16 @@ namespace RevitIntelligentChat.Plugin.Revit
                 else if (kind == "path")
                 {
                     var path = item["path"] as JArray;
-                    if (path == null || path.Count < 3) throw new ToolFailure("kind=path requires path with at least three points.");
+                    if (path == null || path.Count < 2) throw new ToolFailure("kind=path requires path with at least two points (open polyline) or three points for a closed loop.");
                     foreach (var p in path) ToXyz(p);
+                    var closed = Bool(item, "closed", false);
+                    if (path.Count >= 3)
+                    {
+                        var first = ToXyz(path[0]);
+                        var last = ToXyz(path[path.Count - 1]);
+                        if (first.IsAlmostEqualTo(last, 1e-4)) closed = true;
+                    }
+                    if (closed && path.Count < 3) throw new ToolFailure("A closed railing loop requires at least three points.");
                     var level = ResolveLevel(doc, RequiredStr(item, "level"));
                     payloadItems.Add(new JObject
                     {
@@ -525,8 +664,9 @@ namespace RevitIntelligentChat.Plugin.Revit
                         ["typeId"] = IdValue(type.Id),
                         ["levelId"] = IdValue(level.Id),
                         ["path"] = path.DeepClone(),
+                        ["closed"] = closed,
                     });
-                    lines.Add("Path railing on level " + level.Name + ": type \"" + (type.Name ?? "") + "\", " + path.Count + " points");
+                    lines.Add("Path railing on level " + level.Name + ": type \"" + (type.Name ?? "") + "\", " + path.Count + " points (" + (closed ? "closed loop" : "open path") + ")");
                 }
                 else throw new ToolFailure("kind must be stairs or path.");
             }
@@ -608,11 +748,12 @@ namespace RevitIntelligentChat.Plugin.Revit
                         var level = doc.GetElement(MakeId((long)item["levelId"])) as Level;
                         if (level == null) throw new ToolFailure("Level not found.");
                         var path = item["path"] as JArray;
+                        var closed = item["closed"] != null && (bool)item["closed"];
                         long createdId = 0;
                         List<string> txWarnings;
                         InTransaction(doc, "RevitIntelligentChat: create path railing", () =>
                         {
-                            var loop = LoopFromPoints(path, level.Elevation);
+                            var loop = PathLoopFromPoints(path, level.Elevation, closed);
                             var created = Railing.Create(doc, loop, typeId, level.Id);
                             if (created == null) throw new ToolFailure("Revit did not create the path railing.");
                             createdId = IdValue(created.Id);
@@ -621,6 +762,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                         if (txWarnings != null) warnings.AddRange(txWarnings);
                         row["createdIds"] = new JArray(createdId);
                         row["count"] = 1;
+                        row["closed"] = closed;
                         row["levelId"] = IdValue(level.Id);
                         row["ok"] = true;
                         allCreated.Add(createdId);

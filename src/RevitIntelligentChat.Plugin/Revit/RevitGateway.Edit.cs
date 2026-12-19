@@ -1231,6 +1231,94 @@ namespace RevitIntelligentChat.Plugin.Revit
             var lines = new List<string>();
             foreach (var item in items)
             {
+                var kind = (Str(item, "kind", "footprint") ?? "footprint").Trim().ToLowerInvariant();
+                if (kind != "footprint" && kind != "extrusion")
+                    throw new ToolFailure("roof kind must be footprint or extrusion.");
+                if (kind == "extrusion")
+                {
+                    var profileIn = item["profile"] as JArray ?? item["points"] as JArray;
+                    if (profileIn == null || profileIn.Count < 2)
+                        throw new ToolFailure("Extrusion roof requires profile (or points): an open polyline of 3D points in model mm (at least two points; three non-collinear points unless plane is specified).");
+                    var raw = new List<XYZ>();
+                    foreach (var token in profileIn) raw.Add(ToXyz(token));
+                    if (raw.Count > 1 && raw[0].IsAlmostEqualTo(raw[raw.Count - 1], 1e-4))
+                        throw new ToolFailure("Extrusion roof profile must be an open polyline. Do not close the profile (do not repeat the first point) and do not pass the closed roof cross-section loop; pass the top profile chain (for example eave ? ridge ? eave).");
+                    // remove consecutive duplicates
+                    var cleaned = new List<XYZ>();
+                    foreach (var p in raw) if (cleaned.Count == 0 || !cleaned[cleaned.Count - 1].IsAlmostEqualTo(p, 1e-4)) cleaned.Add(p);
+                    if (cleaned.Count < 2) throw new ToolFailure("Extrusion roof profile must contain at least two distinct points.");
+                    raw = cleaned;
+                    XYZ normal;
+                    XYZ origin;
+                    XYZ xAxis;
+                    XYZ yAxis;
+                    var planeSpec = item["plane"] as JObject;
+                    if (planeSpec != null)
+                    {
+                        origin = ToXyz(planeSpec["origin"] != null ? planeSpec["origin"] : throw new ToolFailure("plane.origin is required."));
+                        xAxis = ToVector(planeSpec["xAxis"] != null ? planeSpec["xAxis"] : throw new ToolFailure("plane.xAxis is required.")).Normalize();
+                        yAxis = planeSpec["yAxis"] != null ? ToVector(planeSpec["yAxis"]).Normalize() : XYZ.BasisZ;
+                        if (xAxis.GetLength() < 1e-9 || yAxis.GetLength() < 1e-9 || xAxis.CrossProduct(yAxis).GetLength() < 1e-6)
+                            throw new ToolFailure("plane.xAxis and plane.yAxis must be non-zero and non-parallel.");
+                        if (Math.Abs(xAxis.Z) > 0.02)
+                            throw new ToolFailure("plane.xAxis must be horizontal (profile plane parallel to the vertical Z axis).");
+                        normal = xAxis.CrossProduct(yAxis).Normalize();
+                        if (Math.Abs(normal.Z) > 0.02)
+                            throw new ToolFailure("The extrusion profile plane must be vertical (normal horizontal).");
+                    }
+                    else
+                    {
+                        if (raw.Count < 3) throw new ToolFailure("Extrusion roof profile needs at least three points or an explicit plane {origin, xAxis, yAxis} when only two points are specified.");
+                        var normalSum = XYZ.Zero;
+                        for (var i = 0; i < raw.Count; i++)
+                        {
+                            var cur = raw[i];
+                            var next = raw[(i + 1) % raw.Count];
+                            normalSum += new XYZ((cur.Y - next.Y) * (cur.Z + next.Z), (cur.Z - next.Z) * (cur.X + next.X), (cur.X - next.X) * (cur.Y + next.Y));
+                        }
+                        if (normalSum.GetLength() < 1e-8) throw new ToolFailure("Extrusion roof profile points are collinear; specify plane {origin, xAxis, yAxis} or add a non-collinear point.");
+                        normal = normalSum.Normalize();
+                        if (Math.Abs(normal.Z) > 0.02)
+                            throw new ToolFailure("Extrusion roof profile must lie in a vertical plane parallel to the Z axis (its plane normal must be horizontal).");
+                        origin = raw[0];
+                        yAxis = XYZ.BasisZ;
+                        xAxis = yAxis.CrossProduct(normal).Normalize();
+                        normal = xAxis.CrossProduct(yAxis).Normalize();
+                    }
+                    var tol = FromMm(1.5);
+                    foreach (var p in raw)
+                    {
+                        var dist = Math.Abs((p - origin).DotProduct(normal));
+                        if (dist > tol)
+                            throw new ToolFailure("Extrusion roof profile points are not coplanar with the profile plane (maximum deviation " + Round(ToMm(dist), 2) + " mm).");
+                    }
+                    var projected = raw.Select(p => p - normal * (p - origin).DotProduct(normal)).ToList();
+                    var extrusionStart = Num(item, "extrusionStart", 0);
+                    if (item["extrusionEnd"] == null)
+                        throw new ToolFailure("Extrusion roof requires extrusionEnd (offset in mm along the reference plane normal).");
+                    var extrusionEnd = Num(item, "extrusionEnd", 0);
+                    if (Math.Abs(extrusionEnd - extrusionStart) < 1e-6)
+                        throw new ToolFailure("Extrusion roof extrusionStart and extrusionEnd must differ.");
+                    var level = string.IsNullOrWhiteSpace(Str(item, "level")) ? DefaultLevel(doc) : ResolveLevel(doc, Str(item, "level"));
+                    var type = ResolveType(doc, item, typeof(RoofType), allowDefault: true, what: "roof type");
+                    var entry = new JObject
+                    {
+                        ["kind"] = "extrusion",
+                        ["typeId"] = IdValue(type.Id),
+                        ["levelId"] = IdValue(level.Id),
+                        ["profile"] = new JArray(projected.Select(PointJson)),
+                        ["planeOrigin"] = PointJson(origin),
+                        ["planeX"] = PointJson(xAxis),
+                        ["planeY"] = PointJson(yAxis),
+                        ["planeNormal"] = PointJson(normal),
+                        ["extrusionStart"] = extrusionStart,
+                        ["extrusionEnd"] = extrusionEnd,
+                    };
+                    if (item["baseOffset"] != null) entry["baseOffset"] = Num(item, "baseOffset", 0);
+                    payloadItems.Add(entry);
+                    lines.Add("Extrusion roof: open profile " + projected.Count + " points, vertical plane origin " + PointJson(origin).ToString(Newtonsoft.Json.Formatting.None) + ", extrusion " + extrusionStart.ToString("0.###", CultureInfo.InvariantCulture) + " ? " + extrusionEnd.ToString("0.###", CultureInfo.InvariantCulture) + " mm, type " + (type.Name ?? "") + ", level " + level.Name);
+                    continue;
+                }
                 var points = item["points"] as JArray;
                 var loops = item["loops"] as JArray;
                 if (loops != null && loops.Count > 0)
@@ -1243,8 +1331,8 @@ namespace RevitIntelligentChat.Plugin.Revit
                 }
                 else if (points == null || points.Count < 3) throw new ToolFailure("The roof footprint must contain at least three points.");
                 else foreach (var p in points) ToXyz(p);
-                var level = string.IsNullOrWhiteSpace(Str(item, "level")) ? DefaultLevel(doc) : ResolveLevel(doc, Str(item, "level"));
-                var type = ResolveType(doc, item, typeof(RoofType), allowDefault: true, what: "roof type");
+                var level2 = string.IsNullOrWhiteSpace(Str(item, "level")) ? DefaultLevel(doc) : ResolveLevel(doc, Str(item, "level"));
+                var type2 = ResolveType(doc, item, typeof(RoofType), allowDefault: true, what: "roof type");
                 var slope = Num(item, "slopeAngle", 0);
                 var slopeEdges = (Str(item, "slopeEdges", "all") ?? "all").Trim().ToLowerInvariant();
                 if (slopeEdges != "all" && slopeEdges != "longest" && slopeEdges != "shortest")
@@ -1274,21 +1362,22 @@ namespace RevitIntelligentChat.Plugin.Revit
                         edgeSlopesOut.Add(eo);
                     }
                 }
-                var entry = new JObject
+                var entry2 = new JObject
                 {
-                    ["typeId"] = IdValue(type.Id),
-                    ["levelId"] = IdValue(level.Id),
+                    ["kind"] = "footprint",
+                    ["typeId"] = IdValue(type2.Id),
+                    ["levelId"] = IdValue(level2.Id),
                     ["slopeAngle"] = slope,
                     ["slopeEdges"] = slopeEdges,
                     ["overhang"] = overhang,
                     ["baseOffset"] = baseOffset,
                 };
-                if (edgeSlopesOut != null) entry["edgeSlopes"] = edgeSlopesOut;
-                if (loops != null && loops.Count > 0) entry["loops"] = loops.DeepClone();
-                else entry["points"] = points.DeepClone();
-                payloadItems.Add(entry);
+                if (edgeSlopesOut != null) entry2["edgeSlopes"] = edgeSlopesOut;
+                if (loops != null && loops.Count > 0) entry2["loops"] = loops.DeepClone();
+                else entry2["points"] = points.DeepClone();
+                payloadItems.Add(entry2);
                 var pointCount = loops != null && loops.Count > 0 ? loops.Sum(l => ((JArray)l).Count) : points.Count;
-                lines.Add("Roof: " + pointCount + " footprint points" + (loops != null && loops.Count > 0 ? " in " + loops.Count + " loops" : "") + ", type " + (type.Name ?? "") + ", level " + level.Name
+                lines.Add("Roof: " + pointCount + " footprint points" + (loops != null && loops.Count > 0 ? " in " + loops.Count + " loops" : "") + ", type " + (type2.Name ?? "") + ", level " + level2.Name
                     + (Math.Abs(slope) > 1e-9 ? ", slope " + slope.ToString("0.###", CultureInfo.InvariantCulture) + " deg (" + slopeEdges + " edges)" : "")
                     + (Math.Abs(overhang) > 1e-9 ? ", overhang " + overhang.ToString("0.###", CultureInfo.InvariantCulture) + " mm" : "")
                     + (Math.Abs(baseOffset) > 1e-9 ? ", base offset " + baseOffset.ToString("0.###", CultureInfo.InvariantCulture) + " mm" : ""));
@@ -1340,6 +1429,12 @@ namespace RevitIntelligentChat.Plugin.Revit
                         if (level == null || roofType == null)
                         {
                             problems.Add(new JObject { ["reason"] = "level or roof type not found" });
+                            continue;
+                        }
+                        if (item["kind"] != null && string.Equals((string)item["kind"], "extrusion", StringComparison.OrdinalIgnoreCase))
+                        {
+                            var extrusion = CreateExtrusionRoof(doc, item, level, roofType);
+                            ids.Add(IdValue(extrusion.Id));
                             continue;
                         }
                         var loopsJson = item["loops"] as JArray;
@@ -1673,16 +1768,25 @@ namespace RevitIntelligentChat.Plugin.Revit
             var doc = RequireDoc(app);
             var items = (payload["rooms"] as JArray) ?? new JArray();
             var created = new JArray();
+            var problems = new JArray();
             List<string> warnings;
             InTransaction(doc, "RevitIntelligentChat: create rooms", () =>
             {
                 foreach (JObject item in items)
                 {
                     var level = doc.GetElement(MakeId((long)item["levelId"])) as Level;
-                    if (level == null) continue;
+                    if (level == null)
+                    {
+                        problems.Add(new JObject { ["levelId"] = item["levelId"], ["reason"] = "level not found" });
+                        continue;
+                    }
                     var uv = new UV(FromMm((double)item["x"]), FromMm((double)item["y"]));
                     var room = doc.Create.NewRoom(level, uv);
-                    if (room == null) continue;
+                    if (room == null)
+                    {
+                        problems.Add(new JObject { ["level"] = level.Name, ["reason"] = "Revit did not create the room" });
+                        continue;
+                    }
                     var name = (string)item["name"];
                     var number = (string)item["number"];
                     if (!string.IsNullOrWhiteSpace(name))
@@ -1693,11 +1797,22 @@ namespace RevitIntelligentChat.Plugin.Revit
                     {
                         try { room.Number = number; } catch (Exception) { }
                     }
-                    created.Add(new JObject { ["id"] = IdValue(room.Id), ["name"] = room.Name ?? "", ["number"] = room.Number ?? "" });
+                    var info = RoomDiagnosticsJson(room);
+                    created.Add(info);
+                    if (!(info["placed"] != null && (bool)info["placed"]))
+                    {
+                        problems.Add(new JObject
+                        {
+                            ["roomId"] = IdValue(room.Id),
+                            ["name"] = room.Name ?? "",
+                            ["reason"] = "Room is unplaced at the requested point (the point is outside a closed boundary or walls have gaps). Add walls/room separation lines and recreate the room with repair_rooms.",
+                        });
+                    }
                 }
                 return 0;
             }, out warnings);
             var result = new JObject { ["applied"] = created.Count > 0, ["created"] = created };
+            if (problems.Count > 0) result["problems"] = new JArray(problems.Take(50));
             AddWarnings(result, warnings);
             return result;
         }
@@ -2302,10 +2417,76 @@ namespace RevitIntelligentChat.Plugin.Revit
                     if (value.HasValue)
                         entry[key] = value.Value;
                 }
+                foreach (var key in new[] { "materialClass", "keywords", "url", "appearanceAssetName", "appearanceAssetDuplicateName" })
+                {
+                    var value = Str(item, key);
+                    if (!string.IsNullOrWhiteSpace(value)) entry[key] = value;
+                }
+                if (item["useRenderAppearanceForShading"] != null && item["useRenderAppearanceForShading"].Type != JTokenType.Null)
+                    entry["useRenderAppearanceForShading"] = (bool)item["useRenderAppearanceForShading"];
+                var assetId = OptLong(item, "appearanceAssetId");
+                if (assetId.HasValue)
+                {
+                    var asset = doc.GetElement(MakeId(assetId.Value)) as AppearanceAssetElement;
+                    if (asset == null) throw new ToolFailure("AppearanceAssetElement with id " + assetId.Value + " not found.");
+                    entry["appearanceAssetId"] = assetId.Value;
+                }
+                var assetName = Str(item, "appearanceAssetName");
+                if (!string.IsNullOrWhiteSpace(assetName))
+                {
+                    var asset = AppearanceAssetElement.GetAppearanceAssetElementByName(doc, assetName)
+                        ?? new FilteredElementCollector(doc).OfClass(typeof(AppearanceAssetElement)).Cast<AppearanceAssetElement>().FirstOrDefault(a => string.Equals(a.Name ?? "", assetName, StringComparison.OrdinalIgnoreCase));
+                    if (asset == null) throw new ToolFailure("AppearanceAssetElement \"" + assetName + "\" not found.");
+                    entry["appearanceAssetId"] = IdValue(asset.Id);
+                }
+                var duplicateAppearanceFrom = Str(item, "duplicateAppearanceFrom");
+                if (!string.IsNullOrWhiteSpace(duplicateAppearanceFrom))
+                {
+                    var sourceMaterial = new FilteredElementCollector(doc).OfClass(typeof(Material)).Cast<Material>().FirstOrDefault(m => string.Equals(m.Name ?? "", duplicateAppearanceFrom, StringComparison.OrdinalIgnoreCase));
+                    if (sourceMaterial != null)
+                    {
+                        if (sourceMaterial.AppearanceAssetId == null || sourceMaterial.AppearanceAssetId == ElementId.InvalidElementId)
+                            throw new ToolFailure("Source material \"" + duplicateAppearanceFrom + "\" has no appearance asset to duplicate.");
+                        entry["duplicateAppearanceSourceAssetId"] = IdValue(sourceMaterial.AppearanceAssetId);
+                    }
+                    else
+                    {
+                        var sourceAsset = AppearanceAssetElement.GetAppearanceAssetElementByName(doc, duplicateAppearanceFrom)
+                            ?? new FilteredElementCollector(doc).OfClass(typeof(AppearanceAssetElement)).Cast<AppearanceAssetElement>().FirstOrDefault(a => string.Equals(a.Name ?? "", duplicateAppearanceFrom, StringComparison.OrdinalIgnoreCase));
+                        if (sourceAsset == null) throw new ToolFailure("Appearance asset or material \"" + duplicateAppearanceFrom + "\" not found for duplicateAppearanceFrom.");
+                        entry["duplicateAppearanceSourceAssetId"] = IdValue(sourceAsset.Id);
+                    }
+                }
+                foreach (var pair in new[]
+                {
+                    Tuple.Create("surfaceForegroundPatternName", "surfaceForegroundPatternId"),
+                    Tuple.Create("surfaceBackgroundPatternName", "surfaceBackgroundPatternId"),
+                    Tuple.Create("cutForegroundPatternName", "cutForegroundPatternId"),
+                    Tuple.Create("cutBackgroundPatternName", "cutBackgroundPatternId"),
+                })
+                {
+                    var patternName = Str(item, pair.Item1);
+                    if (string.IsNullOrWhiteSpace(patternName)) continue;
+                    var pid = ResolveFillPattern(doc, patternName);
+                    if (pid == null) throw new ToolFailure("Fill pattern not found: " + patternName + ". Create it with manage_patterns first.");
+                    entry[pair.Item2] = IdValue(pid);
+                }
+                foreach (var key in new[] { "surfaceForegroundColor", "surfaceBackgroundColor", "cutForegroundColor", "cutBackgroundColor" })
+                {
+                    var c = ParseColorToken(item, key);
+                    if (c != null) entry[key] = new JArray(c.Red, c.Green, c.Blue);
+                }
                 payloadItems.Add(entry);
-                lines.Add("Material \"" + name + "\"" + (string.IsNullOrWhiteSpace(Str(item, "duplicateFrom")) ? "" : " (copy of \"" + Str(item, "duplicateFrom") + "\")"));
+                lines.Add("Material \"" + name + "\"" + (string.IsNullOrWhiteSpace(Str(item, "duplicateFrom")) ? "" : " (copy of \"" + Str(item, "duplicateFrom") + "\")") + (string.IsNullOrWhiteSpace(Str(item, "materialClass")) ? "" : ", class " + Str(item, "materialClass")) + (entry["duplicateAppearanceSourceAssetId"] != null || entry["appearanceAssetId"] != null ? ", render appearance" : ""));
             }
             return Plan("Create materials: " + payloadItems.Count, lines, new JObject { ["materials"] = payloadItems });
+        }
+
+        private static Color ColorFromJson(JToken token)
+        {
+            var arr = token as JArray;
+            if (arr == null || arr.Count < 3) return null;
+            return new Color((byte)(int)arr[0], (byte)(int)arr[1], (byte)(int)arr[2]);
         }
 
         private JObject ApplyCreateMaterial(UIApplication app, JObject payload)
@@ -2351,6 +2532,15 @@ namespace RevitIntelligentChat.Plugin.Revit
                             problems.Add(new JObject { ["name"] = name, ["reason"] = "Revit did not create the material" });
                             continue;
                         }
+                        if (item["useRenderAppearanceForShading"] != null)
+                        {
+                            try { material.UseRenderAppearanceForShading = (bool)item["useRenderAppearanceForShading"]; }
+                            catch (Exception ex) { problems.Add(new JObject { ["name"] = name, ["field"] = "useRenderAppearanceForShading", ["reason"] = ex.Message }); }
+                        }
+                        else if (item["colorR"] != null || item["colorG"] != null || item["colorB"] != null || item["transparency"] != null || item["shininess"] != null || item["smoothness"] != null)
+                        {
+                            try { material.UseRenderAppearanceForShading = false; } catch (Exception) { }
+                        }
                         var r = item["colorR"] != null && item["colorR"].Type != JTokenType.Null ? (int)item["colorR"] : (int?)null;
                         var g = item["colorG"] != null && item["colorG"].Type != JTokenType.Null ? (int)item["colorG"] : (int?)null;
                         var b = item["colorB"] != null && item["colorB"].Type != JTokenType.Null ? (int)item["colorB"] : (int?)null;
@@ -2365,17 +2555,16 @@ namespace RevitIntelligentChat.Plugin.Revit
                             try
                             {
                                 var dp = material.get_Parameter(BuiltInParameter.ALL_MODEL_DESCRIPTION);
-                                if (dp != null && !dp.IsReadOnly)
-                                    dp.Set(description);
+                                if (dp != null && !dp.IsReadOnly) dp.Set(description);
+                                else problems.Add(new JObject { ["name"] = name, ["field"] = "description", ["reason"] = "The material description parameter is not available or read-only." });
                             }
-                            catch (Exception)
-                            {
-                            }
+                            catch (Exception ex) { problems.Add(new JObject { ["name"] = name, ["field"] = "description", ["reason"] = ex.Message }); }
                         }
                         var materialClass = (string)item["materialClass"];
                         if (!string.IsNullOrWhiteSpace(materialClass))
                         {
-                            try { material.MaterialClass = materialClass; } catch (Exception) { }
+                            try { material.MaterialClass = materialClass; }
+                            catch (Exception ex) { problems.Add(new JObject { ["name"] = name, ["field"] = "materialClass", ["reason"] = ex.Message }); }
                         }
                         var url = (string)item["url"];
                         if (!string.IsNullOrWhiteSpace(url))
@@ -2384,10 +2573,77 @@ namespace RevitIntelligentChat.Plugin.Revit
                             {
                                 var up = material.get_Parameter(BuiltInParameter.ALL_MODEL_URL);
                                 if (up != null && !up.IsReadOnly) up.Set(url);
+                                else problems.Add(new JObject { ["name"] = name, ["field"] = "url", ["reason"] = "The material URL parameter is not available or read-only." });
                             }
-                            catch (Exception) { }
+                            catch (Exception ex) { problems.Add(new JObject { ["name"] = name, ["field"] = "url", ["reason"] = ex.Message }); }
                         }
-                        created.Add(new JObject { ["id"] = IdValue(material.Id), ["name"] = material.Name ?? "", ["updated"] = existing != null });
+                        var keywords = (string)item["keywords"];
+                        if (!string.IsNullOrWhiteSpace(keywords))
+                        {
+                            try
+                            {
+                                Parameter kp = null;
+                                try { kp = material.get_Parameter(BuiltInParameter.PROPERTY_SET_KEYWORDS); } catch (Exception) { }
+                                if (kp == null)
+                                {
+                                    foreach (Parameter p in material.Parameters)
+                                    {
+                                        if (p != null && p.Definition != null && string.Equals(p.Definition.Name, "Keywords", StringComparison.OrdinalIgnoreCase)) { kp = p; break; }
+                                    }
+                                }
+                                if (kp != null && !kp.IsReadOnly) kp.Set(keywords);
+                                else problems.Add(new JObject { ["name"] = name, ["field"] = "keywords", ["reason"] = "No writable Keywords parameter was found on the material." });
+                            }
+                            catch (Exception ex) { problems.Add(new JObject { ["name"] = name, ["field"] = "keywords", ["reason"] = ex.Message }); }
+                        }
+                        try
+                        {
+                            if (item["surfaceForegroundPatternId"] != null) material.SurfaceForegroundPatternId = MakeId((long)item["surfaceForegroundPatternId"]);
+                            if (item["surfaceBackgroundPatternId"] != null) material.SurfaceBackgroundPatternId = MakeId((long)item["surfaceBackgroundPatternId"]);
+                            if (item["cutForegroundPatternId"] != null) material.CutForegroundPatternId = MakeId((long)item["cutForegroundPatternId"]);
+                            if (item["cutBackgroundPatternId"] != null) material.CutBackgroundPatternId = MakeId((long)item["cutBackgroundPatternId"]);
+                            var c1 = ColorFromJson(item["surfaceForegroundColor"]); if (c1 != null) material.SurfaceForegroundPatternColor = c1;
+                            var c2 = ColorFromJson(item["surfaceBackgroundColor"]); if (c2 != null) material.SurfaceBackgroundPatternColor = c2;
+                            var c3 = ColorFromJson(item["cutForegroundColor"]); if (c3 != null) material.CutForegroundPatternColor = c3;
+                            var c4 = ColorFromJson(item["cutBackgroundColor"]); if (c4 != null) material.CutBackgroundPatternColor = c4;
+                        }
+                        catch (Exception ex) { problems.Add(new JObject { ["name"] = name, ["field"] = "patterns", ["reason"] = ex.Message }); }
+                        try
+                        {
+                            if (item["duplicateAppearanceSourceAssetId"] != null)
+                            {
+                                var sourceAsset = doc.GetElement(MakeId((long)item["duplicateAppearanceSourceAssetId"])) as AppearanceAssetElement;
+                                if (sourceAsset == null) throw new ToolFailure("Source appearance asset not found.");
+                                var dupName = (string)item["appearanceAssetDuplicateName"];
+                                if (string.IsNullOrWhiteSpace(dupName)) dupName = name + " Appearance";
+                                var dup = sourceAsset.Duplicate(dupName);
+                                if (dup == null) throw new ToolFailure("Revit could not duplicate the appearance asset.");
+                                material.AppearanceAssetId = dup.Id;
+                            }
+                            else if (item["appearanceAssetId"] != null)
+                            {
+                                var asset = doc.GetElement(MakeId((long)item["appearanceAssetId"])) as AppearanceAssetElement;
+                                if (asset == null) throw new ToolFailure("Appearance asset not found.");
+                                material.AppearanceAssetId = asset.Id;
+                            }
+                        }
+                        catch (Exception ex) { problems.Add(new JObject { ["name"] = name, ["field"] = "appearanceAsset", ["reason"] = ex.Message }); }
+                        var outObj = new JObject
+                        {
+                            ["id"] = IdValue(material.Id),
+                            ["name"] = material.Name ?? "",
+                            ["updated"] = existing != null,
+                            ["color"] = HexColor(material.Color.Red, material.Color.Green, material.Color.Blue),
+                            ["transparency"] = material.Transparency,
+                            ["materialClass"] = material.MaterialClass ?? "",
+                            ["appearanceAssetId"] = material.AppearanceAssetId != null ? IdValue(material.AppearanceAssetId) : -1,
+                        };
+                        if (material.AppearanceAssetId != null && material.AppearanceAssetId != ElementId.InvalidElementId)
+                        {
+                            var appliedAsset = doc.GetElement(material.AppearanceAssetId) as AppearanceAssetElement;
+                            outObj["appearanceAssetName"] = appliedAsset != null ? appliedAsset.Name ?? "" : "";
+                        }
+                        created.Add(outObj);
                     }
                     catch (Exception ex)
                     {
@@ -2412,8 +2668,9 @@ namespace RevitIntelligentChat.Plugin.Revit
                 return byId;
             }
             var name = Str(args, "materialName");
+            if (string.IsNullOrWhiteSpace(name)) name = Str(args, "name");
             if (string.IsNullOrWhiteSpace(name))
-                throw new ToolFailure("Specify materialName or materialId.");
+                throw new ToolFailure("Specify materialName (name) or materialId.");
             var all = new FilteredElementCollector(doc).OfClass(typeof(Material)).Cast<Material>().ToList();
             var exact = all.FirstOrDefault(m => string.Equals(m.Name, name, StringComparison.OrdinalIgnoreCase));
             if (exact != null) return exact;

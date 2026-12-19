@@ -212,27 +212,37 @@ namespace RevitIntelligentChat.Core.Revit
                 }, "floors"));
 
             yield return GatewayWrite(g, "create_roofs",
-                "Create footprint roofs from closed loops points (mm) on level level (name or id): points (single loop) or loops (array of closed loops; first loop is outer boundary and the rest are openings) ? all in mm, typeName or typeId of the roof type (default first available), slopeAngle in degrees (optional; defines sloped roof planes if set), slopeEdges=all|longest|shortest (which footprint edges define slope; default all - hip roof), edgeSlopes (optional per-edge slope definitions array of {a: {x,y}, b: {x,y}, definesSlope?: bool (default true), slopeAngle?: number degrees}; edges are matched to footprint curves by XY endpoints and replace slopeAngle/slopeEdges), overhang mm (optional offset outward from the footprint curves), baseOffset mm (optional Roof Base Offset From Level). Returns ids of created roofs and warnings.",
+                "Create roofs in one call. kind=footprint (default): footprint roofs from closed loops points (mm) on level level (name or id): points (single loop) or loops (array of closed loops; first loop is outer boundary and the rest are openings), typeName or typeId of the roof type (default first available), slopeAngle in degrees (optional; defines sloped roof planes if set), slopeEdges=all|longest|shortest (which footprint edges define slope; default all - hip roof), edgeSlopes (optional per-edge slope definitions array of {a: {x,y}, b: {x,y}, definesSlope?: bool (default true), slopeAngle?: number degrees}; edges are matched to footprint curves by XY endpoints and replace slopeAngle/slopeEdges), overhang mm (optional offset outward from the footprint curves), baseOffset mm (optional Roof Base Offset From Level). kind=extrusion: extrusion roofs from an OPEN vertical-plane profile profile (3D points in model mm forming a contiguous open polyline in a vertical plane, plane normal horizontal; do not repeat the first point or pass the closed cross-section loop ? pass the top profile chain such as eave ? ridge ? eave; the plane is fitted from the points or specified as plane {origin, xAxis, yAxis}, at least three non-collinear points unless plane is specified) extruded along the reference plane normal from extrusionStart to extrusionEnd mm (defaults 0 and required extrusionEnd; normal = xAxis ? yAxis where xAxis is horizontal in the profile plane and yAxis points up; the reference plane is built from the plane), typeName/typeId RoofType (for extrusion use a sloped glazing or roof type valid for extrusions), level (name or id). Returns ids of created roofs, kinds, extrusion plane info and warnings/problems. Inspect roofs with query_elements/get_geometry to verify kind and bounds.",
                 ToolArgs.Schema(new JObject
                 {
                     ["roofs"] = Array(Object(new[]
                     {
-                        P("points", Points("Closed roof footprint loop, mm (when loops is not specified)")),
-                        P("loops", Array(Points("Closed loop points, mm"), "Closed loops: first is outer boundary, others are openings")),
+                        P("kind", Enum("Roof kind", "footprint", "extrusion")),
+                        P("points", Points("Closed footprint loop points or extrusion profile 3D points in mm (extrusion profile is an open polyline in a vertical plane)")),
+                        P("profile", Points("Extrusion roof profile 3D open polyline points in model mm in a vertical plane (alternative to points for kind=extrusion; do not close)")),
+                        P("loops", Array(Points("Closed loop points, mm"), "Closed loops: first loop is outer boundary, others are openings (footprint only)")),
+                        P("plane", Object(new[]
+                        {
+                            P("origin", Point("Origin on the profile plane, mm")),
+                            P("xAxis", Vector("Horizontal axis in the profile plane (unit direction)")),
+                            P("yAxis", Vector("Up axis in the profile plane (default 0,0,1)")),
+                        }, "origin", "xAxis", "yAxis")),
+                        P("extrusionStart", Num("Extrusion start offset along the reference plane normal, mm (default 0)")),
+                        P("extrusionEnd", Num("Extrusion end offset along the reference plane normal, mm (required for kind=extrusion)")),
                         P("level", Str("Level name or id")),
                         P("typeName", Str("Roof type name or Family: Type")),
                         P("typeId", Int("ElementId of the roof type")),
-                        P("slopeAngle", Num("Roof slope angle in degrees (optional, default roof type slope)")),
-                        P("slopeEdges", Enum("Edges that define the slope", "all", "longest", "shortest")),
+                        P("slopeAngle", Num("Roof slope angle in degrees (footprint; optional, default roof type slope)")),
+                        P("slopeEdges", Enum("Edges that define the slope (footprint)", "all", "longest", "shortest")),
                         P("edgeSlopes", Array(Object(new[]
                         {
                             P("a", Point("Footprint edge start point, mm")),
                             P("b", Point("Footprint edge end point, mm")),
                             P("definesSlope", Bool("Whether this footprint edge defines the roof slope (default true)")),
                             P("slopeAngle", Num("Slope angle in degrees for this edge (used when definesSlope is true)")),
-                        }, "a", "b"), "Per-edge slope definitions matched to footprint edges by XY endpoints")),
-                        P("overhang", Num("Roof footprint offset outward, mm (optional)")),
-                        P("baseOffset", Num("Roof Base Offset From Level, mm (optional)")),
+                        }, "a", "b"), "Per-edge slope definitions matched to footprint edges by XY endpoints (footprint)")),
+                        P("overhang", Num("Roof footprint offset outward, mm (footprint, optional)")),
+                        P("baseOffset", Num("Roof Base Offset From Level, mm (footprint, optional)")),
                     }, "level"), "Roofs to create"),
                     ["dryRun"] = Bool("Show the plan without changing the model"),
                 }, "roofs"));
@@ -254,7 +264,7 @@ namespace RevitIntelligentChat.Core.Revit
                 }, "ceilings"));
 
             yield return GatewayWrite(g, "create_rooms",
-                "Create rooms on level level at point point (x, y in mm inside a closed wall loop on the plan; z is ignored). name and number can be set immediately. Returns the id and placement status.",
+                "Create rooms on level level at point point (x, y in mm inside a closed wall loop on the plan; z is ignored). name is the room base name parameter (Revit displays Name + Number via Room.Name; list_rooms returns the combined display name), number is the room number; both can be set immediately. Returns for every room the id, placed flag, area, perimeter, boundary loop count/closed flag and problems for unplaced rooms; unplaced rooms must be fixed (add missing boundary/room separation lines and recreate with repair_rooms) before tagging/area schedules.",
                 ToolArgs.Schema(new JObject
                 {
                     ["rooms"] = Array(Object(new[]
@@ -442,23 +452,36 @@ namespace RevitIntelligentChat.Core.Revit
                 }, "members"));
 
             yield return GatewayWrite(g, "create_material",
-                "Create a material (or copy an existing one with duplicateFrom): name, colorR/colorG/colorB (0–255), transparency (0–100), shininess (0–100), smoothness (0–100), description, materialClass, keywords, url. Pass materialClass and all descriptive fields when recreating project materials, and verify with list_materials. Returns the id of the created material.",
+                "Create a material (or copy an existing one with duplicateFrom, or update the existing material with the same name): name, colorR/colorG/colorB (0?255), transparency (0?100), shininess (0?100), smoothness (0?100), description, materialClass, keywords, url, appearanceAssetName or appearanceAssetId (assign an existing AppearanceAssetElement), duplicateAppearanceFrom (existing material name or appearance asset name whose render appearance is duplicated), appearanceAssetDuplicateName (name of the duplicated appearance asset; default derived from the material name), surfaceForegroundPatternName/surfaceBackgroundPatternName/cutForegroundPatternName/cutBackgroundPatternName and surfaceForegroundColor/surfaceBackgroundColor/cutForegroundColor/cutBackgroundColor (#RRGGBB or [r,g,b]) for material display patterns. Pass materialClass and all descriptive fields when recreating project materials, and verify with list_materials. Returns the id, updated flag, appearance asset id and the material fields read back; problems list unsupported/failed fields.",
                 ToolArgs.Schema(new JObject
                 {
                     ["materials"] = Array(Object(new[]
                     {
                         P("name", Str("Material name")),
                         P("duplicateFrom", Str("Name of an existing material to copy")),
-                        P("colorR", Int("Red 0–255")),
-                        P("colorG", Int("Green 0–255")),
-                        P("colorB", Int("Blue 0–255")),
-                        P("transparency", Int("Transparency 0–100")),
-                        P("shininess", Int("Shininess 0–100")),
-                        P("smoothness", Int("Smoothness 0–100")),
+                        P("colorR", Int("Red 0?255")),
+                        P("colorG", Int("Green 0?255")),
+                        P("colorB", Int("Blue 0?255")),
+                        P("transparency", Int("Transparency 0?100")),
+                        P("shininess", Int("Shininess 0?100")),
+                        P("smoothness", Int("Smoothness 0?100")),
                         P("description", Str("Material description")),
                         P("materialClass", Str("Material class (for example Concrete, Masonry, Metal)")),
                         P("keywords", Str("Material keywords")),
                         P("url", Str("Material URL")),
+                        P("appearanceAssetName", Str("Existing AppearanceAssetElement name to assign")),
+                        P("appearanceAssetId", Int("Existing AppearanceAssetElement ElementId to assign")),
+                        P("duplicateAppearanceFrom", Str("Existing material name or AppearanceAssetElement name to duplicate the render appearance from")),
+                        P("appearanceAssetDuplicateName", Str("Name for the duplicated appearance asset (default: material name + ? Appearance?)")),
+                        P("surfaceForegroundPatternName", Str("Surface foreground fill pattern name")),
+                        P("surfaceBackgroundPatternName", Str("Surface background fill pattern name")),
+                        P("cutForegroundPatternName", Str("Cut foreground fill pattern name")),
+                        P("cutBackgroundPatternName", Str("Cut background fill pattern name")),
+                        P("surfaceForegroundColor", Str("Surface foreground pattern color as #RRGGBB or [r,g,b]")),
+                        P("surfaceBackgroundColor", Str("Surface background pattern color as #RRGGBB or [r,g,b]")),
+                        P("cutForegroundColor", Str("Cut foreground pattern color as #RRGGBB or [r,g,b]")),
+                        P("cutBackgroundColor", Str("Cut background pattern color as #RRGGBB or [r,g,b]")),
+                        P("useRenderAppearanceForShading", Bool("Use the render appearance for shading (when false, the explicit color/transparency/shininess/smoothness are used; explicit graphics values also set false automatically)")),
                     }, "name"), "Materials to create or update (an existing material with the same name is updated)"),
                     ["dryRun"] = Bool("Show the plan without changing the model"),
                 }, "materials"));

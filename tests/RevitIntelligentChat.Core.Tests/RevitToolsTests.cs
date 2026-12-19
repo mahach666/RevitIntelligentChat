@@ -682,6 +682,69 @@ namespace RevitIntelligentChat.Core.Tests
         }
 
         [Fact]
+        public void Catalog_Issue5ProjectFidelityToolsAndSchemas()
+        {
+            var (tools, _, _, _) = Create();
+            var byName = tools.AllTools.ToDictionary(t => t.Name);
+            foreach (var name in new[]
+            {
+                "manage_phases", "set_project_units", "manage_project_location", "manage_stairs_types",
+                "create_topography", "create_building_pads", "create_room_separation_lines", "repair_rooms",
+                "manage_curtain_mullions", "get_curtain_grid", "manage_view_templates", "manage_patterns",
+                "manage_graphics_styles", "create_title_block", "list_color_fill_schemes", "manage_color_fill_schemes",
+                "list_appearance_assets", "manage_appearance_assets",
+            })
+            {
+                Assert.Contains(name, byName.Keys);
+                Assert.False(string.IsNullOrWhiteSpace(byName[name].Description), name);
+            }
+            Assert.True(byName["get_curtain_grid"].ReadOnly);
+            Assert.True(byName["list_color_fill_schemes"].ReadOnly);
+            Assert.True(byName["list_appearance_assets"].ReadOnly);
+            Assert.False(byName["manage_phases"].ReadOnly);
+            Assert.False(byName["create_title_block"].ReadOnly);
+            Assert.Equal(RevitToolGroups.Documents, tools.GroupOf("manage_phases"));
+            Assert.Equal(RevitToolGroups.Documents, tools.GroupOf("set_project_units"));
+            Assert.Equal(RevitToolGroups.Edit, tools.GroupOf("create_topography"));
+            Assert.Equal(RevitToolGroups.Edit, tools.GroupOf("manage_curtain_mullions"));
+            Assert.Equal(RevitToolGroups.Documentation, tools.GroupOf("manage_view_templates"));
+            Assert.Equal(RevitToolGroups.Families, tools.GroupOf("create_title_block"));
+            Assert.Equal(RevitToolGroups.Read, tools.GroupOf("get_curtain_grid"));
+            Assert.Equal(RevitToolGroups.Edit, tools.GroupOf("manage_appearance_assets"));
+
+            Func<string, string[]> props = name => ((JObject)byName[name].InputSchema["properties"]).Properties().Select(p => p.Name).ToArray();
+            Func<string, string, string[]> itemProps = (name, arrayName) =>
+                ((JObject)((JObject)((JObject)((JObject)byName[name].InputSchema["properties"])[arrayName])["items"])["properties"]).Properties().Select(p => p.Name).ToArray();
+            Assert.Contains("kind", itemProps("create_roofs", "roofs"));
+            Assert.Contains("profile", itemProps("create_roofs", "roofs"));
+            Assert.Contains("plane", itemProps("create_roofs", "roofs"));
+            Assert.Contains("extrusionEnd", itemProps("create_roofs", "roofs"));
+            Assert.Contains("closed", itemProps("create_railings", "items"));
+            Assert.Contains("railingTypeName", itemProps("create_stairs", "stairs"));
+            Assert.Contains("imagePath", itemProps("create_view", "views"));
+            Assert.Contains("phaseFilter", itemProps("create_view", "views"));
+            Assert.Contains("view", props("create_view_template"));
+            Assert.Contains("phaseFilter", props("set_view_properties"));
+            Assert.Contains("keywords", itemProps("create_material", "materials"));
+            Assert.Contains("duplicateAppearanceFrom", itemProps("create_material", "materials"));
+            Assert.Contains("useRenderAppearanceForShading", itemProps("create_material", "materials"));
+            Assert.Contains("targets", props("purge_unused"));
+            Assert.Contains("noteBlockFamilyName", props("create_schedule"));
+            Assert.Contains("category", props("create_family"));
+            Assert.Contains("placementType", props("create_family"));
+            Assert.Contains("replaceEntries", props("manage_color_fill_schemes"));
+            Assert.Contains("properties", props("manage_appearance_assets"));
+            Assert.Contains("replaceEntries", byName["manage_color_fill_schemes"].Description);
+            Assert.Contains("ShowOverriden", byName["manage_phases"].Description);
+            Assert.Contains("noteBlock", byName["create_schedule"].Description);
+            Assert.Contains("open polyline", byName["create_roofs"].Description);
+            Assert.True(RevitTools.AlwaysAsksConfirmation("repair_rooms"));
+            Assert.True(RevitTools.AlwaysAsksConfirmation("manage_curtain_mullions"));
+            Assert.True(RevitTools.AlwaysAsksConfirmation("create_title_block"));
+            Assert.True(RevitTools.AlwaysAsksConfirmation("manage_view_templates"));
+        }
+
+        [Fact]
         public void Profile_IsConfiguredForRevit()
         {
             var profile = RevitProfile.Create();

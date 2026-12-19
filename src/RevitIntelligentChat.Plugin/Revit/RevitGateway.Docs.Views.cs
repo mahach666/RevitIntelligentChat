@@ -121,8 +121,19 @@ namespace RevitIntelligentChat.Plugin.Revit
             foreach (var item in items)
             {
                 var kind = RequiredStr(item, "kind");
+                var kindLower = kind.Trim().ToLowerInvariant();
                 var name = Str(item, "name");
                 var entry = new JObject { ["kind"] = kind, ["name"] = name ?? "" };
+                if (kindLower == "rendering")
+                {
+                    var imagePath = Str(item, "imagePath");
+                    if (string.IsNullOrWhiteSpace(imagePath))
+                        throw new ToolFailure("kind=Rendering requires imagePath (the image file to show in the rendering/ImageView).");
+                    entry["imagePath"] = imagePath;
+                    lines.Add("Rendering view (ImageView) from image " + imagePath + (string.IsNullOrEmpty(name) ? "" : " named ?" + name + "?"));
+                    payloadItems.Add(entry);
+                    continue;
+                }
                 var vftIdArg = OptLong(item, "viewFamilyTypeId");
                 var vftName = Str(item, "viewFamilyTypeName");
                 if (string.Equals(kind, "AreaPlan", StringComparison.OrdinalIgnoreCase))
@@ -166,9 +177,27 @@ namespace RevitIntelligentChat.Plugin.Revit
                     ParseDetailLevel(detail);
                     entry["detailLevel"] = detail;
                 }
+                var discipline = Str(item, "discipline");
+                if (!string.IsNullOrWhiteSpace(discipline))
+                {
+                    ParseDiscipline(discipline);
+                    entry["discipline"] = discipline;
+                }
                 var template = ResolveTemplate(doc, item, "templateId", "templateName");
                 if (template != null)
                     entry["templateId"] = IdValue(template.Id);
+                var phaseText = Str(item, "phase");
+                if (!string.IsNullOrWhiteSpace(phaseText))
+                {
+                    var phase = ResolvePhase(doc, phaseText);
+                    entry["phaseId"] = IdValue(phase.Id);
+                }
+                var phaseFilterText = Str(item, "phaseFilter");
+                if (!string.IsNullOrWhiteSpace(phaseFilterText))
+                {
+                    var phaseFilter = ResolvePhaseFilterText(doc, phaseFilterText);
+                    entry["phaseFilterId"] = IdValue(phaseFilter.Id);
+                }
                 string line;
                 if (string.Equals(kind, "AreaPlan", StringComparison.OrdinalIgnoreCase))
                 {
@@ -254,11 +283,214 @@ namespace RevitIntelligentChat.Plugin.Revit
                     line = "Elevation " + direction + " at point " + item["point"].ToString(Newtonsoft.Json.Formatting.None);
                 }
                 else
-                    throw new ToolFailure("kind must be FloorPlan, CeilingPlan, AreaPlan, Section, Detail, Elevation, ThreeD, or DraftingView.");
+                    throw new ToolFailure("kind must be FloorPlan, CeilingPlan, AreaPlan, Section, Detail, Elevation, ThreeD, DraftingView, or Rendering.");
                 lines.Add(line);
                 payloadItems.Add(entry);
             }
             return Plan("Create views: " + payloadItems.Count, lines.Take(20), new JObject { ["views"] = payloadItems });
+        }
+
+        private static void SetViewPhaseParameters(Document doc, View view, JObject item)
+        {
+            if (item["phaseId"] != null)
+            {
+                var p = view.get_Parameter(BuiltInParameter.VIEW_PHASE);
+                if (p != null && !p.IsReadOnly)
+                {
+                    try { p.Set(MakeId((long)item["phaseId"])); } catch (Exception) { }
+                }
+            }
+            if (item["phaseFilterId"] != null)
+            {
+                var p = view.get_Parameter(BuiltInParameter.VIEW_PHASE_FILTER);
+                if (p != null && !p.IsReadOnly)
+                {
+                    try { p.Set(MakeId((long)item["phaseFilterId"])); } catch (Exception) { }
+                }
+            }
+        }
+
+        private static View CreateViewFromPayload(Document doc, JObject item)
+        {
+            var kind = ((string)item["kind"] ?? "").ToLowerInvariant();
+            View view = null;
+            Func<ViewFamily, ViewFamilyType> pickVft = fam => item["viewFamilyTypeId"] != null
+                ? doc.GetElement(MakeId((long)item["viewFamilyTypeId"])) as ViewFamilyType
+                : FindViewFamilyType(doc, fam);
+            if (kind == "rendering")
+            {
+                var imagePath = (string)item["imagePath"] ?? "";
+                if (string.IsNullOrWhiteSpace(imagePath)) throw new ToolFailure("kind=Rendering requires imagePath.");
+#if REVIT2021_OR_LATER
+                var options = new ImageTypeOptions(imagePath, false, ImageTypeSource.Import);
+                view = ImageView.Create(doc, options);
+#else
+                view = ImageView.Create(doc, imagePath);
+#endif
+                if (view == null) throw new ToolFailure("Revit did not create the rendering view from " + imagePath + ".");
+            }
+            else if (kind == "areaplan")
+            {
+                var level = doc.GetElement(MakeId((long)item["levelId"])) as Level;
+                var scheme = doc.GetElement(MakeId((long)item["areaSchemeId"])) as AreaScheme;
+                if (level == null || scheme == null) throw new ToolFailure("No level or area scheme found.");
+                var vp = ViewPlan.CreateAreaPlan(doc, scheme.Id, level.Id);
+                if (vp != null && !string.IsNullOrWhiteSpace((string)item["viewFamilyTypeName"]))
+                {
+                    var vft = doc.GetElement(vp.GetTypeId()) as ViewFamilyType;
+                    if (vft != null)
+                    {
+                        try { vft.Name = (string)item["viewFamilyTypeName"]; } catch (Exception) { }
+                    }
+                }
+                view = vp;
+            }
+            else if (kind == "floorplan")
+            {
+                var vft = pickVft(ViewFamily.FloorPlan);
+                var level = doc.GetElement(MakeId((long)item["levelId"])) as Level;
+                if (vft == null || level == null) throw new ToolFailure("No floor plan view type or level found.");
+                view = ViewPlan.Create(doc, vft.Id, level.Id);
+            }
+            else if (kind == "ceilingplan")
+            {
+                var vft = pickVft(ViewFamily.CeilingPlan);
+                var level = doc.GetElement(MakeId((long)item["levelId"])) as Level;
+                if (vft == null || level == null) throw new ToolFailure("No ceiling plan view type or level found.");
+                view = ViewPlan.Create(doc, vft.Id, level.Id);
+            }
+            else if (kind == "threed")
+            {
+                var vft = pickVft(ViewFamily.ThreeDimensional);
+                if (vft == null) throw new ToolFailure("No 3D view type in the project.");
+                var v3 = View3D.CreateIsometric(doc, vft.Id);
+                if (item["orientation"] is JObject orient)
+                {
+                    var eye = ToXyz(orient["eye"]);
+                    var fwdRaw = ParseRawVector(orient["forward"], "orientation.forward");
+                    var upRaw = ParseRawVector(orient["up"], "orientation.up");
+                    OrthonormalOrientation(eye, fwdRaw, upRaw, out var upv, out var fwd);
+                    v3.SetOrientation(new ViewOrientation3D(eye, upv, fwd));
+                }
+                if (item["sectionBox"] is JObject sb3)
+                {
+                    var tr3 = OrthonormalTransform(
+                        ToXyz(sb3["origin"]),
+                        ParseRawVector(sb3["basisX"], "sectionBox.basisX"),
+                        ParseRawVector(sb3["basisY"], "sectionBox.basisY"),
+                        ParseRawVector(sb3["basisZ"], "sectionBox.basisZ"),
+                        "sectionBox");
+                    var box3 = new BoundingBoxXYZ { Min = ToXyz(sb3["min"]), Max = ToXyz(sb3["max"]), Transform = tr3 };
+                    v3.SetSectionBox(box3);
+                    v3.IsSectionBoxActive = true;
+                }
+                view = v3;
+            }
+            else if (kind == "draftingview")
+            {
+                var vft = pickVft(ViewFamily.Drafting);
+                if (vft == null) throw new ToolFailure("No drafting view type in the project.");
+                view = ViewDrafting.Create(doc, vft.Id);
+            }
+            else if (kind == "section" || kind == "detail")
+            {
+                var vft = pickVft(kind == "section" ? ViewFamily.Section : ViewFamily.Detail);
+                if (vft == null) throw new ToolFailure("No " + kind + " view type in the project.");
+                BoundingBoxXYZ bb;
+                if (item["sectionBox"] is JObject sb)
+                {
+                    var o = ToXyz(sb["origin"]);
+                    var ax = ParseRawVector(sb["basisX"], "sectionBox.basisX");
+                    var ay = ParseRawVector(sb["basisY"], "sectionBox.basisY");
+                    var az = ParseRawVector(sb["basisZ"], "sectionBox.basisZ");
+                    var lmin = ToXyz(sb["min"]);
+                    var lmax = ToXyz(sb["max"]);
+                    var inTr = OrthonormalTransform(o, -ax, ay, -az, "sectionBox");
+                    bb = new BoundingBoxXYZ
+                    {
+                        Min = new XYZ(-lmax.X, lmin.Y, -lmax.Z),
+                        Max = new XYZ(-lmin.X, lmax.Y, -lmin.Z),
+                        Transform = inTr,
+                    };
+                }
+                else
+                {
+                    var min = ToXyz(item["bboxMin"]);
+                    var max = ToXyz(item["bboxMax"]);
+                    var center = (min + max) / 2.0;
+                    var direction = ((string)item["direction"] ?? "south").ToLowerInvariant();
+                    var alongY = direction == "east" || direction == "west";
+                    var width = alongY ? Math.Abs(max.Y - min.Y) : Math.Abs(max.X - min.X);
+                    var height = Math.Abs(max.Z - min.Z);
+                    var depth = Math.Max(alongY ? Math.Abs(max.X - min.X) : Math.Abs(max.Y - min.Y), 1.0);
+                    XYZ right, up, viewDir;
+                    switch (direction)
+                    {
+                        case "south": right = -XYZ.BasisX; up = XYZ.BasisZ; viewDir = XYZ.BasisY; break;
+                        // right * up must equal viewDir (right-handed view basis): east needs -Y, west needs +Y.
+                        case "east": right = -XYZ.BasisY; up = XYZ.BasisZ; viewDir = -XYZ.BasisX; break;
+                        case "west": right = XYZ.BasisY; up = XYZ.BasisZ; viewDir = XYZ.BasisX; break;
+                        default: right = XYZ.BasisX; up = XYZ.BasisZ; viewDir = -XYZ.BasisY; break;
+                    }
+                    var transform = Transform.Identity;
+                    transform.Origin = center - viewDir * (depth / 2.0);
+                    transform.BasisX = right;
+                    transform.BasisY = up;
+                    transform.BasisZ = viewDir;
+                    bb = new BoundingBoxXYZ
+                    {
+                        Min = new XYZ(-width / 2.0, -height / 2.0, 0),
+                        Max = new XYZ(width / 2.0, height / 2.0, depth),
+                        Transform = transform,
+                    };
+                }
+                view = kind == "section" ? ViewSection.CreateSection(doc, vft.Id, bb) : ViewSection.CreateDetail(doc, vft.Id, bb);
+            }
+            else if (kind == "elevation")
+            {
+                var vft = pickVft(ViewFamily.Elevation);
+                if (vft == null) throw new ToolFailure("No elevation view type in the project.");
+                var ownerPlan = doc.ActiveView as ViewPlan;
+                if (ownerPlan == null || ownerPlan.IsTemplate)
+                    ownerPlan = new FilteredElementCollector(doc).OfClass(typeof(ViewPlan)).Cast<ViewPlan>().FirstOrDefault(v => !v.IsTemplate && v.ViewType == ViewType.FloorPlan);
+                if (ownerPlan == null) throw new ToolFailure("Creating an elevation requires a floor plan in the project.");
+                var origin = ToXyz(item["point"]);
+                if (!(item["point"] is JObject po && po["z"] != null))
+                    origin = new XYZ(origin.X, origin.Y, ownerPlan.GenLevel != null ? ownerPlan.GenLevel.Elevation : 0);
+                var scale = item["scale"] != null ? (int)item["scale"] : 100;
+                var marker = ElevationMarker.CreateElevationMarker(doc, vft.Id, origin, scale);
+                if (marker == null) throw new ToolFailure("Revit did not create the elevation marker.");
+                var dir = (string)item["direction"] ?? "north";
+                var index = dir == "east" ? 1 : dir == "south" ? 2 : dir == "west" ? 3 : 0;
+                view = marker.CreateElevation(doc, ownerPlan.Id, index);
+            }
+            if (view == null) throw new ToolFailure("Revit did not create the view.");
+            var name = (string)item["name"];
+            if (!string.IsNullOrWhiteSpace(name))
+            {
+                try { view.Name = name; } catch (Exception) { }
+            }
+            if (kind != "rendering")
+            {
+                if (item["scale"] != null)
+                {
+                    try { view.Scale = (int)item["scale"]; } catch (Exception) { }
+                }
+                if (item["detailLevel"] != null)
+                {
+                    try { view.DetailLevel = ParseDetailLevel((string)item["detailLevel"]); } catch (Exception) { }
+                }
+                if (item["discipline"] != null)
+                {
+                    try { view.Discipline = ParseDiscipline((string)item["discipline"]); } catch (Exception) { }
+                }
+                if (item["templateId"] != null)
+                {
+                    try { view.ViewTemplateId = MakeId((long)item["templateId"]); } catch (Exception) { }
+                }
+                SetViewPhaseParameters(doc, view, item);
+            }
+            return view;
         }
 
         private JObject ApplyCreateView(UIApplication app, JObject payload)
@@ -274,171 +506,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 {
                     try
                     {
-                        var kind = ((string)item["kind"] ?? "").ToLowerInvariant();
-                        View view = null;
-                        Func<ViewFamily, ViewFamilyType> pickVft = fam => item["viewFamilyTypeId"] != null
-                            ? doc.GetElement(MakeId((long)item["viewFamilyTypeId"])) as ViewFamilyType
-                            : FindViewFamilyType(doc, fam);
-                        if (kind == "areaplan")
-                        {
-                            var level = doc.GetElement(MakeId((long)item["levelId"])) as Level;
-                            var scheme = doc.GetElement(MakeId((long)item["areaSchemeId"])) as AreaScheme;
-                            if (level == null || scheme == null) throw new ToolFailure("No level or area scheme found.");
-                            var vp = ViewPlan.CreateAreaPlan(doc, scheme.Id, level.Id);
-                            if (vp != null && !string.IsNullOrWhiteSpace((string)item["viewFamilyTypeName"]))
-                            {
-                                var vft = doc.GetElement(vp.GetTypeId()) as ViewFamilyType;
-                                if (vft != null)
-                                {
-                                    try { vft.Name = (string)item["viewFamilyTypeName"]; } catch (Exception) { }
-                                }
-                            }
-                            view = vp;
-                        }
-                        else if (kind == "floorplan")
-                        {
-                            var vft = pickVft(ViewFamily.FloorPlan);
-                            var level = doc.GetElement(MakeId((long)item["levelId"])) as Level;
-                            if (vft == null || level == null) throw new ToolFailure("No floor plan view type or level found.");
-                            view = ViewPlan.Create(doc, vft.Id, level.Id);
-                        }
-                        else if (kind == "ceilingplan")
-                        {
-                            var vft = pickVft(ViewFamily.CeilingPlan);
-                            var level = doc.GetElement(MakeId((long)item["levelId"])) as Level;
-                            if (vft == null || level == null) throw new ToolFailure("No ceiling plan view type or level found.");
-                            view = ViewPlan.Create(doc, vft.Id, level.Id);
-                        }
-                        else if (kind == "threed")
-                        {
-                            var vft = pickVft(ViewFamily.ThreeDimensional);
-                            if (vft == null) throw new ToolFailure("No 3D view type in the project.");
-                            var v3 = View3D.CreateIsometric(doc, vft.Id);
-                            if (item["orientation"] is JObject orient)
-                            {
-                                var eye = ToXyz(orient["eye"]);
-                                var fwdRaw = ParseRawVector(orient["forward"], "orientation.forward");
-                                var upRaw = ParseRawVector(orient["up"], "orientation.up");
-                                OrthonormalOrientation(eye, fwdRaw, upRaw, out var upv, out var fwd);
-                                v3.SetOrientation(new ViewOrientation3D(eye, upv, fwd));
-                            }
-                            if (item["sectionBox"] is JObject sb3)
-                            {
-                                var tr3 = OrthonormalTransform(
-                                    ToXyz(sb3["origin"]),
-                                    ParseRawVector(sb3["basisX"], "sectionBox.basisX"),
-                                    ParseRawVector(sb3["basisY"], "sectionBox.basisY"),
-                                    ParseRawVector(sb3["basisZ"], "sectionBox.basisZ"),
-                                    "sectionBox");
-                                var box3 = new BoundingBoxXYZ { Min = ToXyz(sb3["min"]), Max = ToXyz(sb3["max"]), Transform = tr3 };
-                                v3.SetSectionBox(box3);
-                                v3.IsSectionBoxActive = true;
-                            }
-                            view = v3;
-                        }
-                        else if (kind == "draftingview")
-                        {
-                            var vft = pickVft(ViewFamily.Drafting);
-                            if (vft == null) throw new ToolFailure("No drafting view type in the project.");
-                            view = ViewDrafting.Create(doc, vft.Id);
-                        }
-                        else if (kind == "section" || kind == "detail")
-                        {
-                            var vft = pickVft(kind == "section" ? ViewFamily.Section : ViewFamily.Detail);
-                            if (vft == null) throw new ToolFailure("No " + kind + " view type in the project.");
-                            BoundingBoxXYZ bb;
-                            if (item["sectionBox"] is JObject sb)
-                            {
-                                var o = ToXyz(sb["origin"]);
-                                var ax = ParseRawVector(sb["basisX"], "sectionBox.basisX");
-                                var ay = ParseRawVector(sb["basisY"], "sectionBox.basisY");
-                                var az = ParseRawVector(sb["basisZ"], "sectionBox.basisZ");
-                                var lmin = ToXyz(sb["min"]);
-                                var lmax = ToXyz(sb["max"]);
-                                // CreateSection builds its view frame from (-X, Y, -Z) of the supplied box and normalizes the crop
-                                // origin to a box corner; flip X/Z and extents so the resulting view direction/up/right match the target.
-                                // Target data is rounded to 1e-6 mm, so basis vectors must be orthonormalized before Revit accepts the transform.
-                                var inTr = OrthonormalTransform(o, -ax, ay, -az, "sectionBox");
-                                bb = new BoundingBoxXYZ
-                                {
-                                    Min = new XYZ(-lmax.X, lmin.Y, -lmax.Z),
-                                    Max = new XYZ(-lmin.X, lmax.Y, -lmin.Z),
-                                    Transform = inTr,
-                                };
-                            }
-                            else
-                            {
-                                var min = ToXyz(item["bboxMin"]);
-                                var max = ToXyz(item["bboxMax"]);
-                                var center = (min + max) / 2.0;
-                                var direction = ((string)item["direction"] ?? "south").ToLowerInvariant();
-                                var alongY = direction == "east" || direction == "west";
-                                var width = alongY ? Math.Abs(max.Y - min.Y) : Math.Abs(max.X - min.X);
-                                var height = Math.Abs(max.Z - min.Z);
-                                var depth = Math.Max(alongY ? Math.Abs(max.X - min.X) : Math.Abs(max.Y - min.Y), 1.0);
-                                XYZ right, up, viewDir;
-                                switch (direction)
-                                {
-                                    case "south": right = -XYZ.BasisX; up = XYZ.BasisZ; viewDir = XYZ.BasisY; break;
-                                    // right * up must equal viewDir (right-handed view basis): east needs -Y, west needs +Y.
-                                    case "east": right = -XYZ.BasisY; up = XYZ.BasisZ; viewDir = -XYZ.BasisX; break;
-                                    case "west": right = XYZ.BasisY; up = XYZ.BasisZ; viewDir = XYZ.BasisX; break;
-                                    default: right = XYZ.BasisX; up = XYZ.BasisZ; viewDir = -XYZ.BasisY; break;
-                                }
-                                var transform = Transform.Identity;
-                                transform.Origin = center - viewDir * (depth / 2.0);
-                                transform.BasisX = right;
-                                transform.BasisY = up;
-                                transform.BasisZ = viewDir;
-                                bb = new BoundingBoxXYZ
-                                {
-                                    Min = new XYZ(-width / 2.0, -height / 2.0, 0),
-                                    Max = new XYZ(width / 2.0, height / 2.0, depth),
-                                    Transform = transform,
-                                };
-                            }
-                            view = kind == "section" ? ViewSection.CreateSection(doc, vft.Id, bb) : ViewSection.CreateDetail(doc, vft.Id, bb);
-                        }
-                        else if (kind == "elevation")
-                        {
-                            var vft = pickVft(ViewFamily.Elevation);
-                            if (vft == null) throw new ToolFailure("No elevation view type in the project.");
-                            var ownerPlan = doc.ActiveView as ViewPlan;
-                            if (ownerPlan == null || ownerPlan.IsTemplate)
-                                ownerPlan = new FilteredElementCollector(doc).OfClass(typeof(ViewPlan)).Cast<ViewPlan>().FirstOrDefault(v => !v.IsTemplate && v.ViewType == ViewType.FloorPlan);
-                            if (ownerPlan == null) throw new ToolFailure("Creating an elevation requires a floor plan in the project.");
-                            var origin = ToXyz(item["point"]);
-                            if (!(item["point"] is JObject po && po["z"] != null))
-                                origin = new XYZ(origin.X, origin.Y, ownerPlan.GenLevel != null ? ownerPlan.GenLevel.Elevation : 0);
-                            var scale = item["scale"] != null ? (int)item["scale"] : 100;
-                            var marker = ElevationMarker.CreateElevationMarker(doc, vft.Id, origin, scale);
-                            if (marker == null) throw new ToolFailure("Revit did not create the elevation marker.");
-                            var dir = (string)item["direction"] ?? "north";
-                            var index = dir == "east" ? 1 : dir == "south" ? 2 : dir == "west" ? 3 : 0;
-                            view = marker.CreateElevation(doc, ownerPlan.Id, index);
-                        }
-                        if (view == null)
-                        {
-                            problems.Add(new JObject { ["kind"] = item["kind"], ["reason"] = "Revit did not create the view" });
-                            continue;
-                        }
-                        var name = (string)item["name"];
-                        if (!string.IsNullOrWhiteSpace(name))
-                        {
-                            try { view.Name = name; } catch (Exception ex) { problems.Add(new JObject { ["name"] = name, ["reason"] = "failed to set name: " + ex.Message }); }
-                        }
-                        if (item["scale"] != null)
-                        {
-                            try { view.Scale = (int)item["scale"]; } catch (Exception) { }
-                        }
-                        if (item["detailLevel"] != null)
-                        {
-                            try { view.DetailLevel = ParseDetailLevel((string)item["detailLevel"]); } catch (Exception) { }
-                        }
-                        if (item["templateId"] != null)
-                        {
-                            try { view.ViewTemplateId = MakeId((long)item["templateId"]); } catch (Exception) { }
-                        }
+                        var view = CreateViewFromPayload(doc, item);
                         created.Add(new JObject { ["id"] = IdValue(view.Id), ["name"] = view.Name ?? "", ["type"] = ViewTypeName(view) });
                     }
                     catch (Exception ex)
@@ -605,15 +673,30 @@ namespace RevitIntelligentChat.Plugin.Revit
         private RevitWritePlan PrepareCreateViewTemplate(UIApplication app, JObject args)
         {
             var doc = RequireDoc(app);
-            var sourceId = OptLong(args, "sourceViewId");
-            if (!sourceId.HasValue) throw new ToolFailure("sourceViewId not specified.");
-            var source = doc.GetElement(MakeId(sourceId.Value)) as View;
-            if (source == null) throw new ToolFailure("Source view with id " + sourceId.Value + " not found.");
-            if (source.IsTemplate) throw new ToolFailure("View " + sourceId.Value + " is already a template.");
             var name = RequiredStr(args, "templateName");
-            return Plan("Create view template «" + name + "»", new[] { "From view «" + source.Name + "» (" + ViewTypeName(source) + ")" }, new JObject
+            var sourceId = OptLong(args, "sourceViewId");
+            if (sourceId.HasValue)
             {
-                ["sourceViewId"] = sourceId.Value,
+                var source = doc.GetElement(MakeId(sourceId.Value)) as View;
+                if (source == null) throw new ToolFailure("Source view with id " + sourceId.Value + " not found.");
+                if (source.IsTemplate) throw new ToolFailure("View " + sourceId.Value + " is already a template.");
+                return Plan("Create view template ?" + name + "?", new[] { "From view ?" + source.Name + "? (" + ViewTypeName(source) + ")" }, new JObject
+                {
+                    ["sourceViewId"] = sourceId.Value,
+                    ["templateName"] = name,
+                });
+            }
+            var viewSpec = args["view"] as JObject;
+            if (viewSpec == null) throw new ToolFailure("Specify sourceViewId (an existing view) or view (explicit create_view settings object).");
+            var prepArgs = new JObject { ["views"] = new JArray(viewSpec.DeepClone()) };
+            var inner = PrepareCreateView(app, prepArgs);
+            var items = inner.Payload["views"] as JArray;
+            if (items == null || items.Count != 1) throw new ToolFailure("Could not validate the view settings.");
+            var lines = new List<string> { "Create view template ?" + name + "? from explicit settings:" };
+            lines.AddRange(inner.Lines ?? new string[0]);
+            return Plan("Create view template ?" + name + "?", lines.Take(20), new JObject
+            {
+                ["view"] = items[0].DeepClone(),
                 ["templateName"] = name,
             });
         }
@@ -621,15 +704,37 @@ namespace RevitIntelligentChat.Plugin.Revit
         private JObject ApplyCreateViewTemplate(UIApplication app, JObject payload)
         {
             var doc = RequireDoc(app);
-            var source = doc.GetElement(MakeId((long)payload["sourceViewId"])) as View;
-            if (source == null) throw new ToolFailure("Source view not found.");
-            List<string> warnings;
+            var templateName = (string)payload["templateName"];
             View template = null;
+            List<string> warnings;
             InTransaction(doc, "RevitIntelligentChat: create view template", () =>
             {
-                template = source.CreateViewTemplate();
-                if (template == null) throw new ToolFailure("Revit did not create a view template from «" + (source.Name ?? "") + "».");
-                template.Name = (string)payload["templateName"];
+                var sourceId = payload["sourceViewId"];
+                if (sourceId != null && sourceId.Type != JTokenType.Null)
+                {
+                    var source = doc.GetElement(MakeId((long)sourceId)) as View;
+                    if (source == null) throw new ToolFailure("Source view not found.");
+                    template = source.CreateViewTemplate();
+                    if (template == null) throw new ToolFailure("Revit did not create a view template from ?" + (source.Name ?? "") + "?.");
+                    template.Name = templateName;
+                }
+                else
+                {
+                    var item = payload["view"] as JObject;
+                    if (item == null) throw new ToolFailure("View settings are missing.");
+                    var temp = CreateViewFromPayload(doc, item);
+                    var tempId = temp.Id;
+                    try
+                    {
+                        template = temp.CreateViewTemplate();
+                        if (template == null) throw new ToolFailure("Revit did not create a view template from the temporary view.");
+                        template.Name = templateName;
+                    }
+                    finally
+                    {
+                        try { if (temp != null && temp.IsValidObject) doc.Delete(tempId); } catch (Exception) { }
+                    }
+                }
                 return 0;
             }, out warnings);
             var result = new JObject { ["applied"] = true, ["templateId"] = IdValue(template.Id), ["name"] = template.Name ?? "" };
@@ -670,6 +775,13 @@ namespace RevitIntelligentChat.Plugin.Revit
                 var phase = ResolvePhase(doc, phaseText);
                 payload["phaseId"] = IdValue(phase.Id);
                 lines.Add("Phase: " + phase.Name);
+            }
+            var phaseFilterText = Str(args, "phaseFilter");
+            if (!string.IsNullOrWhiteSpace(phaseFilterText))
+            {
+                var phaseFilter = ResolvePhaseFilterText(doc, phaseFilterText);
+                payload["phaseFilterId"] = IdValue(phaseFilter.Id);
+                lines.Add("Phase filter: " + (phaseFilter.Name ?? ""));
             }
             foreach (var flag in new[] { "cropActive", "cropVisible" })
             {
@@ -756,6 +868,19 @@ namespace RevitIntelligentChat.Plugin.Revit
                         {
                             p.Set(wantPhase);
                             changed.Add("phase");
+                        }
+                    }
+                }
+                if (payload["phaseFilterId"] != null)
+                {
+                    var p = view.get_Parameter(BuiltInParameter.VIEW_PHASE_FILTER);
+                    if (p != null && !p.IsReadOnly)
+                    {
+                        var wantFilter = MakeId((long)payload["phaseFilterId"]);
+                        if (p.AsElementId() == null || IdValue(p.AsElementId()) != IdValue(wantFilter))
+                        {
+                            p.Set(wantFilter);
+                            changed.Add("phaseFilter");
                         }
                     }
                 }
@@ -975,16 +1100,23 @@ namespace RevitIntelligentChat.Plugin.Revit
             if (match != null) return match.Id;
             if (doc == null || definition == null) return null;
             var segmentsJson = definition["segments"] as JArray;
-            if (segmentsJson == null) return null;
+            if (segmentsJson == null || segmentsJson.Count == 0) return null;
             try
             {
-                var fallback = new LinePattern(trimmed);
-                fallback.SetSegments(new List<LinePatternSegment>
+                var pattern = new LinePattern(trimmed);
+                var segments = new List<LinePatternSegment>();
+                foreach (JObject seg in segmentsJson.OfType<JObject>())
                 {
-                    new LinePatternSegment(LinePatternSegmentType.Dash, FromMm(1.0)),
-                    new LinePatternSegment(LinePatternSegmentType.Space, FromMm(1.25)),
-                });
-                var created = LinePatternElement.Create(doc, fallback);
+                    LinePatternSegmentType type;
+                    var typeText = seg["type"] != null ? seg["type"].ToString() : "Dash";
+                    if (!Enum.TryParse(typeText, true, out type) || type == LinePatternSegmentType.Invalid) continue;
+                    var lengthMm = seg["lengthMm"] != null ? seg["lengthMm"].Value<double>() : 0;
+                    if (lengthMm <= 0) continue;
+                    segments.Add(new LinePatternSegment(type, FromMm(lengthMm)));
+                }
+                if (segments.Count == 0) return null;
+                pattern.SetSegments(segments);
+                var created = LinePatternElement.Create(doc, pattern);
                 return created != null ? created.Id : null;
             }
             catch (Exception) { return null; }

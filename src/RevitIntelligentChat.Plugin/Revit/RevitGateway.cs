@@ -68,6 +68,9 @@ namespace RevitIntelligentChat.Plugin.Revit
                 case "select_elements": return SelectElements(app, args);
                 case "get_material_layers": return GetMaterialLayers(app, args);
                 case "get_family_definition": return GetFamilyDefinition(app, args, ct);
+                case "get_curtain_grid": return GetCurtainGrid(app, args);
+                case "list_color_fill_schemes": return ListColorFillSchemes(app, args);
+                case "list_appearance_assets": return ListAppearanceAssets(app, args);
                 default:
                     if (_readHandlers.TryGetValue(tool, out var handler))
                         return handler(app, args);

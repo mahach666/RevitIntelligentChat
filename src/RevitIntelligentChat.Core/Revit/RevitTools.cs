@@ -55,6 +55,7 @@ namespace RevitIntelligentChat.Core.Revit
             entries.AddRange(MepEntries());
             entries.AddRange(LinkEntries());
             entries.AddRange(DocumentEntries());
+            entries.AddRange(ProjectEntries());
             _entries = entries;
             _all = entries.Select(e => e.Definition).ToList();
             foreach (var duplicate in _all.GroupBy(d => d.Name).Where(g => g.Count() > 1))
@@ -182,8 +183,9 @@ namespace RevitIntelligentChat.Core.Revit
         {
             "delete_elements", "delete_cad_imports", "purge_unused", "delete_schedule",
             "save_document", "save_document_as", "open_document", "close_document", "sync_with_central", "export_document",
-            "create_project", "create_family", "export_families", "fix_legacy_takeoff_fittings", "manage_project_parameters",
-            "rebuild_piping_systems", "rebuild_curtain_grids", "rebuild_roof_curtain_grids", "recreate_group_type_definitions",
+            "create_project", "create_family", "create_title_block", "export_families", "fix_legacy_takeoff_fittings", "manage_project_parameters",
+            "rebuild_piping_systems", "rebuild_curtain_grids", "rebuild_roof_curtain_grids", "recreate_group_type_definitions", "repair_rooms",
+            "manage_curtain_mullions", "manage_view_templates", "manage_color_fill_schemes",
         };
 
         public static bool AlwaysAsksConfirmation(string tool) => AlwaysConfirmed.Contains(tool);

@@ -1053,8 +1053,8 @@ namespace RevitIntelligentChat.Plugin.Revit
             var name = RequiredStr(args, "name");
             var categoryText = Str(args, "category") ?? "";
             var type = (Str(args, "scheduleType", "regular") ?? "regular").ToLowerInvariant();
-            if (type != "regular" && type != "materialtakeoff" && type != "key" && type != "viewlist" && type != "sheetlist" && type != "keynotelegend")
-                throw new ToolFailure("scheduleType must be regular, materialTakeoff, key, viewList, sheetList, or keynoteLegend.");
+            if (type != "regular" && type != "materialtakeoff" && type != "key" && type != "viewlist" && type != "sheetlist" && type != "keynotelegend" && type != "noteblock")
+                throw new ToolFailure("scheduleType must be regular, materialTakeOff, key, viewList, sheetList, keynoteLegend, or noteBlock.");
             var fields = args["fields"] as JArray;
             if (fields == null || fields.Count == 0)
             {
@@ -1075,6 +1075,18 @@ namespace RevitIntelligentChat.Plugin.Revit
             payload.Remove("dryRun");
             payload["category"] = categoryText;
             payload["scheduleType"] = type;
+            if (type == "noteblock")
+            {
+                Family family = null;
+                var familyId = OptLong(args, "noteBlockFamilyId");
+                var familyName = Str(args, "noteBlockFamilyName");
+                if (familyId.HasValue) family = doc.GetElement(MakeId(familyId.Value)) as Family;
+                else if (!string.IsNullOrWhiteSpace(familyName))
+                    family = new FilteredElementCollector(doc).OfClass(typeof(Family)).Cast<Family>().FirstOrDefault(f => string.Equals(f.Name ?? "", familyName, StringComparison.OrdinalIgnoreCase));
+                if (family == null) throw new ToolFailure("noteBlock schedule requires noteBlockFamilyId or noteBlockFamilyName of a loaded note block family (a generic annotation family).");
+                payload["familyId"] = IdValue(family.Id);
+                lines.Add("Note block family: ?" + (family.Name ?? "") + "? (#" + IdValue(family.Id) + ")");
+            }
             if (fields != null) payload["fields"] = fields.DeepClone();
             payload["filters"] = new JArray(filters.Select(f => f.DeepClone()));
             payload["sort"] = new JArray(sorts.Select(f => f.DeepClone()));
@@ -1096,6 +1108,12 @@ namespace RevitIntelligentChat.Plugin.Revit
                 ViewSchedule schedule;
                 try
                 {
+                    if (scheduleType == "noteblock")
+                    {
+                        schedule = ViewSchedule.CreateNoteBlock(doc, MakeId((long)payload["familyId"]));
+                    }
+                    else
+                    {
                     var categoryId = ResolveScheduleCategoryId(doc, (string)payload["category"]);
                     if (scheduleType == "materialtakeoff") schedule = ViewSchedule.CreateMaterialTakeoff(doc, categoryId);
                     else if (scheduleType == "key") schedule = ViewSchedule.CreateKeySchedule(doc, categoryId);
@@ -1118,6 +1136,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                         schedule = ViewSchedule.CreateSchedule(doc, categoryId, schemeId);
                     }
                     else schedule = ViewSchedule.CreateSchedule(doc, categoryId);
+                    }
                 }
                 catch (ToolFailure) { throw; }
                 catch (Exception ex) { throw new ToolFailure("Schedule creation failed: " + ex.Message); }

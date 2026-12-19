@@ -62,6 +62,17 @@ After the Revit transaction is applied, it can be undone with the usual `Ctrl+Z`
 
 In settings, the **Access** tab, you can enable or disable 8 groups: `read`, `edit`, `documentation`, `families`, `analysis`, `mep`, `links`, `documents`. A disabled group is not shown to the model and its calls are rejected. Catalog of all tools — [tools.md](tools.md).
 
+## Project Setup and Full-Fidelity Tools
+
+For full model recreation, inspect the source with read tools first (`get_project_info`, `list_phases`, `list_view_templates`, `list_materials`, `list_schedules`, `get_family_definition`, `get_geometry`, `analyze_sheet_layout`, `model_health`), then apply explicit values rather than defaults:
+
+- project: `set_project_units`, `set_project_info`, `manage_project_location`, `manage_phases` (phase filters; phase rename/create/delete/reorder is API-limited), `manage_worksets`, `purge_unused` with `targets` for template leftovers;
+- views/sheets: `create_view` (all kinds including `Rendering` from an image), `create_view_template` with explicit `view` settings, `manage_view_templates`, `apply_view_template`, `set_view_properties` (scale/detail/discipline/phase/phase filter/crop/ranges), visibility/filter tools, `create_sheets`, `place_views_on_sheet`, `place_schedules_on_sheet`, `analyze_sheet_layout`, `create_title_block` (A0-A4 templates; A1 = 841x594 mm) and `create_schedule` including `noteBlock` schedules;
+- graphics/assets: `manage_patterns`, `manage_graphics_styles`, `create_material` (class/description/URL/graphics/render appearance), `manage_appearance_assets`, `manage_color_fill_schemes`, `list_color_fill_schemes`, `list_appearance_assets`;
+- model: `create_topography`, `create_building_pads`, `create_room_separation_lines`, `repair_rooms`, `create_roofs` (`kind=extrusion` with an open vertical profile), `rebuild_curtain_grids` + `manage_curtain_mullions` + `get_curtain_grid`, `manage_stairs_types` + `create_stairs` (specify railing type and run base elevations/landings), `create_railings` (`kind=path` open by default, `closed=true` for a loop), `create_family` with definition mode or category/placement template inference, `manage_family_types`.
+
+Revit API limitations encountered on this path are listed in [testing.md](testing.md#known-revit-api-limitations-observed) (phase create/delete/reorder/rename, design option creation, color fill scheme creation from scratch, printer-bound print settings, material keywords).
+
 ## `sN` Datasets
 
 Read tools that return many rows (lists of elements, categories, views, sheets, schedules, checks, clashes, quantities) publish the result to a dataset `s1`, `s2`, … The response to the model includes columns, the row count, and the first 25 rows. The model then works with the dataset using the `datasets` module tools:

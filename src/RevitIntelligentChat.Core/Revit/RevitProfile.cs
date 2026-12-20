@@ -24,7 +24,7 @@ namespace RevitIntelligentChat.Core.Revit
             ProductId = ProductId,
             AppName = "Revit",
             Title = title,
-            Version = "0.2.0",
+            Version = "0.3.0",
             ToolServerName = "revit",
             AutomationPrefix = "RevitChat",
             SecretEnvironmentPrefixes = new string[0],

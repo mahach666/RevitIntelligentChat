@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.3.0 - 2026-12-20
+
+- Bound pending writes to the exact open Revit document and refreshed the chat context after a document change. Closing and reopening a model invalidates earlier plans.
+- Fixed Revit queue cancellation and shutdown handling. Confirmation cards scroll into view and restore the input hint after the last decision.
+
 - Updated NetIntelligentChat to 0.1.14. The built-in agent discovers Revit tools and enabled modules through one Code Mode catalog. External MCP has a separate set store per script.
 - Added in-memory Parquet for large result sets, projected reads for write plans, named page items and continuation offsets.
 - Preserved wide identifiers across JavaScript, filtering and aggregation. Retained confirmation card scrolling and status recovery.

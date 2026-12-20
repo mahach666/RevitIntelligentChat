@@ -13,6 +13,7 @@
   <ItemGroup>
     <!-- Newtonsoft.Json comes as a package dependency -->
     <PackageReference Include="NetIntelligentChat.Core" Version="$(NicVersion)" />
+    <InternalsVisibleTo Include="RevitIntelligentChat.Core.Tests" />
   </ItemGroup>
 
 </Project>

@@ -1,96 +1,44 @@
 using System;
-using System.Collections.Concurrent;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Windows.Threading;
 using Autodesk.Revit.UI;
 
 namespace RevitIntelligentChat.Plugin.Hosting
 {
-    /// <summary>
-    /// Dispatches Revit API calls to the Revit main thread via ExternalEvent. The agent invokes tools from a background thread,
-    /// while the Revit API may only be touched inside the Revit context (the external event's Execute).
-    /// </summary>
-    internal sealed class RevitApiExecutor : IExternalEventHandler
+    /// <summary>Dispatches Revit API calls through ExternalEvent from the chat to Revit's UI thread.</summary>
+    internal sealed class RevitApiExecutor : IExternalEventHandler, IDisposable
     {
-        private sealed class WorkItem
+        private readonly RevitWorkQueue<UIApplication> _queue;
+        private readonly ExternalEvent _externalEvent;
+
+        private RevitApiExecutor(Dispatcher ui)
         {
-            public Func<UIApplication, CancellationToken, object> Work;
-            public TaskCompletionSource<object> Completion;
-            public CancellationToken Cancellation;
+            _queue = new RevitWorkQueue<UIApplication>(callback => ui.InvokeAsync(callback).Task, Raise);
+            _externalEvent = ExternalEvent.Create(this);
         }
 
-        private readonly ConcurrentQueue<WorkItem> _queue = new ConcurrentQueue<WorkItem>();
-        private ExternalEvent _externalEvent;
+        /// <summary>Created on the Revit main thread in a valid Revit API context.</summary>
+        public static RevitApiExecutor CreateOnUiThread() => new RevitApiExecutor(Dispatcher.CurrentDispatcher);
 
-        private RevitApiExecutor()
+        public Task<T> InvokeAsync<T>(Func<UIApplication, CancellationToken, T> work, CancellationToken cancellation) =>
+            _queue.InvokeAsync(work, cancellation);
+
+        private void Raise()
         {
+            var request = _externalEvent.Raise();
+            if (request != ExternalEventRequest.Accepted && request != ExternalEventRequest.Pending)
+                throw new InvalidOperationException("Revit refused the external event request (" + request + ").");
         }
 
-        /// <summary>Created on the Revit main thread (in the command that opens the chat).</summary>
-        public static RevitApiExecutor CreateOnUiThread()
-        {
-            var executor = new RevitApiExecutor();
-            executor._externalEvent = ExternalEvent.Create(executor);
-            return executor;
-        }
-
-        public async Task<T> InvokeAsync<T>(Func<UIApplication, CancellationToken, T> work, CancellationToken cancellation)
-        {
-            if (work == null)
-                throw new ArgumentNullException(nameof(work));
-            var completion = new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);
-            var item = new WorkItem { Work = (app, token) => work(app, token), Completion = completion, Cancellation = cancellation };
-            _queue.Enqueue(item);
-            try
-            {
-                _externalEvent.Raise();
-            }
-            catch (Exception ex) when (ex is InvalidOperationException || ex is ObjectDisposedException)
-            {
-                throw new InvalidOperationException("Revit cannot execute the action right now (the Revit window is busy or closing).", ex);
-            }
-            using (cancellation.CanBeCanceled ? cancellation.Register(() => completion.TrySetCanceled()) : default(CancellationTokenRegistration))
-            {
-                var result = await completion.Task.ConfigureAwait(false);
-                return result == null ? default(T) : (T)result;
-            }
-        }
-
-        public void Execute(UIApplication app)
-        {
-            WorkItem item;
-            while (_queue.TryDequeue(out item))
-            {
-                if (item.Completion.Task.IsCompleted)
-                    continue;
-                if (item.Cancellation.IsCancellationRequested)
-                {
-                    item.Completion.TrySetCanceled();
-                    continue;
-                }
-                try
-                {
-                    var result = item.Work(app, item.Cancellation);
-                    item.Completion.TrySetResult(result);
-                }
-                catch (Exception ex)
-                {
-                    item.Completion.TrySetException(ex);
-                }
-            }
-            if (!_queue.IsEmpty)
-            {
-                try
-                {
-                    _externalEvent.Raise();
-                }
-                catch (Exception ex) when (ex is InvalidOperationException || ex is ObjectDisposedException)
-                {
-                    // Revit is closing: remaining calls will be cancelled via their tokens
-                }
-            }
-        }
+        public void Execute(UIApplication app) => _queue.Execute(app);
 
         public string GetName() => "RevitIntelligentChat";
+
+        public void Dispose()
+        {
+            _queue.Dispose();
+            _externalEvent.Dispose();
+        }
     }
 }

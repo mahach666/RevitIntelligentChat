@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
 using Newtonsoft.Json.Linq;
 using NetIntelligentChat.Core.Tools;
@@ -13,26 +14,37 @@ namespace RevitIntelligentChat.Plugin.Revit
     internal sealed partial class RevitGateway : IRevitGateway
     {
         private readonly RevitApiExecutor _executor;
+        private readonly Document _chatDocument;
 
         // Additional read tools are registered from partial files.
         private readonly Dictionary<string, Func<UIApplication, JObject, RevitReadResult>> _readHandlers = new Dictionary<string, Func<UIApplication, JObject, RevitReadResult>>(StringComparer.Ordinal);
 
-        public RevitGateway(RevitApiExecutor executor)
+        public RevitGateway(RevitApiExecutor executor, Document chatDocument)
         {
             _executor = executor ?? throw new ArgumentNullException(nameof(executor));
+            _chatDocument = chatDocument;
             RegisterReadHandlers();
         }
 
         partial void RegisterReadHandlers();
 
         public Task<RevitReadResult> ReadAsync(string tool, JObject arguments, CancellationToken cancellation) =>
-            _executor.InvokeAsync((app, ct) => ReadOnUiThread(app, tool, arguments, ct), cancellation);
+            InvokeInChatDocumentAsync((app, ct) => ReadOnUiThread(app, tool, arguments, ct), cancellation);
 
         public Task<RevitWritePlan> PrepareWriteAsync(string tool, JObject arguments, CancellationToken cancellation) =>
-            _executor.InvokeAsync((app, ct) => PrepareWriteOnUiThread(app, tool, arguments), cancellation);
+            InvokeInChatDocumentAsync((app, ct) => PrepareWriteOnUiThread(app, tool, arguments), cancellation);
 
         public Task<JObject> ApplyWriteAsync(string tool, RevitWritePlan plan, CancellationToken cancellation) =>
-            _executor.InvokeAsync((app, ct) => ApplyWriteOnUiThread(app, tool, plan, ct), cancellation);
+            InvokeInChatDocumentAsync((app, ct) => ApplyWriteOnUiThread(app, tool, plan, ct), cancellation);
+
+        private Task<T> InvokeInChatDocumentAsync<T>(Func<UIApplication, CancellationToken, T> work, CancellationToken cancellation) =>
+            _executor.InvokeAsync((app, ct) =>
+            {
+                if ((_chatDocument != null && !_chatDocument.IsValidObject) ||
+                    !Equals(_chatDocument, app.ActiveUIDocument?.Document))
+                    throw new ToolFailure("The active document changed. Continue in the chat for the current model.");
+                return work(app, ct);
+            }, cancellation);
 
         private RevitReadResult ReadOnUiThread(UIApplication app, string tool, JObject args, CancellationToken ct)
         {

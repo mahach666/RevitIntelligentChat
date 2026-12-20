@@ -12,7 +12,7 @@ on:
         default: '0.2.0'
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   meta:
@@ -25,12 +25,14 @@ jobs:
       - id: meta
         name: Determine version and tag
         shell: bash
+        env:
+          REQUESTED_VERSION: ${{ inputs.version }}
         run: |
           if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
             TAG="${GITHUB_REF_NAME}"
             VERSION="${TAG#v}"
           else
-            VERSION="${{ inputs.version }}"
+            VERSION="$REQUESTED_VERSION"
             TAG="v${VERSION}"
           fi
           if [[ ! "${VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.-]+)?$ ]]; then
@@ -105,6 +107,8 @@ jobs:
 
   publish:
     name: Publish GitHub release
+    permissions:
+      contents: write
     needs: [meta, build]
     runs-on: ubuntu-latest
     steps:

@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Reflection;
 using Autodesk.Revit.UI;
+using Autodesk.Revit.UI.Events;
 using NetIntelligentChat.Core.Settings;
 using Newtonsoft.Json;
 using RevitIntelligentChat.Core.Revit;
@@ -37,6 +38,7 @@ namespace RevitIntelligentChat.Plugin.Entry
             {
                 WriteFailure("ribbon", ex);
             }
+            application.Idling += RefreshChatContext;
             StartExternalMcpIfConfigured(application);
             return Result.Succeeded;
         }
@@ -45,13 +47,20 @@ namespace RevitIntelligentChat.Plugin.Entry
         {
             try
             {
-                RevitChatHost.Current?.Dispose();
+                application.Idling -= RefreshChatContext;
+                RevitChatHost.Shutdown();
             }
             catch (Exception ex)
             {
                 WriteFailure("shutdown", ex);
             }
             return Result.Succeeded;
+        }
+
+        private static void RefreshChatContext(object sender, IdlingEventArgs args)
+        {
+            if (RevitChatHost.Current != null && sender is UIApplication uiApp)
+                RevitChatHost.EnsureStarted(uiApp);
         }
 
         /// <summary>

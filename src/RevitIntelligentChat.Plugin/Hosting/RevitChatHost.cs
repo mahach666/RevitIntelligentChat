@@ -4,7 +4,6 @@ using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
 using NetIntelligentChat.Core.Host;
 using NetIntelligentChat.Core.Localization;
-using NetIntelligentChat.Core.Tools;
 using NetIntelligentChat.Wpf.Hosting;
 using RevitIntelligentChat.Core.Revit;
 using RevitIntelligentChat.Plugin.Entry;
@@ -26,7 +25,9 @@ namespace RevitIntelligentChat.Plugin.Hosting
         private static RevitApiExecutor _executor;
 
         private readonly UIApplication _uiApp;
-        private readonly string _documentKey;
+        private readonly Document _document;
+        private readonly string _documentPath;
+        private readonly string _documentTitle;
         private readonly RevitChatSurface _surface;
         private bool _disposed;
 #if REVIT2024_OR_LATER
@@ -35,27 +36,32 @@ namespace RevitIntelligentChat.Plugin.Hosting
 
         public static RevitChatHost Current => _current;
 
-        /// <summary>Starts the chat for the active document. Called from the Revit UI thread (from the ribbon command).</summary>
+        /// <summary>Starts or refreshes the active model's chat from a Revit command or Idling callback.</summary>
         public static void EnsureStarted(UIApplication uiApp)
         {
             if (uiApp == null)
                 throw new ArgumentNullException(nameof(uiApp));
             lock (StartGate)
             {
-                var document = uiApp.ActiveUIDocument?.Document;
-                var key = document == null ? "<no-document>" : (document.PathName ?? "") + "|" + document.Title;
-                if (_current != null && _current._documentKey == key)
-                    return;
-                if (_current != null)
-                {
-                    _current.Dispose();
-                    _current = null;
-                }
                 try
                 {
+                    var document = uiApp.ActiveUIDocument?.Document;
+                    var path = document?.PathName;
+                    var title = document?.Title;
+                    if (_current != null && (_current._document == null || _current._document.IsValidObject) &&
+                        Equals(_current._document, document) &&
+                        _current._documentPath == path && _current._documentTitle == title)
+                        return;
+
+                    var wasOpen = _current?._surface.IsOpen(_current.Chat.Title) == true;
+                    var previous = _current;
+                    _current = null;
+                    previous?.Dispose();
                     if (_executor == null)
                         _executor = RevitApiExecutor.CreateOnUiThread();
-                    _current = new RevitChatHost(uiApp, key);
+                    _current = new RevitChatHost(uiApp, document, path, title);
+                    if (wasOpen)
+                        _current.OpenChat();
                 }
                 catch (Exception ex)
                 {
@@ -65,25 +71,44 @@ namespace RevitIntelligentChat.Plugin.Hosting
             }
         }
 
-        private RevitChatHost(UIApplication uiApp, string documentKey)
+        public static void Shutdown()
+        {
+            lock (StartGate)
+            {
+                try
+                {
+                    _current?.Dispose();
+                }
+                finally
+                {
+                    _current = null;
+                    var executor = _executor;
+                    _executor = null;
+                    executor?.Dispose();
+                }
+            }
+        }
+
+        private RevitChatHost(UIApplication uiApp, Document document, string path, string title)
         {
             _uiApp = uiApp;
-            _documentKey = documentKey;
+            _document = document;
+            _documentPath = path;
+            _documentTitle = title;
             var ui = Dispatcher.CurrentDispatcher;
             _surface = new RevitChatSurface(uiApp);
-            EmbedLibraries(ui);
-            var document = uiApp.ActiveUIDocument?.Document;
+            EmbeddedLibraries.Install((name, version) => Chat?.Log.Write("embedded-library", new { name, version }));
             var context = document == null
                 ? new ChatContext("No document", "Revit has no document open")
-                : new ChatContext(document.Title ?? "Revit model", string.IsNullOrWhiteSpace(document.PathName) ? "Model is not saved to a file" : document.PathName);
+                : new ChatContext(title ?? "Revit model", string.IsNullOrWhiteSpace(path) ? "Model is not saved to a file" : path);
 
             var builder = new ChatHostBuilder(RevitProfile.Create(RevitLanguage.Current(uiApp)), ui)
                 .Context(context)
                 .Surface(_surface)
                 .HostTheme(RevitTheme.PrefersDark)
                 .HostLanguage(() => RevitLanguage.Current(uiApp))
-                .Tools(services => new CodeModeToolProvider(new RevitTools(
-                    new RevitGateway(_executor),
+                .Tools(services => new RevitCodeModeToolProvider(new RevitTools(
+                    new RevitGateway(_executor, document),
                     services.Confirmations,
                     services.Mode,
                     services.Log,
@@ -127,11 +152,6 @@ namespace RevitIntelligentChat.Plugin.Hosting
                 // The theme event is unavailable: the theme will be applied the next time the chat opens.
             }
 #endif
-        }
-
-        private void EmbedLibraries(Dispatcher ui)
-        {
-            EmbeddedLibraries.Install((name, version) => Chat?.Log.Write("embedded-library", new { name, version }));
         }
 
         /// <summary>Shared chat: window, agent, history, settings.</summary>
@@ -213,6 +233,7 @@ namespace RevitIntelligentChat.Plugin.Hosting
             {
                 // closing the chat must not interfere with closing Revit
             }
+            _surface.Dispose();
         }
     }
 }

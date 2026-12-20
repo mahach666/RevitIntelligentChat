@@ -128,7 +128,7 @@ namespace RevitIntelligentChat.Core.Tests
         public async Task Catalog_CodeModeGatewayExposesSearchAndExecuteOverRevitTools()
         {
             var (tools, _, _, _) = Create();
-            var codeMode = new CodeModeToolProvider(tools);
+            var codeMode = new RevitCodeModeToolProvider(tools);
             Assert.Equal(new[] { "search", "execute" }, codeMode.ListTools().Select(t => t.Name).ToArray());
 
             var search = await codeMode.CallAsync("search", new JObject { ["code"] = "async () => search('levels')" }, CancellationToken.None);
@@ -142,6 +142,78 @@ namespace RevitIntelligentChat.Core.Tests
             Assert.False(executed.IsError, executed.Text);
             Assert.Contains("get_model_info", executed.Text);
             Assert.Contains("Code Mode is active", ((IPromptNoteSource)codeMode).PromptNotes());
+        }
+
+        [Fact]
+        public async Task CodeMode_PreservesLargeStructuredResultsAndWideIdentifiers()
+        {
+            const long wideId = 9007199254740993;
+            var (tools, gateway, _, _) = Create();
+            gateway.OnRead = (name, args) => RevitReadResult.FromJson(new JObject
+            {
+                ["rows"] = new JArray(new JObject { ["elementId"] = wideId, ["text"] = new string('x', 260000) }),
+                ["smallId"] = 42,
+            });
+            var codeMode = new RevitCodeModeToolProvider(tools);
+            var result = await codeMode.CallAsync("execute", new JObject
+            {
+                ["code"] = "async () => { const r = await tools.get_model_info({}); " +
+                    "await tools.delete_elements({elementIds: [r.rows[0].elementId], dryRun: true}); " +
+                    "return {length: r.rows[0].text.length, kind: typeof r.rows[0].elementId, smallId: r.smallId}; }",
+            }, CancellationToken.None);
+
+            Assert.False(result.IsError, result.Text);
+            Assert.Equal(260000, (int)Parse(result.Text)["length"]);
+            Assert.Equal("string", (string)Parse(result.Text)["kind"]);
+            Assert.Equal(42, (int)Parse(result.Text)["smallId"]);
+            Assert.Equal(wideId, (long)Assert.Single(gateway.PrepareArguments)["elementIds"][0]);
+            Assert.Empty(gateway.ApplyCalls);
+        }
+
+        [Fact]
+        public async Task CodeMode_OversizedValuesReturnExplicitErrors()
+        {
+            var (tools, gateway, _, _) = Create();
+            gateway.OnRead = (name, args) => RevitReadResult.FromJson(new JObject { ["text"] = new string('x', 260) });
+            var codeMode = new RevitCodeModeToolProvider(tools, new CodeModeOptions
+            {
+                MaxToolResultChars = 250,
+                MaxResultChars = 120,
+            });
+            var upstream = await codeMode.CallAsync("execute", new JObject
+            {
+                ["code"] = "async () => (await tools.get_model_info({})).text",
+            }, CancellationToken.None);
+            var final = await codeMode.CallAsync("execute", new JObject
+            {
+                ["code"] = "async () => ({text: 'x'.repeat(130)})",
+            }, CancellationToken.None);
+
+            Assert.True(upstream.IsError);
+            Assert.Contains("returned more than 250 characters", upstream.Text);
+            Assert.True(final.IsError);
+            Assert.Contains("Script result exceeds 120 characters", final.Text);
+        }
+
+        [Fact]
+        public async Task CodeMode_PreservesADeclinedWriteWithoutApplyingIt()
+        {
+            var (tools, gateway, confirmations, mode) = Create();
+            confirmations.Decision = ConfirmationDecision.Rejected;
+            var codeMode = new RevitCodeModeToolProvider(tools);
+            var arguments = new JObject { ["code"] = "async () => tools.delete_elements({elementIds: [123]})" };
+            var declined = await codeMode.CallAsync("execute", arguments, CancellationToken.None);
+            Assert.True(declined.IsDeclined, declined.Text);
+            Assert.Contains("user rejected", declined.Text);
+            Assert.Single(confirmations.Requests);
+            Assert.Empty(gateway.ApplyCalls);
+
+            mode.Set(WriteMode.ReadOnly);
+            Assert.True(codeMode.ListTools().Single(t => t.Name == "execute").ReadOnly);
+            var blocked = await codeMode.CallAsync("execute", arguments, CancellationToken.None);
+            Assert.True(blocked.IsError);
+            Assert.False(blocked.IsDeclined);
+            Assert.Single(gateway.PrepareCalls);
         }
 
         [Fact]

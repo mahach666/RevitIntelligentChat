@@ -1,5 +1,5 @@
 <Project>
-  <!-- NetIntelligentChat 0.1.13 can scroll past a new decision card and leave the footer waiting after it closes. -->
+  <!-- NetIntelligentChat 0.1.14 can scroll past a new decision card and leave the footer waiting after it closes. -->
   <UsingTask TaskName="PatchNicConfirmationCards" TaskFactory="RoslynCodeTaskFactory"
              AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
     <ParameterGroup>

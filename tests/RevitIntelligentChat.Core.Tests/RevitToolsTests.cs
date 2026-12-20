@@ -190,9 +190,160 @@ namespace RevitIntelligentChat.Core.Tests
             }, CancellationToken.None);
 
             Assert.True(upstream.IsError);
-            Assert.Contains("returned more than 250 characters", upstream.Text);
+            Assert.Contains("get_model_info exceeds 250 characters", upstream.Text);
             Assert.True(final.IsError);
-            Assert.Contains("Script result exceeds 120 characters", final.Text);
+            Assert.Contains("JSON result exceeds 120 characters", final.Text);
+        }
+
+        [Fact]
+        public async Task ExternalCodeMode_QueriesParquetAndDiscardsSetsAfterEachScript()
+        {
+            var (tools, gateway, _, _) = Create();
+            const long first = 9007199254740993L;
+            var label = new string('x', 260);
+            gateway.OnRead = (_, _) => RevitReadResult.FromTable(new RevitTable("Elements",
+                new[] { "id", "label" }, Enumerable.Range(0, 1025)
+                    .Select(i => new object[] { first + i, label }).ToList()));
+            var external = new RevitCodeModeToolProvider(tools);
+            var result = await external.CallAsync("execute", new JObject
+            {
+                ["code"] = "const q = await tools.query_elements({});" +
+                    "const p = await tools.set_view({set:q.set,offset:1023,limit:2,columns:['id']});" +
+                    "const g = await tools.set_transform({set:q.set,steps:[{group:{by:[],aggs:[{op:'max',field:'id',as:'last'}]}}]});" +
+                    "await tools.delete_elements({elementIds:[p.items[1].id],dryRun:true});" +
+                    "return {first:q.rows[0][0],label:q.items[0].label,next:q.nextOffset,end:p.nextOffset,last:g.items[0].last};",
+            }, CancellationToken.None);
+            Assert.False(result.IsError, result.Text);
+            var json = Parse(result.Text);
+            Assert.Equal("9007199254740993", (string)json["first"]);
+            Assert.Equal(label, (string)json["label"]);
+            Assert.Equal(25, (int)json["next"]);
+            Assert.Equal(JTokenType.Null, json["end"].Type);
+            Assert.Equal("9007199254742017", (string)json["last"]);
+            Assert.Equal(first + 1024, (long)Assert.Single(gateway.PrepareArguments)["elementIds"][0]);
+            Assert.Empty(gateway.ApplyCalls);
+            var expired = await external.CallAsync("execute", new JObject
+            {
+                ["code"] = "return await tools.set_view({set:'s1'});",
+            }, CancellationToken.None);
+            Assert.True(expired.IsError);
+            Assert.Contains("not found", expired.Text);
+            Assert.Null(DataSetScope.Current);
+        }
+
+        [Fact]
+        public async Task BuiltInCodeMode_WrapsTheConversationOnceAndKeepsItsSets()
+        {
+            var (tools, gateway, confirmations, mode) = Create();
+            gateway.OnRead = (_, _) => RevitReadResult.FromTable(new RevitTable("Model", new[] { "id" },
+                new List<object[]> { new object[] { 9007199254740993L } }));
+            var store = new DataSetStore();
+            var providers = new List<IMcpToolProvider>
+            {
+                new RevitCodeModeToolProvider(tools),
+                DataSetTools.Create(store, null, mode, confirmations, null),
+            };
+            new RevitCodeModeModule().ContributeTools(new ToolModuleContext { Providers = providers, DataSets = store });
+            Assert.NotNull(store.PageFactory);
+            using var session = new CompositeToolProvider(providers, dataSets: store).UseCodeMode(RevitCodeModeToolProvider.Options());
+            await session.InitializeAsync(CancellationToken.None);
+            Assert.Equal(new[] { "search", "execute" }, session.ListTools().Select(t => t.Name));
+            var found = await session.CallAsync("search", new JObject
+            {
+                ["code"] = "describe(['query_elements','set_transform']).map(t=>t.name)",
+            }, CancellationToken.None);
+            Assert.False(found.IsError, found.Text);
+            Assert.Equal(new[] { "query_elements", "set_transform" }, JArray.Parse(found.Text).Values<string>());
+            var first = await session.CallAsync("execute", new JObject
+            {
+                ["code"] = "return (await tools.query_elements({})).set;",
+            }, CancellationToken.None);
+            Assert.Equal("s1", first.Text);
+            var page = await session.CallAsync("execute", new JObject
+            {
+                ["code"] = "return (await tools.set_view({set:'s1'})).items[0];",
+            }, CancellationToken.None);
+            Assert.False(page.IsError, page.Text);
+            Assert.Equal(JTokenType.String, Parse(page.Text)["id"].Type);
+            Assert.Equal("9007199254740993", (string)Parse(page.Text)["id"]);
+            Assert.Equal(9007199254740993L, store.Get("s1").ReadPage(0, 1)[0][0]);
+        }
+
+        [Fact]
+        public async Task ExternalCodeMode_RespectsReadOnlyAndDoesNotExposeFileModules()
+        {
+            var (tools, gateway, _, mode) = Create(WriteMode.ReadOnly);
+            var external = new RevitCodeModeToolProvider(tools);
+            Assert.All(external.ListTools(), t => Assert.True(t.ReadOnly));
+            var result = await external.CallAsync("execute", new JObject
+            {
+                ["code"] = "return [typeof tools.set_view,typeof tools.set_export,typeof tools.set_load,typeof tools.delete_elements];",
+            }, CancellationToken.None);
+            Assert.False(result.IsError, result.Text);
+            Assert.Equal(new[] { "function", "undefined", "undefined", "undefined" }, JArray.Parse(result.Text).Values<string>());
+            Assert.Empty(gateway.PrepareCalls);
+            mode.Set(WriteMode.ReadWrite);
+            Assert.False(external.ListTools().Single(t => t.Name == "execute").ReadOnly);
+        }
+
+        [Fact]
+        public void Parquet_UsesCompleteGroupsAndKeepsAmbiguousHeadingsPositional()
+        {
+            var rows = Enumerable.Range(0, 1024).Select(i => new object[] { (long)i, i % 2 == 0 ? "a" : null }).ToList();
+            var cols = new[] { "id", "name" };
+            Assert.Null(RevitParquetPages.Create(cols, rows.Take(1023).ToList()));
+            Assert.Null(RevitParquetPages.Create(new[] { "name", "Name" }, rows));
+            Assert.Null(RevitParquetPages.Create(new[] { "name", "" }, rows));
+            var pages = RevitParquetPages.Create(cols, rows);
+            Assert.Equal(new object[] { null, 1023L }, Assert.Single(pages.Read(1023, 2, new[] { "name", "id" })));
+            Assert.Equal(1024, Assert.IsAssignableFrom<IDataSetScan>(pages).Scan(new[] { "id" }).Count());
+            Assert.Equal(-1, RevitParquetPages.CompareIntegers(9007199254740992L, "9007199254740993"));
+            Assert.Equal(1, RevitParquetPages.CompareIntegers(long.MaxValue, long.MaxValue - 1));
+            Assert.Null(RevitParquetPages.CompareIntegers("1.5", 2L));
+        }
+
+        [Fact]
+        public async Task CodeMode_ExactIdFilterCannotAddANeighborToTheWritePlan()
+        {
+            var (tools, gateway, _, _) = Create();
+            gateway.OnRead = (_, _) => RevitReadResult.FromTable(new RevitTable("Elements", new[] { "id" },
+                Enumerable.Range(0, 1024).Select(i => new object[] { 9007199254740992L + i }).ToList()));
+            var external = new RevitCodeModeToolProvider(tools);
+            var result = await external.CallAsync("execute", new JObject
+            {
+                ["code"] = "const q = await tools.query_elements({});" +
+                    "const filtered = await tools.set_transform({set:q.set,steps:[{where:[{column:'id',op:'eq',value:q.items[1].id}]}]});" +
+                    "return await tools.delete_elements({set:filtered.set,dryRun:true});",
+            }, CancellationToken.None);
+            Assert.False(result.IsError, result.Text);
+            var ids = (JArray)Assert.Single(gateway.PrepareArguments)["elementIds"];
+            Assert.Equal(9007199254740993L, (long)Assert.Single(ids));
+            Assert.Empty(gateway.ApplyCalls);
+        }
+
+        [Fact]
+        public async Task SetWrites_ReadProjectedPagesAcrossGroupBoundary()
+        {
+            var (tools, gateway, _, _) = Create();
+            var store = new DataSetStore { PageFactory = RevitParquetPages.Create };
+            var rows = Enumerable.Range(0, 1025).Select(i => new object[] { "unused", "L" + i, 9007199254740993L + i, "Mark", false });
+            var set = store.Add(new[] { "extra", "value", "id", "parameter", "clear" }, rows, "Values", out _);
+            using (DataSetScope.Enter(store))
+            {
+                foreach (var name in new[] { "set_parameters", "delete_elements" })
+                {
+                    var result = await tools.CallAsync(name, new JObject { ["set"] = set.Id, ["dryRun"] = true }, CancellationToken.None);
+                    Assert.False(result.IsError, result.Text);
+                }
+            }
+            var items = (JArray)gateway.PrepareArguments[0]["items"];
+            Assert.Equal(1025, items.Count);
+            Assert.Equal("Mark", (string)items.Last["parameter"]);
+            Assert.Equal("L1024", (string)items.Last["value"]);
+            Assert.False((bool)items.Last["clear"]);
+            Assert.Equal(9007199254742017L, (long)items.Last["elementId"]);
+            Assert.Equal(9007199254742017L, (long)gateway.PrepareArguments[1]["elementIds"].Last);
+            Assert.Empty(gateway.ApplyCalls);
         }
 
         [Fact]

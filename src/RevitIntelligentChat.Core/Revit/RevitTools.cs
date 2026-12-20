@@ -65,6 +65,10 @@ namespace RevitIntelligentChat.Core.Revit
 
         public event EventHandler ToolsChanged;
 
+        // External clients can query this script's sets, without enabling the chat's file tools.
+        internal ToolSet CreateScriptSetTools(DataSetStore store) =>
+            DataSetTools.Create(store, null, _mode, _confirmations, _log);
+
         /// <summary>All tools, including those hidden in “read only” mode or by disabled groups. Used by documentation and tests.</summary>
         public IReadOnlyList<McpToolDefinition> AllTools => _all;
 
@@ -198,7 +202,7 @@ namespace RevitIntelligentChat.Core.Revit
 
         private async Task<McpToolResult> WriteAsync(string tool, JObject args, CancellationToken ct, bool dryRun)
         {
-            args = ExpandWriteArguments(tool, args ?? new JObject());
+            args = ExpandWriteArguments(tool, args ?? new JObject(), ct);
             var plan = await _gateway.PrepareWriteAsync(tool, args, ct).ConfigureAwait(false);
             if (plan == null)
                 throw new RevitToolException("The tool did not return a change plan.", "no-plan");
@@ -252,7 +256,7 @@ namespace RevitIntelligentChat.Core.Revit
         /// Expands result set references: set="s1" into elementIds (for batch tools) or into items (for set_parameters).
         /// Sets live in the current conversation (DataSetScope), so expansion happens here rather than in the Revit gateway.
         /// </summary>
-        private static JObject ExpandWriteArguments(string tool, JObject args)
+        private static JObject ExpandWriteArguments(string tool, JObject args, CancellationToken ct)
         {
             var setToken = args["set"];
             if (setToken == null || setToken.Type == JTokenType.Null)
@@ -262,7 +266,7 @@ namespace RevitIntelligentChat.Core.Revit
                 return args;
             var store = DataSetScope.Current;
             if (store == null)
-                throw new ToolFailure("Result sets are available only in a conversation with the built-in agent. Pass the elements as an elementIds or items list.");
+                throw new ToolFailure("No active result set store. Pass the elements as an elementIds or items list.");
             var set = store.Get(setId);
             var copy = (JObject)args.DeepClone();
             copy.Remove("set");
@@ -278,7 +282,7 @@ namespace RevitIntelligentChat.Core.Revit
                 var fixedParameter = copy["parameter"] == null || copy["parameter"].Type == JTokenType.Null ? null : (string)copy["parameter"];
                 if (fixedParameter == null && parameterCol < 0)
                     throw new ToolFailure("Set " + set.Id + " has no parameter column, and no parameter was specified in the parameter argument. Columns: " + string.Join(", ", set.Columns) + ".");
-                if (valueCol < 0 && FindColumn(set, "clear") < 0 && fixedParameter == null)
+                if (valueCol < 0 && clearCol < 0 && fixedParameter == null)
                     throw new ToolFailure("Set " + set.Id + " has no value column. Columns: " + string.Join(", ", set.Columns) + ".");
                 var items = copy["items"] as JArray;
                 if (items == null || items.Type != JTokenType.Array)
@@ -286,7 +290,18 @@ namespace RevitIntelligentChat.Core.Revit
                     items = new JArray();
                     copy["items"] = items;
                 }
-                foreach (var row in set.Rows)
+                var projection = new List<string>();
+                int Project(int index)
+                {
+                    if (index < 0) return -1;
+                    projection.Add(set.Columns[index]);
+                    return projection.Count - 1;
+                }
+                idCol = Project(idCol);
+                parameterCol = fixedParameter == null ? Project(parameterCol) : -1;
+                valueCol = Project(valueCol);
+                clearCol = Project(clearCol);
+                foreach (var row in ReadWriteRows(set, projection.ToArray(), ct))
                 {
                     if (row == null || row.Length == 0)
                         continue;
@@ -323,11 +338,11 @@ namespace RevitIntelligentChat.Core.Revit
                 copy["elementIds"] = ids;
             }
             var seen = new HashSet<long>(ParseIds(ids));
-            foreach (var row in set.Rows)
+            foreach (var row in ReadWriteRows(set, new[] { set.Columns[elementCol] }, ct))
             {
                 if (row == null || row.Length == 0)
                     continue;
-                var idText = Cells.Text(row[elementCol]).Trim();
+                var idText = Cells.Text(row[0]).Trim();
                 if (idText.Length == 0)
                     continue;
                 long id;
@@ -337,6 +352,17 @@ namespace RevitIntelligentChat.Core.Revit
                     ids.Add(id);
             }
             return copy;
+        }
+
+        private static IEnumerable<object[]> ReadWriteRows(DataSet set, string[] columns, CancellationToken ct)
+        {
+            const int pageSize = NetIntelligentChat.Parquet.ParquetTable.GroupSize;
+            for (var offset = 0; offset < set.RowCount; offset += pageSize)
+            {
+                ct.ThrowIfCancellationRequested();
+                foreach (var row in set.ReadPage(offset, pageSize, columns))
+                    yield return row;
+            }
         }
 
         private static int FindColumn(DataSet set, params string[] names)

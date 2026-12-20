@@ -116,7 +116,9 @@ namespace RevitIntelligentChat.Plugin.Hosting
                     services.IsToolGroupEnabled,
                     services.FilePolicy)))
                 .Defaults(RevitDefaults.FirstRun)
-                .StandardModules();
+                .StandardModules()
+                .Module(new RevitCodeModeModule())
+                .UseCodeMode(RevitCodeModeToolProvider.Options());
 #if NIC_ENGINES
             builder.Module(new ExternalEnginesModule());
 #endif

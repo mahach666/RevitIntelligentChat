@@ -79,9 +79,22 @@ Revit API limitations encountered on this path are listed in [testing.md](testin
 
 Read tools that return many rows (lists of elements, categories, views, sheets, schedules, checks, clashes, quantities) publish the result to a dataset `s1`, `s2`, … The response to the model includes columns, the row count, and the first 25 rows. The model then works with the dataset using the `datasets` module tools:
 
-- `set_view` — paged viewing, column selection, sorting;
-- `set_transform` — filtering, grouping, join/difference of datasets, derived columns;
-- `set_export` — export to CSV/XLSX/JSON into an allowed folder (with confirmation).
+- `set_view` reads a page and selects columns.
+- `set_transform` filters, sorts, groups, combines sets or derives columns.
+- In the built-in chat, `set_export` writes CSV, XLSX or JSON to an allowed folder after confirmation.
+
+Code Mode keeps positional `rows` and adds named `items` when headings are unique and nonempty. Pass `nextOffset` to `set_view` until it is null. Keep decimal-string identifiers unchanged to preserve 64-bit precision.
+
+In chat, sets belong to the conversation. In External MCP, finish all operations on a set in the same `execute` call. Each new call starts with an empty store. For example, this script groups all returned elements while sending only the first page of counts to the client.
+
+```js
+const q = await tools.query_elements({limit: 5000});
+const groups = await tools.set_transform({
+  set: q.set,
+  steps: [{group: {by: ['category'], aggs: [{op: 'count', as: 'n'}]}}]
+});
+return {elements: q.total, categories: groups.total, firstPage: groups.items};
+```
 
 Write tools accept `set: "s1"` instead of `elementIds`:
 - for bulk tools (`delete_elements`, `set_parameters`, etc.), the `id` column is used;
@@ -122,13 +135,13 @@ The chat can expose the same Revit tools to other MCP agents (desktop assistants
 
 - **Revit 2020–2021**: `create_ceilings` returns a clear error (the API of these versions has no `Ceiling.Create` with a profile); `create_floors` works via `NewFloor`. PDF export (`export_document` with `format: "pdf"`) is unavailable — images, DWG, DXF, IFC, gbXML are available.
 - **Revit 2020–2024**: deleting worksets via `manage_worksets` is supported only from Revit 2025.
-- **Revit 2023–2025**: Newtonsoft.Json 13.0.1 is already loaded in the Revit process — the assembly is compiled against and works with it (see [architecture.md](architecture.md#newtonsoftjson-compatibility)).
+- **Revit 2023–2025** can preload Newtonsoft.Json 13.0.1. The add-in targets 13.0.3 and uses the [compatibility shim](architecture.md#newtonsoftjson-compatibility).
 - **Revit 2027**: uses `net10.0-windows` and API package `2027.2.0`; live startup was verified on Revit 2027.2 (27.2.0.39) — chat opens, the agent calls tools, and the log has no assembly version conflicts.
 
 ## Troubleshooting
 
 - **No tab/button**: check that the `.addin` is in the root of `%APPDATA%\Autodesk\Revit\Addins\<year>\` and the DLL is in the `RevitIntelligentChat\` subfolder. Revit journal: `%LOCALAPPDATA%\Autodesk\Revit\Autodesk Revit <year>\Journals\journal.*.txt` (search for `RevitIntelligentChat`, `API_ERROR`).
 - **Chat does not start**: see `%LOCALAPPDATA%\RevitIntelligentChat\startup-failure.txt` and `logs\chat-YYYYMMDD.log`.
-- **`MissingMethodException` Newtonsoft.Json error**: means an incompatible 13.x assembly is loaded; the current plugin version compiles against 13.0.1 and uses only compatible methods. If the error persists, check whether the plugin DLL was replaced by an old build.
+- **`MissingMethodException` in Newtonsoft.Json**. Check the version loaded by Revit and whether the plugin DLL was replaced by an old build.
 - **`Assembly version conflict` for System.Net.Http in the journal**: the warning relates to other add-ins (Revit and third-party plugins); our add-in builds against 4.0.0.0 and does not create this conflict.
 - **Settings/history are not reset**: delete `%LOCALAPPDATA%\RevitIntelligentChat\` with Revit closed (secrets will need to be re-entered afterwards).

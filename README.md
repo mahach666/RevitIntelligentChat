@@ -2,7 +2,7 @@
 
 An AI agent for Autodesk Revit as a dockable panel: it sees the active model, searches and reads elements, changes parameters, and creates views, sheets, schedules, and engineering elements. Every change is shown in a confirmation card and executed in a single Revit transaction with result verification.
 
-The shared chat comes from `NetIntelligentChat.Sources` `0.1.13`, while the Revit layer (tools, Revit API gateway, profile, and localization) is implemented in this repository. Knowledge base integration is supported through NetIntelligentChat MCP extensions (EzRag).
+The shared chat comes from `NetIntelligentChat.Sources` `0.1.14`, while the Revit layer (tools, Revit API gateway, profile, and localization) is implemented in this repository. Knowledge base integration is supported through NetIntelligentChat MCP extensions (EzRag).
 
 [![CI](https://github.com/mahach666/RevitIntelligentChat/actions/workflows/ci.yml/badge.svg)](https://github.com/mahach666/RevitIntelligentChat/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/mahach666/RevitIntelligentChat)](https://github.com/mahach666/RevitIntelligentChat/releases)
@@ -32,7 +32,7 @@ Documentation: https://mahach666.github.io/RevitIntelligentChat/
 |---|---|
 | `src/RevitIntelligentChat.Core` | Core without Revit API: definition of 175 tools, schemas, groups, profile, system prompt, Russian localization, `IRevitGateway` contract |
 | `src/RevitIntelligentChat.Plugin` | Revit add-in: entry point, ribbon, panel, chat hosting, UI thread dispatcher, `RevitGateway` implementation |
-| `tests/RevitIntelligentChat.Core.Tests` | 39 unit tests for Core (xUnit, `net10.0`) |
+| `tests/RevitIntelligentChat.Core.Tests` | Core tests (xUnit, `net10.0`) |
 | `docs/` | Architecture, usage, security, testing, MCP research, and tool catalog |
 
 ## Build

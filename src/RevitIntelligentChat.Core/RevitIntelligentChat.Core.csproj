@@ -1,9 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- Module part with no dependencies on the Revit API or WPF: Revit tools (RevitTools) and the data model (IRevitGateway).
-       The shared chat core is referenced as the NetIntelligentChat.Core package (netstandard2.0), so tests run on any OS.
-       Only files from this folder go into the Revit client module; it takes windows and the shared chat as sources from NetIntelligentChat.Sources:
-       a single assembly remains in the module folder. -->
+  <!-- Compile the same chat core and set comparisons as the add-in, without WPF or Revit API. -->
   <PropertyGroup>
     <TargetFramework>netstandard2.0</TargetFramework>
     <RootNamespace>RevitIntelligentChat.Core</RootNamespace>
@@ -11,9 +8,11 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- Newtonsoft.Json comes as a package dependency -->
-    <PackageReference Include="NetIntelligentChat.Core" Version="$(NicVersion)" />
+    <PackageReference Include="NetIntelligentChat.Sources" Version="$(NicVersion)" GeneratePathProperty="true" ExcludeAssets="build;buildTransitive" />
+    <PackageReference Include="NetIntelligentChat.Parquet" Version="$(NicVersion)" />
     <InternalsVisibleTo Include="RevitIntelligentChat.Core.Tests" />
   </ItemGroup>
 
+  <Import Project="$(PkgNetIntelligentChat_Sources)/build/NetIntelligentChat.Core.props" Condition="'$(PkgNetIntelligentChat_Sources)' != ''" />
+  <Import Project="../Build/NetIntelligentChat.SetIds.targets" Condition="'$(NicVersion)' == '0.1.14'" />
 </Project>

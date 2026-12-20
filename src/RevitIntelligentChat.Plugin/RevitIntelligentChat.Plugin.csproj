@@ -88,12 +88,13 @@
 
   <ItemGroup>
     <!--
-      Compiled against 13.0.1 — the minimum 13.x version already loaded in Revit 2023–2027 under the identity
+      Compiled against 13.0.3 for Parquet. Revit 2023–2027 may already have an assembly under the identity
       13.0.0.0 (13.0.1–13.0.3 lack the ToString(Formatting) overload, see Hosting/NewtonsoftCompat.cs).
       In Revit 2020–2022 the same assembly is loaded from the embedded resource via EmbeddedLibraries.
     -->
-    <PackageReference Include="Newtonsoft.Json" Version="13.0.1" PrivateAssets="all" ExcludeAssets="runtime" GeneratePathProperty="true" />
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" PrivateAssets="all" ExcludeAssets="runtime" GeneratePathProperty="true" />
     <PackageReference Include="NetIntelligentChat.Sources" Version="$(NicVersion)" PrivateAssets="all" />
+    <PackageReference Include="NetIntelligentChat.Parquet" Version="$(NicVersion)" PrivateAssets="all" />
     <PackageReference Include="Nice3point.Revit.Api.RevitAPI" Version="$(RevitApiVersion)" PrivateAssets="all" ExcludeAssets="runtime" />
     <PackageReference Include="Nice3point.Revit.Api.RevitAPIUI" Version="$(RevitApiVersion)" PrivateAssets="all" ExcludeAssets="runtime" />
   </ItemGroup>
@@ -171,6 +172,7 @@
     <Copy SourceFiles="@(BridgeDeployFile)" DestinationFolder="$(AddinDir)\bridge" SkipUnchangedFiles="true" Condition="'@(_SkipDeploy)' == '' And '@(BridgeDeployFile)' != ''" />
   </Target>
 
-  <Import Project="Build/NetIntelligentChat.ConfirmationCards.targets" Condition="'$(NicVersion)' == '0.1.13'" />
+  <Import Project="Build/NetIntelligentChat.ConfirmationCards.targets" Condition="'$(NicVersion)' == '0.1.14'" />
+  <Import Project="../Build/NetIntelligentChat.SetIds.targets" Condition="'$(NicVersion)' == '0.1.14'" />
 
 </Project>

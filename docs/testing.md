@@ -2,7 +2,7 @@
 
 ## Core Automated Tests
 
-`tests/RevitIntelligentChat.Core.Tests` (xUnit, `net10.0`), **39 tests**, run:
+`tests/RevitIntelligentChat.Core.Tests` (xUnit, `net10.0`), run:
 
 ```powershell
 dotnet test tests\RevitIntelligentChat.Core.Tests\RevitIntelligentChat.Core.Tests.csproj -c Release
@@ -37,6 +37,7 @@ The review fixes in the current branch were verified by compiling all 16 configu
 
 Live sessions were performed on copies of test models; target models were opened detached/read-only and never modified or copied into the working models.
 
+- **NetIntelligentChat 0.1.14 on Revit 2022**. The built-in Code Mode session retained 5,000 rows across two calls. External MCP grouped the same sample by 109 categories, with a total of 5,000, and rejected reuse of the set in a new script. Every value survived the Parquet round trip. A synthetic filter on adjacent 64-bit IDs in the same process matched exactly one row.
 - **Write plans, the Revit queue and Code Mode (Revit 2022)**: on copies of Autodesk's `rac_basic_sample_project.rvt`, Code Mode discovered tools and read levels. A stubbed confirmation service exercised both approval and rejection through the normal tool pipeline. Only the approved level appeared in Revit. Prepared writes were refused after switching to another open model, opening a replacement with the same title, and reopening the exact source file. The host refreshed the model context at idle. Cancelling a queued call skipped the work, and cancelling a running call left it pending until Revit returned its actual result.
 - **External MCP and real confirmation cards (Revit 2022)**: started with the chat pane closed and initialized the loopback HTTP endpoint from a separate client. `tools/list` exposed `search` and `execute`. The client discovered `list_levels` and `create_levels`, read six levels, and received an explicit error for an oversized script result. A dry run returned the plan. The first real write request opened the panel and exposed both card buttons without scrolling. After **Decline** and **Confirm**, the card showed the decision and the footer returned to its input hint. Readback showed seven levels, including exactly the approved one and neither the rejected nor the dry-run level.
 - **Revit 2022 (build 22.0.2.392)**: add-in loading, dockable panel, logging, settings, chat with the configured model, and read/write tool runs on test models. Third-party add-ins preloading Newtonsoft.Json 13.0.3 confirmed binary compatibility with the 13.0.1 compile target.

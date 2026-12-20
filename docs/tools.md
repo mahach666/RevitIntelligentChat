@@ -1,6 +1,6 @@
 # RevitIntelligentChat Tools
 
-Catalog of 175 tools in 8 groups. Source: `RevitTools.AllTools` (generated from the actual catalog of build `0.2.0`). In the chat and over External MCP these tools are exposed through Code Mode: only `search` and `execute` are visible; the entries below are the underlying tools called as `await tools.<name>(args)` inside `execute`.
+Catalog of 175 tools in 8 groups. Source: `RevitTools.AllTools` (generated from the actual catalog of build `0.3.0`). In the chat and over External MCP these tools are exposed through Code Mode: only `search` and `execute` are visible; the entries below are the underlying tools called as `await tools.<name>(args)` inside `execute`.
 
 ## Group Summary
 

@@ -1,7 +1,7 @@
 <Project>
 
   <PropertyGroup>
-    <Version>0.2.0</Version>
+    <Version>0.3.0</Version>
     <!-- Keep the shared chat sources and Parquet on the same release. -->
     <NicVersion>0.1.14</NicVersion>
     <Authors>mahach666</Authors>

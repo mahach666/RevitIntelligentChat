@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.IO;
 using System.Linq;
 using NetIntelligentChat.Core.Data;
@@ -12,18 +11,6 @@ namespace RevitIntelligentChat.Core.Revit
     internal sealed class RevitParquetPages : IDataSetPages, IDataSetScan
     {
         private readonly byte[] _buffer;
-
-        // Called by the version-scoped NetIntelligentChat.SetIds fix for both storage formats.
-        internal static int? CompareIntegers(object left, object right)
-        {
-            if (left is long a && right is long b)
-                return a.CompareTo(b);
-            if ((left is long || left is string) && (right is long || right is string) &&
-                long.TryParse(Cells.Text(left), NumberStyles.Integer, CultureInfo.InvariantCulture, out var x) &&
-                long.TryParse(Cells.Text(right), NumberStyles.Integer, CultureInfo.InvariantCulture, out var y))
-                return x.CompareTo(y);
-            return null;
-        }
 
         internal static IDataSetPages Create(string[] columns, IReadOnlyList<object[]> rows)
         {

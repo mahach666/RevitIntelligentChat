@@ -26,6 +26,7 @@ namespace RevitIntelligentChat.Core.Revit
             Title = title,
             Version = "0.3.0",
             ToolServerName = "revit",
+            ProvidesExternalCodeMode = true,
             AutomationPrefix = "RevitChat",
             SecretEnvironmentPrefixes = new string[0],
             // “No confirmations” is available only if the user explicitly enabled it in settings; deletion, purging, saving, file writes and export still use a card.

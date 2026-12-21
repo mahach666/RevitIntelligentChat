@@ -171,8 +171,4 @@
     <Copy SourceFiles="@(AddinDeployFile)" DestinationFolder="$(AddinDir)" SkipUnchangedFiles="false" Condition="'@(_SkipDeploy)' == ''" />
     <Copy SourceFiles="@(BridgeDeployFile)" DestinationFolder="$(AddinDir)\bridge" SkipUnchangedFiles="true" Condition="'@(_SkipDeploy)' == '' And '@(BridgeDeployFile)' != ''" />
   </Target>
-
-  <Import Project="Build/NetIntelligentChat.ConfirmationCards.targets" Condition="'$(NicVersion)' == '0.1.14'" />
-  <Import Project="../Build/NetIntelligentChat.SetIds.targets" Condition="'$(NicVersion)' == '0.1.14'" />
-
 </Project>

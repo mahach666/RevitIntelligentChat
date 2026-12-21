@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Updated NetIntelligentChat to 0.1.15. Code Mode supports cancellable `sleep` and `waitFor` in chat, ACP and external MCP. Shared packages now handle exact integer IDs and confirmation card layout and status, removing both Revit build patches.
+
 ## 0.3.0 - 2026-12-20
 
 - Bound pending writes to the exact open Revit document and refreshed the chat context after a document change. Closing and reopening a model invalidates earlier plans.

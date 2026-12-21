@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <RevitYear Condition="'$(RevitYear)' == ''">2025</RevitYear>
-    <ProductVersion Condition="'$(ProductVersion)' == ''">0.3.0</ProductVersion>
+    <ProductVersion Condition="'$(ProductVersion)' == ''">0.3.1</ProductVersion>
     <RevitShort>R$([System.String]::Copy('$(RevitYear)').Substring(2,2))</RevitShort>
     <PublishDir Condition="'$(PublishDir)' == ''">$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\src\RevitIntelligentChat.Plugin\bin\Release\$(RevitYear)'))</PublishDir>
     <LicenseRtf>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)License.rtf'))</LicenseRtf>

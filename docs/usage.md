@@ -18,11 +18,11 @@ Download the MSI for the required Revit version from [GitHub Releases](https://g
 
 ```powershell
 dotnet build src\RevitIntelligentChat.Plugin\RevitIntelligentChat.Plugin.csproj -c "Release R22"
-dotnet build installer\RevitIntelligentChat.Installer.wixproj -c Release -p:RevitYear=2022 -p:ProductVersion=0.3.0
-msiexec /i installer\bin\x64\Release\RevitIntelligentChat-0.3.0-R22.msi
+dotnet build installer\RevitIntelligentChat.Installer.wixproj -c Release -p:RevitYear=2022 -p:ProductVersion=0.3.1
+msiexec /i installer\bin\x64\Release\RevitIntelligentChat-0.3.1-R22.msi
 ```
 
-The package is per-user (`Scope="perUser"`), installs without administrator rights into `%APPDATA%\Autodesk\Revit\Addins\<year>` and can be removed with **Apps & features** or `msiexec /x RevitIntelligentChat-0.3.0-R22.msi`. Packages for different Revit years have separate UpgradeCodes and can be installed side by side.
+The package is per-user (`Scope="perUser"`), installs without administrator rights into `%APPDATA%\Autodesk\Revit\Addins\<year>` and can be removed with **Apps & features** or `msiexec /x RevitIntelligentChat-0.3.1-R22.msi`. Packages for different Revit years have separate UpgradeCodes and can be installed side by side.
 
 Manual installation of a Release build for the required version `NN`:
 

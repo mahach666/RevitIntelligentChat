@@ -95,6 +95,7 @@
     <PackageReference Include="Newtonsoft.Json" Version="13.0.3" PrivateAssets="all" ExcludeAssets="runtime" GeneratePathProperty="true" />
     <PackageReference Include="NetIntelligentChat.Sources" Version="$(NicVersion)" PrivateAssets="all" />
     <PackageReference Include="NetIntelligentChat.Parquet" Version="$(NicVersion)" PrivateAssets="all" />
+    <PackageReference Include="Snappier" Version="$(SnappierVersion)" PrivateAssets="all" />
     <PackageReference Include="Nice3point.Revit.Api.RevitAPI" Version="$(RevitApiVersion)" PrivateAssets="all" ExcludeAssets="runtime" />
     <PackageReference Include="Nice3point.Revit.Api.RevitAPIUI" Version="$(RevitApiVersion)" PrivateAssets="all" ExcludeAssets="runtime" />
   </ItemGroup>

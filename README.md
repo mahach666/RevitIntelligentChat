@@ -57,14 +57,14 @@ Each Revit version has its own per-user MSI package built with WiX Toolset (the 
 
 ```powershell
 dotnet build src\RevitIntelligentChat.Plugin\RevitIntelligentChat.Plugin.csproj -c "Release R22"
-dotnet build installer\RevitIntelligentChat.Installer.wixproj -c Release -p:RevitYear=2022 -p:ProductVersion=0.3.0
+dotnet build installer\RevitIntelligentChat.Installer.wixproj -c Release -p:RevitYear=2022 -p:ProductVersion=0.3.1
 ```
 
 Output: `installer\bin\x64\Release\RevitIntelligentChat-<version>-R22.msi`. The MSI installs for the current user without administrator rights into `%APPDATA%\Autodesk\Revit\Addins\<year>` (the `.addin` manifest and the `RevitIntelligentChat` folder with the DLL, PDB, `bridge\` and, for Revit 2025+, `deps.json`/`runtimeconfig.json`). Silent install and uninstall:
 
 ```powershell
-msiexec /i RevitIntelligentChat-0.3.0-R22.msi /qn
-msiexec /x RevitIntelligentChat-0.3.0-R22.msi /qn
+msiexec /i RevitIntelligentChat-0.3.1-R22.msi /qn
+msiexec /x RevitIntelligentChat-0.3.1-R22.msi /qn
 ```
 
 Ready-to-install MSI files are attached to [GitHub Releases](https://github.com/mahach666/RevitIntelligentChat/releases).

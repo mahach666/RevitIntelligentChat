@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -140,22 +139,6 @@ namespace RevitIntelligentChat.Core.Revit
                 return result;
             }
 
-            const long maxSafeInteger = 9007199254740991;
-            var changed = false;
-            var values = json is JContainer container ? container.Descendants() : new[] { json };
-            foreach (var integer in values.Where(t => t.Type == JTokenType.Integer).ToList())
-            {
-                var digits = integer.ToString(Formatting.None);
-                if (long.TryParse(digits, NumberStyles.Integer, CultureInfo.InvariantCulture, out var id) &&
-                    id >= -maxSafeInteger && id <= maxSafeInteger)
-                    continue;
-                if (integer.Parent == null)
-                    json = new JValue(digits);
-                else
-                    integer.Replace(new JValue(digits));
-                changed = true;
-            }
-
             if (json is JObject page && page["set"]?.Type == JTokenType.String &&
                 page["rows"] is JArray rows && page["columns"] is JArray columns && page["total"]?.Type == JTokenType.Integer)
             {
@@ -179,10 +162,8 @@ namespace RevitIntelligentChat.Core.Revit
                     }
                     page["items"] = new JArray(rows.Select(row => new JObject(names.Select((key, i) => new JProperty(key, row[i])))));
                 }
-                changed = true;
             }
-
-            if (!changed)
+            else
                 return result;
             var text = json.ToString(Formatting.None);
             return result.Images.Count == 0 ? McpToolResult.Ok(text) : McpToolResult.OkWithImages(text, result.Images);

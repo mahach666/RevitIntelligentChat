@@ -127,6 +127,7 @@ namespace RevitIntelligentChat.Core.Tests
         [Fact]
         public async Task Catalog_CodeModeGatewayExposesSearchAndExecuteOverRevitTools()
         {
+            Assert.True(RevitProfile.Create().ProvidesExternalCodeMode);
             var (tools, _, _, _) = Create();
             var codeMode = new RevitCodeModeToolProvider(tools);
             Assert.Equal(new[] { "search", "execute" }, codeMode.ListTools().Select(t => t.Name).ToArray());
@@ -137,7 +138,7 @@ namespace RevitIntelligentChat.Core.Tests
 
             var executed = await codeMode.CallAsync("execute", new JObject
             {
-                ["code"] = "async () => { const r = await tools.get_model_info({}); return { called: 'get_model_info', result: r.tool || r }; }",
+                ["code"] = "async () => { await sleep(5); const r = await waitFor(() => tools.get_model_info({})); return r.tool; }",
             }, CancellationToken.None);
             Assert.False(executed.IsError, executed.Text);
             Assert.Contains("get_model_info", executed.Text);
@@ -297,9 +298,9 @@ namespace RevitIntelligentChat.Core.Tests
             var pages = RevitParquetPages.Create(cols, rows);
             Assert.Equal(new object[] { null, 1023L }, Assert.Single(pages.Read(1023, 2, new[] { "name", "id" })));
             Assert.Equal(1024, Assert.IsAssignableFrom<IDataSetScan>(pages).Scan(new[] { "id" }).Count());
-            Assert.Equal(-1, RevitParquetPages.CompareIntegers(9007199254740992L, "9007199254740993"));
-            Assert.Equal(1, RevitParquetPages.CompareIntegers(long.MaxValue, long.MaxValue - 1));
-            Assert.Null(RevitParquetPages.CompareIntegers("1.5", 2L));
+            Assert.Equal(-1, Cells.Compare(9007199254740992L, "9007199254740993"));
+            Assert.Equal(1, Cells.Compare(long.MaxValue, long.MaxValue - 1));
+            Assert.True(Cells.Compare("1.5", 2L) < 0);
         }
 
         [Fact]

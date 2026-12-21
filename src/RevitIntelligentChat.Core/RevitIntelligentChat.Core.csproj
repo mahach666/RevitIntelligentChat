@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- Compile the same chat core and set comparisons as the add-in, without WPF or Revit API. -->
+  <!-- Test the shared chat core without WPF or Revit API. -->
   <PropertyGroup>
     <TargetFramework>netstandard2.0</TargetFramework>
     <RootNamespace>RevitIntelligentChat.Core</RootNamespace>
@@ -8,11 +8,8 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="NetIntelligentChat.Sources" Version="$(NicVersion)" GeneratePathProperty="true" ExcludeAssets="build;buildTransitive" />
+    <PackageReference Include="NetIntelligentChat.Core" Version="$(NicVersion)" />
     <PackageReference Include="NetIntelligentChat.Parquet" Version="$(NicVersion)" />
     <InternalsVisibleTo Include="RevitIntelligentChat.Core.Tests" />
   </ItemGroup>
-
-  <Import Project="$(PkgNetIntelligentChat_Sources)/build/NetIntelligentChat.Core.props" Condition="'$(PkgNetIntelligentChat_Sources)' != ''" />
-  <Import Project="../Build/NetIntelligentChat.SetIds.targets" Condition="'$(NicVersion)' == '0.1.14'" />
 </Project>

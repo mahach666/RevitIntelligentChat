@@ -27,34 +27,6 @@ jobs:
             8.0.x
             10.0.x
 
-      # Test the unpublished packages from mahach666/NetIntelligentChat#34 on this PR only.
-      - uses: actions/checkout@v7
-        if: github.head_ref == 'codex/netintelligentchat-0.1.15'
-        with:
-          repository: mahach666/NetIntelligentChat
-          ref: cf881449f597f365faca6224c4442f727beda834
-          path: .nic
-          persist-credentials: false
-
-      - name: Pack NetIntelligentChat 0.1.15 for integration tests
-        if: github.head_ref == 'codex/netintelligentchat-0.1.15'
-        shell: pwsh
-        run: |
-          foreach ($project in 'Core', 'Sources', 'Parquet') {
-            dotnet pack ".nic/src/NetIntelligentChat.$project" -c Release -o "$env:RUNNER_TEMP/nic-feed"
-            if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          }
-          "RestoreAdditionalProjectSources=$env:RUNNER_TEMP/nic-feed" >> $env:GITHUB_ENV
-          "NUGET_PACKAGES=$env:RUNNER_TEMP/nic-packages" >> $env:GITHUB_ENV
-
-      - uses: actions/upload-artifact@v7
-        if: github.head_ref == 'codex/netintelligentchat-0.1.15'
-        with:
-          name: nic-feed
-          path: ${{ runner.temp }}/nic-feed/*.nupkg
-          if-no-files-found: error
-          retention-days: 3
-
       - name: Run tests
         run: dotnet test tests\RevitIntelligentChat.Core.Tests\RevitIntelligentChat.Core.Tests.csproj -c Release --nologo
 
@@ -91,16 +63,6 @@ jobs:
           dotnet-version: |
             8.0.x
             10.0.x
-
-      - uses: actions/download-artifact@v8
-        if: github.head_ref == 'codex/netintelligentchat-0.1.15'
-        with:
-          name: nic-feed
-          path: ${{ runner.temp }}/nic-feed
-
-      - name: Use the same packages as the core tests
-        if: github.head_ref == 'codex/netintelligentchat-0.1.15'
-        run: '"RestoreAdditionalProjectSources=$env:RUNNER_TEMP/nic-feed" >> $env:GITHUB_ENV'
 
       - name: Build plugin
         run: dotnet build src\RevitIntelligentChat.Plugin\RevitIntelligentChat.Plugin.csproj -c "${{ matrix.config }}" --nologo

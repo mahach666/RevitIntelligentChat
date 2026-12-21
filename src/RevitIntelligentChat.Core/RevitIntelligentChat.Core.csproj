@@ -10,6 +10,7 @@
   <ItemGroup>
     <PackageReference Include="NetIntelligentChat.Core" Version="$(NicVersion)" />
     <PackageReference Include="NetIntelligentChat.Parquet" Version="$(NicVersion)" />
+    <PackageReference Include="Snappier" Version="$(SnappierVersion)" />
     <InternalsVisibleTo Include="RevitIntelligentChat.Core.Tests" />
   </ItemGroup>
 </Project>

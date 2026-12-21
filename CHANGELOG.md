@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.3.1 - 2026-12-22
+
+- Updated Snappier from 1.1.6 to 1.3.3 in the core and Revit add-in to resolve NuGet warning NU1903.
+
 - Updated NetIntelligentChat to 0.1.15. Code Mode supports cancellable `sleep` and `waitFor` in chat, ACP and external MCP. Shared packages now handle exact integer IDs and confirmation card layout and status, removing both Revit build patches.
 
 ## 0.3.0 - 2026-12-20

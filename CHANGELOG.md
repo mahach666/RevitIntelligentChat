@@ -2,7 +2,13 @@
 
 ## Unreleased
 
-Added chat attachments via picker, drop and paste, optional Windows PDF and OCR support, bounded chat goals and an opt-in DeskDive MCP preset.
+## 0.4.0 - 2026-12-22
+
+- Attach files to the built-in chat using the paperclip, drag and drop or Ctrl+V. Use **Paste file paths…** for long paths and lists.
+- Select PDF pages, extract text and use Windows OCR for scans. Check recognized dimensions against the original drawing.
+- Set a goal with `/goal`, pause or resume it, and run up to five turns at a time.
+- Optionally connect DeskDive through MCP. Desktop access is off by default and each call requires confirmation.
+- Updated NetIntelligentChat to 0.1.16. These features work with the built-in agent and a model API key without an external ACP agent.
 
 ## 0.3.1 - 2026-12-22
 

@@ -30,7 +30,7 @@ Documentation: https://mahach666.github.io/RevitIntelligentChat/
 
 Open **Settings → Updates** in the chat. Choose **Check for updates** or enable checks when opening the chat. Automatic checks are off by default. Set `REVITINTELLIGENTCHAT_UPDATE=off` before starting Revit to disable both options.
 
-The updater requires an MSI installation. It selects the stable GitHub release for the running Revit year and the installed package, such as `RevitIntelligentChat-X.Y.Z-R22.msi` for Revit 2022, or `RevitIntelligentChat-X.Y.Z-R22-AllUsers.msi` when the add-in is installed for all users. Windows then asks for administrator rights. Each installed year is updated separately. To start using this feature from 0.4.0, first install a version containing the updater manually.
+The updater requires an MSI installation. It selects the stable GitHub release for the running Revit year and the installed package, such as `RevitIntelligentChat-X.Y.Z-R22.msi` for Revit 2022, or `RevitIntelligentChat-X.Y.Z-R22-AllUsers.msi` when the add-in is installed for all users. Windows then asks for administrator rights. Each installed year is updated separately. Version 0.4.0 and earlier do not contain the updater, so install 0.5.0 or later manually once.
 
 After confirmation the add-in downloads the installer to `%LOCALAPPDATA%\RevitIntelligentChat\Updates` and checks its size, SHA-256, product, version and year-specific MSI family. **Save your work and close all sessions of that Revit year yourself.** A helper waits for the current process to exit, checks the installed version and other sessions, then opens [Windows Installer](https://learn.microsoft.com/en-us/windows/win32/msi/standard-installer-command-line-options) interactively with `/norestart`. If another session is still open, close it and request the update again.
 
@@ -79,8 +79,8 @@ Each Revit version has two MSI packages built with WiX Toolset (the WiX SDK and 
 
 ```powershell
 dotnet build src\RevitIntelligentChat.Plugin\RevitIntelligentChat.Plugin.csproj -c "Release R22"
-dotnet build installer\RevitIntelligentChat.Installer.wixproj -c Release -p:RevitYear=2022 -p:ProductVersion=0.4.0
-dotnet build installer\RevitIntelligentChat.Installer.wixproj -c Release -p:RevitYear=2022 -p:ProductVersion=0.4.0 -p:InstallScope=machine
+dotnet build installer\RevitIntelligentChat.Installer.wixproj -c Release -p:RevitYear=2022 -p:ProductVersion=0.5.0
+dotnet build installer\RevitIntelligentChat.Installer.wixproj -c Release -p:RevitYear=2022 -p:ProductVersion=0.5.0 -p:InstallScope=machine
 ```
 
 The packages are written to `installer\bin\x64\Release`:
@@ -95,8 +95,8 @@ Install one of them. If both are installed, Revit [ignores the all-users manifes
 Each package contains (the `.addin` manifest and the `RevitIntelligentChat` folder with the DLL, PDB, `bridge\` and, for Revit 2025+, `deps.json`/`runtimeconfig.json`). Silent install and uninstall (run the `-AllUsers` package from an elevated prompt):
 
 ```powershell
-msiexec /i RevitIntelligentChat-0.4.0-R22.msi /qn
-msiexec /x RevitIntelligentChat-0.4.0-R22.msi /qn
+msiexec /i RevitIntelligentChat-0.5.0-R22.msi /qn
+msiexec /x RevitIntelligentChat-0.5.0-R22.msi /qn
 ```
 
 Ready-to-install MSI files are attached to [GitHub Releases](https://github.com/mahach666/RevitIntelligentChat/releases).

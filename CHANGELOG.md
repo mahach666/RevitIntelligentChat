@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 - 2026-12-22
 
 - Fixed `MissingMethodException: Unsafe.IsNullRef` on Revit 2020–2024 when another add-in supplies an older `System.Runtime.CompilerServices.Unsafe`: every Code Mode call failed. The embedded libraries now have their own assembly names and cannot be replaced by versions from Revit or other add-ins.
 - Fixed upgrades that could leave out nic-bridge.exe when the new add-in bundles an older bridge.
@@ -10,6 +10,7 @@
 - The settings window no longer blocks Revit and cannot be minimized out of sight.
 - Added a button that hides the chat list in a narrow pane.
 - Added an icon to the ribbon button.
+- Updated NetIntelligentChat to 0.1.18.
 
 ## 0.4.0 - 2026-12-22
 

@@ -24,7 +24,7 @@ namespace RevitIntelligentChat.Core.Revit
             ProductId = ProductId,
             AppName = "Revit",
             Title = title,
-            Version = "0.3.1",
+            Version = "0.4.0",
             ToolServerName = "revit",
             ProvidesExternalCodeMode = true,
             AutomationPrefix = "RevitChat",

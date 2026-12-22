@@ -31,9 +31,9 @@ namespace RevitIntelligentChat.Core.Tests
             Assert.Equal(expected, RevitRelease.IsReleaseBuild(year, configuration));
 
         private const string Hash = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
-        private static JObject Asset(int year)
+        private static JObject Asset(int year, bool allUsers = false)
         {
-            string name = $"RevitIntelligentChat-0.5.0-R{year % 100}.msi";
+            string name = $"RevitIntelligentChat-0.5.0-R{year % 100}{(allUsers ? "-AllUsers" : "")}.msi";
             return new JObject
             {
                 ["name"] = name, ["size"] = 3, ["state"] = "uploaded", ["digest"] = "sha256:" + Hash,
@@ -44,20 +44,41 @@ namespace RevitIntelligentChat.Core.Tests
         private static JObject Metadata() => new JObject
         {
             ["tag_name"] = "v0.5.0", ["draft"] = false, ["prerelease"] = false,
-            ["assets"] = new JArray(Enumerable.Range(2020, 8).Select(Asset))
+            ["assets"] = new JArray(Enumerable.Range(2020, 8).Select(year => Asset(year)).Concat(Enumerable.Range(2020, 8).Select(year => Asset(year, true))))
         };
 
         [Fact]
-        public void Selects_only_the_current_year()
+        public void Selects_only_the_current_year_and_scope()
         {
             foreach (var year in Enumerable.Range(2020, 8))
+            foreach (var allUsers in new[] { false, true })
             {
-                var release = RevitRelease.Parse(Metadata().ToString(), year);
-                Assert.Equal((string)Asset(year)["name"], release.Name);
+                var release = RevitRelease.Parse(Metadata().ToString(), year, allUsers);
+                Assert.Equal((string)Asset(year, allUsers)["name"], release.Name);
                 Assert.Equal(new Version(0, 5, 0), release.Version);
             }
-            Assert.Throws<ArgumentOutOfRangeException>(() => RevitRelease.Parse("{}", 2028));
+            Assert.Throws<ArgumentOutOfRangeException>(() => RevitRelease.Parse("{}", 2028, false));
         }
+
+        [Fact]
+        public void An_installation_never_gets_the_package_of_the_other_scope()
+        {
+            foreach (var allUsers in new[] { false, true })
+            {
+                var json = Metadata();
+                json["assets"] = new JArray(Asset(2022, !allUsers));
+                Assert.Throws<InvalidDataException>(() => RevitRelease.Parse(json.ToString(), 2022, allUsers));
+            }
+        }
+
+        [Theory]
+        [InlineData(2022, false, Environment.SpecialFolder.ApplicationData)]
+        [InlineData(2027, false, Environment.SpecialFolder.ApplicationData)]
+        [InlineData(2020, true, Environment.SpecialFolder.CommonApplicationData)]
+        [InlineData(2026, true, Environment.SpecialFolder.CommonApplicationData)]
+        [InlineData(2027, true, Environment.SpecialFolder.ProgramFiles)]
+        public void Uses_the_folder_that_revit_reads(int year, bool allUsers, Environment.SpecialFolder root) =>
+            Assert.Equal(root, RevitInstall.Root(year, allUsers));
 
         [Theory]
         [InlineData("draft")]
@@ -84,7 +105,7 @@ namespace RevitIntelligentChat.Core.Tests
                 case "unstable": json["tag_name"] = "v0.5.0-rc"; break;
                 default: json[problem] = true; break;
             }
-            Assert.Throws<InvalidDataException>(() => RevitRelease.Parse(json.ToString(), 2022));
+            Assert.Throws<InvalidDataException>(() => RevitRelease.Parse(json.ToString(), 2022, false));
         }
 
         [Theory]
@@ -96,7 +117,7 @@ namespace RevitIntelligentChat.Core.Tests
         {
             var handler = new Handler { Redirect = new Uri(url) };
             using var client = new HttpClient(handler);
-            await Assert.ThrowsAsync<InvalidDataException>(() => RevitRelease.CheckAsync(client, 2022, default));
+            await Assert.ThrowsAsync<InvalidDataException>(() => RevitRelease.CheckAsync(client, 2022, false, default));
             Assert.Equal(1, handler.Requests);
         }
 
@@ -105,7 +126,7 @@ namespace RevitIntelligentChat.Core.Tests
         {
             var handler = new Handler();
             using var client = new HttpClient(handler);
-            var release = await RevitRelease.CheckAsync(client, 2022, default);
+            var release = await RevitRelease.CheckAsync(client, 2022, false, default);
             Assert.Equal(System.Text.Encoding.UTF8.GetBytes("abc"), await release.DownloadAsync(client, default));
             foreach (var data in new[] { "ab", "abd", "abcd" })
             {

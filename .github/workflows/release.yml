@@ -98,12 +98,21 @@ jobs:
       - name: Build plugin
         run: dotnet build src\RevitIntelligentChat.Plugin\RevitIntelligentChat.Plugin.csproj -c "${{ matrix.config }}" -p:Version=${{ needs.meta.outputs.version }} --nologo
 
-      - name: Build MSI installer
-        run: dotnet build installer\RevitIntelligentChat.Installer.wixproj -c Release -p:RevitYear=${{ matrix.year }} -p:ProductVersion=${{ needs.meta.outputs.version }} --nologo
+      - name: Build MSI installer for the current user
+        run: dotnet build installer\RevitIntelligentChat.Installer.wixproj -c Release -p:RevitYear=${{ matrix.year }} -p:ProductVersion=${{ needs.meta.outputs.version }} -p:InstallScope=user --nologo
+
+      - name: Build MSI installer for all users
+        run: dotnet build installer\RevitIntelligentChat.Installer.wixproj -c Release -p:RevitYear=${{ matrix.year }} -p:ProductVersion=${{ needs.meta.outputs.version }} -p:InstallScope=machine --nologo
 
       - name: Verify embedded updater and MSI
         shell: pwsh
-        run: ./tests/Test-RevitUpdate.ps1 -Year ${{ matrix.year }} -Version '${{ needs.meta.outputs.version }}'
+        run: |
+          ./tests/Test-RevitUpdate.ps1 -Year ${{ matrix.year }} -Version '${{ needs.meta.outputs.version }}' -Scope user
+          ./tests/Test-RevitUpdate.ps1 -Year ${{ matrix.year }} -Version '${{ needs.meta.outputs.version }}' -Scope machine
+
+      - name: Install and remove both MSI packages
+        shell: pwsh
+        run: ./tests/Test-RevitInstall.ps1 -Year ${{ matrix.year }} -Version '${{ needs.meta.outputs.version }}'
 
       - name: Upload MSI artifact
         uses: actions/upload-artifact@v7
@@ -137,12 +146,27 @@ jobs:
         shell: bash
         run: |
           ls -l dist
+          count=$(ls dist/*.msi | wc -l)
+          if [[ "${count}" -ne 16 ]]; then
+            echo "Expected 16 installers (8 Revit versions, 2 scopes), found ${count}" >&2
+            exit 1
+          fi
+          cat > notes.md <<EOF
+          ### Which installer to download
+
+          NN is the Revit version, for example R22 for Revit 2022.
+
+          - \`RevitIntelligentChat-${VERSION}-RNN.msi\`: for the current user, no administrator rights.
+          - \`RevitIntelligentChat-${VERSION}-RNN-AllUsers.msi\`: for all users of the computer, needs administrator rights.
+
+          Install one of them. If both are installed, Revit loads the one of the current user.
+          EOF
           if gh release view "${TAG}" >/dev/null 2>&1; then
             gh release upload "${TAG}" dist/*.msi --clobber
           else
             if [[ "${REF_TYPE}" == "tag" ]]; then
-              gh release create "${TAG}" dist/*.msi --title "RevitIntelligentChat ${VERSION}" --generate-notes
+              gh release create "${TAG}" dist/*.msi --title "RevitIntelligentChat ${VERSION}" --notes-file notes.md --generate-notes
             else
-              gh release create "${TAG}" dist/*.msi --title "RevitIntelligentChat ${VERSION}" --generate-notes --target "${SHA}"
+              gh release create "${TAG}" dist/*.msi --title "RevitIntelligentChat ${VERSION}" --notes-file notes.md --generate-notes --target "${SHA}"
             fi
           fi

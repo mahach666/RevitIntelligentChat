@@ -26,7 +26,7 @@ namespace RevitIntelligentChat.Core.Updates
         internal static bool IsReleaseBuild(int year, string configuration) =>
             year >= 2020 && year <= 2027 && configuration == $"Release R{year % 100:D2}";
 
-        public static RevitRelease Parse(string json, int year)
+        public static RevitRelease Parse(string json, int year, bool allUsers)
         {
             if (year < 2020 || year > 2027) throw new ArgumentOutOfRangeException(nameof(year));
             var entry = JObject.Parse(json);
@@ -35,7 +35,7 @@ namespace RevitIntelligentChat.Core.Updates
                 string.IsNullOrEmpty(tag) || !Version.TryParse(tag.Substring(1), out var version) ||
                 version.Build < 0 || version.Revision >= 0 || tag != "v" + version)
                 throw new InvalidDataException("Expected a stable release with a vX.Y.Z tag.");
-            var name = $"RevitIntelligentChat-{version}-R{year % 100:D2}.msi";
+            var name = RevitInstall.PackageName(version, year, allUsers);
             var url = $"https://github.com/{Repo}/releases/download/{tag}/{name}";
             var matches = (entry["assets"] as JArray)?.OfType<JObject>().Where(a =>
                 string.Equals((string)a["name"], name, StringComparison.OrdinalIgnoreCase)).ToList();
@@ -55,10 +55,10 @@ namespace RevitIntelligentChat.Core.Updates
             target.UserInfo.Length == 0 && (target.Host == "github.com" || target.Host == "api.github.com" ||
                 target.Host == "release-assets.githubusercontent.com" || target.Host == "objects.githubusercontent.com");
 
-        public static async Task<RevitRelease> CheckAsync(HttpClient client, int year, CancellationToken token)
+        public static async Task<RevitRelease> CheckAsync(HttpClient client, int year, bool allUsers, CancellationToken token)
         {
             var bytes = await ReadAsync(client, new Uri(Latest), 1024 * 1024, false, token).ConfigureAwait(false);
-            return Parse(Encoding.UTF8.GetString(bytes), year);
+            return Parse(Encoding.UTF8.GetString(bytes), year, allUsers);
         }
 
         public async Task<byte[]> DownloadAsync(HttpClient client, CancellationToken token)

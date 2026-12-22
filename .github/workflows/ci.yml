@@ -79,12 +79,21 @@ jobs:
           if (-not $version) { throw 'Version is missing in Directory.Build.props' }
           "version=$version" >> $env:GITHUB_OUTPUT
 
-      - name: Build MSI installer
-        run: dotnet build installer\RevitIntelligentChat.Installer.wixproj -c Release -p:RevitYear=${{ matrix.year }} -p:ProductVersion=${{ steps.version.outputs.version }} --nologo
+      - name: Build MSI installer for the current user
+        run: dotnet build installer\RevitIntelligentChat.Installer.wixproj -c Release -p:RevitYear=${{ matrix.year }} -p:ProductVersion=${{ steps.version.outputs.version }} -p:InstallScope=user --nologo
+
+      - name: Build MSI installer for all users
+        run: dotnet build installer\RevitIntelligentChat.Installer.wixproj -c Release -p:RevitYear=${{ matrix.year }} -p:ProductVersion=${{ steps.version.outputs.version }} -p:InstallScope=machine --nologo
 
       - name: Verify embedded updater and MSI
         shell: pwsh
-        run: ./tests/Test-RevitUpdate.ps1 -Year ${{ matrix.year }} -Version '${{ steps.version.outputs.version }}'
+        run: |
+          ./tests/Test-RevitUpdate.ps1 -Year ${{ matrix.year }} -Version '${{ steps.version.outputs.version }}' -Scope user
+          ./tests/Test-RevitUpdate.ps1 -Year ${{ matrix.year }} -Version '${{ steps.version.outputs.version }}' -Scope machine
+
+      - name: Install and remove both MSI packages
+        shell: pwsh
+        run: ./tests/Test-RevitInstall.ps1 -Year ${{ matrix.year }} -Version '${{ steps.version.outputs.version }}'
 
       - name: Upload MSI artifact
         uses: actions/upload-artifact@v7

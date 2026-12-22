@@ -33,45 +33,51 @@ namespace RevitIntelligentChat.Plugin.Hosting
         private static string Text(string english, string russian) => Loc.Language == LanguageCodes.Russian ? russian : english;
         private static bool Disabled => string.Equals(Environment.GetEnvironmentVariable("REVITINTELLIGENTCHAT_UPDATE"), "off", StringComparison.OrdinalIgnoreCase);
 
-        private bool Installed()
+        /// <summary>True for the all-users MSI, false for the per-user one, null when the running add-in was not installed from an MSI.</summary>
+        private bool? InstalledForAllUsers()
         {
             if (!RevitRelease.IsReleaseBuild(_year, Plugin.GetCustomAttribute<AssemblyConfigurationAttribute>()?.Configuration))
-                return false;
-            var installed = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                "Autodesk", "Revit", "Addins", _year.ToString(), "RevitIntelligentChat", "RevitIntelligentChat.dll");
-            if (!string.Equals(installed, Plugin.Location, StringComparison.OrdinalIgnoreCase) ||
-                AssemblyName.GetAssemblyName(installed).Version != Running) return false;
-            using (var key = Registry.CurrentUser.OpenSubKey(@"Software\mahach666\RevitIntelligentChat\" + _year))
-                return Equals(key?.GetValue("PluginDll"), 1);
+                return null;
+            foreach (var allUsers in new[] { false, true })
+            {
+                var installed = RevitInstall.PluginPath(_year, allUsers);
+                if (!string.Equals(installed, Plugin.Location, StringComparison.OrdinalIgnoreCase)) continue;
+                if (AssemblyName.GetAssemblyName(installed).Version != Running) return null;
+                using (var key = (allUsers ? Registry.LocalMachine : Registry.CurrentUser).OpenSubKey(@"Software\mahach666\RevitIntelligentChat\" + _year))
+                    return Equals(key?.GetValue("PluginDll"), 1) ? allUsers : (bool?)null;
+            }
+            return null;
         }
 
         public async Task<ChatUpdate> CheckAsync(bool manual, CancellationToken token)
         {
             if (Disabled) return new ChatUpdate(Text("Updates disabled by policy.", "Обновления отключены политикой."));
             if (_pending) return Pending();
-            if (!Installed()) return new ChatUpdate(Text("Updates require a per-user MSI installation.",
-                "Обновление доступно только для установки из MSI текущего пользователя."));
+            if (!(InstalledForAllUsers() is bool allUsers)) return new ChatUpdate(Text("Updates require an MSI installation.",
+                "Обновление доступно только для установки из MSI."));
             if (!manual && DateTime.UtcNow < _nextCheck)
                 return new ChatUpdate(Text("Use Check for updates to refresh.", "Нажмите «Проверить обновления» для повторной проверки."));
             _nextCheck = DateTime.UtcNow.AddHours(1);
-            var release = await RevitRelease.CheckAsync(Client.Value, _year, token);
+            var release = await RevitRelease.CheckAsync(Client.Value, _year, allUsers, token);
             if (release.Version <= Running)
                 return new ChatUpdate(Text("No newer release.", "Новых версий нет."));
             return new ChatUpdate(Text($"Available for Revit {_year}: {release.Version}", $"Для Revit {_year} доступна версия {release.Version}"),
                 Text($"Download {release.Name} from GitHub and open Windows Installer after Revit exits? Save your work and close Revit yourself.",
-                    $"Скачать {release.Name} с GitHub и открыть установщик после выхода из Revit? Сохраните работу и закройте Revit самостоятельно."),
-                ct => StageAsync(release, ct));
+                    $"Скачать {release.Name} с GitHub и открыть установщик после выхода из Revit? Сохраните работу и закройте Revit самостоятельно.") +
+                (allUsers ? " " + Text("The add-in is installed for all users, so Windows will ask for administrator rights.",
+                    "Надстройка установлена для всех пользователей, поэтому Windows запросит права администратора.") : ""),
+                ct => StageAsync(release, allUsers, ct));
         }
 
         private static ChatUpdate Pending() => new ChatUpdate(Text(
             "Update staged. Save your work, close all instances of this Revit version and follow Windows Installer.",
             "Обновление подготовлено. Сохраните работу, закройте все окна Revit этого года и следуйте указаниям установщика."));
 
-        private async Task<string> StageAsync(RevitRelease release, CancellationToken token)
+        private async Task<string> StageAsync(RevitRelease release, bool allUsers, CancellationToken token)
         {
             var bytes = await release.DownloadAsync(Client.Value, token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
-            if (_pending || Disabled || !Installed()) throw new InvalidOperationException("Check the installed version again.");
+            if (_pending || Disabled || InstalledForAllUsers() != allUsers) throw new InvalidOperationException("Check the installed version again.");
             const string helper = "RevitIntelligentChat.Updater.exe";
             var directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "RevitIntelligentChat", "Updates", _year.ToString(), Guid.NewGuid().ToString("N"));
@@ -85,7 +91,8 @@ namespace RevitIntelligentChat.Plugin.Hosting
                 src.CopyTo(dest);
 
             var common = $"{_year} {release.Version} {release.Digest}";
-            using (var check = Process.Start(new ProcessStartInfo(program, $"--verify {common} \"{msi}\"") { UseShellExecute = false }))
+            var scope = allUsers ? "machine" : "user";
+            using (var check = Process.Start(new ProcessStartInfo(program, $"--verify {common} \"{msi}\" {scope}") { UseShellExecute = false }))
             {
                 if (!check.WaitForExit(30000) || check.ExitCode != 0)
                     throw new InvalidDataException(Text("MSI verification failed.", "Проверка установщика не пройдена."));
@@ -93,7 +100,7 @@ namespace RevitIntelligentChat.Plugin.Hosting
             token.ThrowIfCancellationRequested();
             using (var parent = Process.GetCurrentProcess())
             using (var updater = Process.Start(new ProcessStartInfo(program,
-                $"{parent.Id} {common} {Running} {parent.StartTime.ToUniversalTime().Ticks}") { UseShellExecute = false }))
+                $"{parent.Id} {common} {Running} {parent.StartTime.ToUniversalTime().Ticks} {scope}") { UseShellExecute = false }))
             {
                 if (updater == null) throw new InvalidOperationException("Updater did not start.");
                 _pending = true;

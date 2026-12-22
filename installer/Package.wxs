@@ -2,15 +2,23 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
      xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
 
-  <Package Name="RevitIntelligentChat for Revit $(var.RevitYear)"
+<?if $(var.PackageScope) = "perMachine" ?>
+<?define ProductName = "RevitIntelligentChat for Revit $(var.RevitYear) (all users)" ?>
+<?define RegistryRoot = "HKLM" ?>
+<?else ?>
+<?define ProductName = "RevitIntelligentChat for Revit $(var.RevitYear)" ?>
+<?define RegistryRoot = "HKCU" ?>
+<?endif ?>
+
+  <Package Name="$(var.ProductName)"
            Manufacturer="mahach666"
            Version="$(var.ProductVersion)"
            UpgradeCode="$(var.UpgradeCode)"
-           Scope="perUser"
+           Scope="$(var.PackageScope)"
            Compressed="yes">
 
     <MajorUpgrade AllowSameVersionUpgrades="yes"
-                  DowngradeErrorMessage="A newer version of RevitIntelligentChat for Revit $(var.RevitYear) is already installed." />
+                  DowngradeErrorMessage="A newer version of $(var.ProductName) is already installed." />
     <MediaTemplate EmbedCab="yes" />
     <!-- A newer add-in may bundle an older bridge. Schedule it before the old product removes its copy. -->
     <SetProperty Id="REINSTALLMODE" Value="dmus" Before="CostInitialize"
@@ -35,7 +43,7 @@
   </Package>
 
   <Fragment>
-    <StandardDirectory Id="AppDataFolder">
+    <StandardDirectory Id="$(var.RootFolder)">
       <Directory Id="AUTODESKFOLDER" Name="Autodesk">
         <Directory Id="REVITFOLDER" Name="Revit">
           <Directory Id="ADDINSFOLDER" Name="Addins">
@@ -44,7 +52,7 @@
                 <File Id="AddinManifestFile"
                       Source="$(var.PublishDir)\RevitIntelligentChat.addin"
                       Name="RevitIntelligentChat.addin" />
-                <RegistryValue Root="HKCU"
+                <RegistryValue Root="$(var.RegistryRoot)"
                                Key="Software\mahach666\RevitIntelligentChat\$(var.RevitYear)"
                                Name="AddinManifest" Type="integer" Value="1" />
                 <RemoveFolder Id="RemoveYearFolder" Directory="YEARFOLDER" On="uninstall" />
@@ -54,7 +62,7 @@
                   <File Id="PluginDllFile"
                         Source="$(var.PublishDir)\RevitIntelligentChat.dll"
                         Name="RevitIntelligentChat.dll" />
-                  <RegistryValue Root="HKCU"
+                  <RegistryValue Root="$(var.RegistryRoot)"
                                  Key="Software\mahach666\RevitIntelligentChat\$(var.RevitYear)"
                                  Name="PluginDll" Type="integer" Value="1" />
                   <RemoveFolder Id="RemoveInstallFolder" Directory="INSTALLFOLDER" On="uninstall" />
@@ -63,7 +71,7 @@
                   <File Id="PluginPdbFile"
                         Source="$(var.PublishDir)\RevitIntelligentChat.pdb"
                         Name="RevitIntelligentChat.pdb" />
-                  <RegistryValue Root="HKCU"
+                  <RegistryValue Root="$(var.RegistryRoot)"
                                  Key="Software\mahach666\RevitIntelligentChat\$(var.RevitYear)"
                                  Name="PluginPdb" Type="integer" Value="1" />
                 </Component>
@@ -72,7 +80,7 @@
                   <File Id="PluginDepsJsonFile"
                         Source="$(var.PublishDir)\RevitIntelligentChat.deps.json"
                         Name="RevitIntelligentChat.deps.json" />
-                  <RegistryValue Root="HKCU"
+                  <RegistryValue Root="$(var.RegistryRoot)"
                                  Key="Software\mahach666\RevitIntelligentChat\$(var.RevitYear)"
                                  Name="PluginDepsJson" Type="integer" Value="1" />
                 </Component>
@@ -80,7 +88,7 @@
                   <File Id="PluginRuntimeConfigFile"
                         Source="$(var.PublishDir)\RevitIntelligentChat.runtimeconfig.json"
                         Name="RevitIntelligentChat.runtimeconfig.json" />
-                  <RegistryValue Root="HKCU"
+                  <RegistryValue Root="$(var.RegistryRoot)"
                                  Key="Software\mahach666\RevitIntelligentChat\$(var.RevitYear)"
                                  Name="PluginRuntimeConfig" Type="integer" Value="1" />
                 </Component>
@@ -90,7 +98,7 @@
                     <File Id="BridgeExeFile"
                           Source="$(var.PublishDir)\bridge\nic-bridge.exe"
                           Name="nic-bridge.exe" />
-                    <RegistryValue Root="HKCU"
+                    <RegistryValue Root="$(var.RegistryRoot)"
                                    Key="Software\mahach666\RevitIntelligentChat\$(var.RevitYear)"
                                    Name="BridgeExe" Type="integer" Value="1" />
                     <RemoveFolder Id="RemoveBridgeFolder" Directory="BRIDGEFOLDER" On="uninstall" />
@@ -99,7 +107,7 @@
                     <File Id="BridgeExeConfigFile"
                           Source="$(var.PublishDir)\bridge\nic-bridge.exe.config"
                           Name="nic-bridge.exe.config" />
-                    <RegistryValue Root="HKCU"
+                    <RegistryValue Root="$(var.RegistryRoot)"
                                    Key="Software\mahach666\RevitIntelligentChat\$(var.RevitYear)"
                                    Name="BridgeExeConfig" Type="integer" Value="1" />
                   </Component>
@@ -107,7 +115,7 @@
                     <File Id="BridgeNewtonsoftJsonFile"
                           Source="$(var.PublishDir)\bridge\Newtonsoft.Json.dll"
                           Name="Newtonsoft.Json.dll" />
-                    <RegistryValue Root="HKCU"
+                    <RegistryValue Root="$(var.RegistryRoot)"
                                    Key="Software\mahach666\RevitIntelligentChat\$(var.RevitYear)"
                                    Name="BridgeNewtonsoftJson" Type="integer" Value="1" />
                   </Component>

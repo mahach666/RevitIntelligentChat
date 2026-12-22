@@ -7,6 +7,7 @@ using System.Security.Cryptography;
 using System.Threading;
 using System.Windows.Forms;
 using System.Xml.Linq;
+using RevitIntelligentChat.Core.Updates;
 
 namespace RevitIntelligentChat.Updater
 {
@@ -19,14 +20,17 @@ namespace RevitIntelligentChat.Updater
         [STAThread]
         private static int Main(string[] args)
         {
-            bool verify = args.Length == 5 && args[0] == "--verify";
+            bool verify = args.Length == 6 && args[0] == "--verify";
             try
             {
-                if (!verify && args.Length != 6) return 2;
+                if (!verify && args.Length != 7) return 2;
+                var scope = args[args.Length - 1];
+                if (scope != "user" && scope != "machine") return 2;
+                bool allUsers = scope == "machine";
                 int year = int.Parse(args[1]);
                 var target = Version.Parse(args[2]);
                 if (year < 2020 || year > 2027 || target.Build < 0 || target.Revision >= 0) return 2;
-                var name = $"RevitIntelligentChat-{target}-R{year % 100:D2}.msi";
+                var name = RevitInstall.PackageName(target, year, allUsers);
                 var path = verify ? Path.GetFullPath(args[4]) : Path.Combine(AppDomain.CurrentDomain.BaseDirectory, name);
                 if (Path.GetFileName(path) != name) return 2;
                 using (var gate = new Mutex(false, "Local\\RevitIntelligentChat.Update." + year))
@@ -37,7 +41,7 @@ namespace RevitIntelligentChat.Updater
                         using (var sha = SHA256.Create())
                             if (!string.Equals(BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", ""), args[3], StringComparison.OrdinalIgnoreCase))
                                 throw new InvalidDataException("Invalid installer checksum.");
-                        VerifyPackage(path, year, target);
+                        VerifyPackage(path, year, target, allUsers);
                         if (verify) return 0;
 
                         var current = Version.Parse(args[4]);
@@ -48,8 +52,7 @@ namespace RevitIntelligentChat.Updater
                                 parent.StartTime.ToUniversalTime().Ticks != long.Parse(args[5])) return 2;
                             parent.WaitForExit();
                         }
-                        var dll = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                            "Autodesk", "Revit", "Addins", year.ToString(), "RevitIntelligentChat", "RevitIntelligentChat.dll");
+                        var dll = RevitInstall.PluginPath(year, allUsers);
                         if (!File.Exists(dll) || AssemblyName.GetAssemblyName(dll).Version != current) return 3;
                         using (var self = Process.GetCurrentProcess())
                             foreach (var instance in Process.GetProcessesByName("Revit"))
@@ -76,7 +79,7 @@ namespace RevitIntelligentChat.Updater
             }
         }
 
-        private static void VerifyPackage(string path, int year, Version target)
+        private static void VerifyPackage(string path, int year, Version target, bool allUsers)
         {
             dynamic wi = Activator.CreateInstance(Type.GetTypeFromProgID("WindowsInstaller.Installer", true));
             dynamic db = wi.OpenDatabase(path, 0);
@@ -94,9 +97,9 @@ namespace RevitIntelligentChat.Updater
             query.Close();
             using (var xml = typeof(Program).Assembly.GetManifestResourceStream("Installer.xml"))
             {
-                var family = XDocument.Load(xml).Descendants("UpgradeCode")
+                var family = XDocument.Load(xml).Descendants(allUsers ? "MachineUpgradeCode" : "UpgradeCode")
                     .Single(x => (string)x.Attribute("Condition") == $"'$(RevitYear)' == '{year}'").Value;
-                if (product != "RevitIntelligentChat for Revit " + year || version != target.ToString() ||
+                if (product != RevitInstall.ProductName(year, allUsers) || version != target.ToString() ||
                     !Guid.TryParse(upgrade, out var actual) || actual != Guid.Parse(family))
                     throw new InvalidDataException("The installer does not match the approved Revit version or product.");
             }

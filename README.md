@@ -2,7 +2,7 @@
 
 An AI agent for Autodesk Revit as a dockable panel: it sees the active model, searches and reads elements, changes parameters, and creates views, sheets, schedules, and engineering elements. Every change is shown in a confirmation card and executed in a single Revit transaction with result verification.
 
-The shared chat comes from `NetIntelligentChat.Sources` `0.1.15`, while the Revit layer (tools, Revit API gateway, profile, and localization) is implemented in this repository. Knowledge base integration is supported through NetIntelligentChat MCP extensions (EzRag).
+The shared chat comes from `NetIntelligentChat.Sources` `0.1.16`, while the Revit layer (tools, Revit API gateway, profile, and localization) is implemented in this repository. Knowledge base integration is supported through NetIntelligentChat MCP extensions (EzRag).
 
 [![CI](https://github.com/mahach666/RevitIntelligentChat/actions/workflows/ci.yml/badge.svg)](https://github.com/mahach666/RevitIntelligentChat/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/mahach666/RevitIntelligentChat)](https://github.com/mahach666/RevitIntelligentChat/releases)
@@ -25,6 +25,20 @@ Documentation: https://mahach666.github.io/RevitIntelligentChat/
 - All Revit API operations run on the Revit UI thread via `ExternalEvent`.
 - The EzRag knowledge base is connected in chat settings: **Settings → Extensions → Add a knowledge base…** (`localhost:8765` address and the key from the Connect tab of the EzRag server).
 - Multi-language build for Revit 2020–2027 from a single project.
+
+## Files, goals and desktop control
+
+Use these features with the built-in agent and your model API key. No external ACP agent is required. A provider such as OpenCode Go can supply the model API without running the OpenCode application.
+
+Use the paperclip, drop files onto the chat or copy files in Explorer and paste them with Ctrl+V. Screenshots can also be pasted. For long lists use Paperclip → Paste file paths… and enter full paths one per line or enclosed in double quotes. Windows can truncate a list typed into its Browse dialog at 259 characters. Review the list and remove unwanted items before sending. Sending shares selected content with the configured agent and potentially its model provider. It grants no folder access. The local transcript records filenames. Answers and tool outputs can quote file contents.
+
+Each message can include up to six files or PDF pages, 60,000 extracted characters and 24 MiB of encoded images. Each input file must also fit in 24 MiB. Use UTF-8 or BOM-marked text, CSV, JSON, code, PNG, JPEG or BMP. For a multipage PDF select a page or a range such as `2-4`. Windows renders the selected pages. PdfPig extracts the text layer and Windows OCR tries to read scans and screenshots. OCR depends on installed languages. Check dimensions against the original. A text-only model cannot inspect linework. If a file is marked image only, choose an image-capable provider and agent. Reattach files after reopening a chat.
+
+When file tools are enabled, the agent can also use `fs_read` for images and, in hosts with Windows PDF support, one PDF page at a time. Use `offset` as the page number starting at 1. Folder permissions and the configured file size limit still apply. Attach selected pages directly for larger documents.
+
+Start with the flag or `/goal Check the door schedule`. Use `/goal status`, `/goal pause`, `/goal resume` or `/goal clear`. A run allows up to five agent turns, continuing only on an explicit continuation signal from the agent. Esc pauses the run. An error, a declined request or missing continuation stops automatic progress. Opening history never restarts a task. Completion is reported by the model.
+
+For optional desktop control install [DeskDive](https://github.com/lymvista/DeskDive) separately. In Settings → Extensions select DeskDive and locate `deskdive.exe`. Enable the preset and allow local MCP programs only if intended. It runs `deskdive mcp` over stdio. Every call requires confirmation, including observations. Screenshots may expose other windows to the model.
 
 ## Repository Structure
 

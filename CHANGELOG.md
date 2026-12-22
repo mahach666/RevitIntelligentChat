@@ -7,6 +7,9 @@
 - Added opt-in GitHub release checks for MSI installations. The add-in verifies the installer for the active Revit year and waits for Revit to exit before starting Windows Installer.
 - Added a second MSI for every Revit version, `-AllUsers`, which installs the add-in for all users of the computer and needs administrator rights. The MSI without this suffix still installs for the current user without them.
 - Fixed the black chat pane when Revit restores it at startup. The pane now shows a hint in the Revit theme, and the chat opens there once a model is active.
+- The settings window no longer blocks Revit and cannot be minimized out of sight.
+- Added a button that hides the chat list in a narrow pane.
+- Added an icon to the ribbon button.
 
 ## 0.4.0 - 2026-12-22
 

@@ -33,6 +33,8 @@ namespace RevitIntelligentChat.Plugin.Entry
             {
                 ToolTip = RevitUiText.ButtonToolTip(languageCode),
                 LongDescription = RevitUiText.ButtonDescription(languageCode),
+                LargeImage = RevitRibbonIcon.Create(32),
+                Image = RevitRibbonIcon.Create(16),
             };
             _button = panel.AddItem(button) as PushButton;
         }

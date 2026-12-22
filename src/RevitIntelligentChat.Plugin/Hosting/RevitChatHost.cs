@@ -52,6 +52,9 @@ namespace RevitIntelligentChat.Plugin.Hosting
                         Equals(_current._document, document) &&
                         _current._documentPath == path && _current._documentTitle == title)
                         return;
+                    // Recreating the chat would close the settings window and lose what was typed there. The next Idling after it closes gets here again.
+                    if (_current?.Chat.SettingsOpen == true)
+                        return;
 
                     var wasOpen = _current?._surface.IsOpen(_current.Chat.Title) == true;
                     var previous = _current;

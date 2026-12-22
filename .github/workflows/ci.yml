@@ -27,6 +27,25 @@ jobs:
             8.0.x
             10.0.x
 
+      # Temporary until NetIntelligentChat 0.1.17 is available on NuGet.
+      - uses: actions/checkout@v7
+        with:
+          repository: mahach666/NetIntelligentChat
+          ref: 3ff61b54171e81b9b236aebc4d87b81bf442477e
+          path: .nic-src
+          persist-credentials: false
+
+      - name: Pack NetIntelligentChat 0.1.17 for this build
+        shell: pwsh
+        run: |
+          $feed = Join-Path $env:RUNNER_TEMP 'nic-feed'
+          foreach ($project in 'Core', 'Wpf', 'Sources', 'Parquet') {
+            dotnet pack ".nic-src/src/NetIntelligentChat.$project" -c Release -o $feed --nologo
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          "RestoreAdditionalProjectSources=$feed" >> $env:GITHUB_ENV
+          "NUGET_PACKAGES=$env:RUNNER_TEMP/host-packages" >> $env:GITHUB_ENV
+
       - name: Run tests
         run: dotnet test tests\RevitIntelligentChat.Core.Tests\RevitIntelligentChat.Core.Tests.csproj -c Release --nologo
 
@@ -63,6 +82,25 @@ jobs:
           dotnet-version: |
             8.0.x
             10.0.x
+
+      # Temporary until NetIntelligentChat 0.1.17 is available on NuGet.
+      - uses: actions/checkout@v7
+        with:
+          repository: mahach666/NetIntelligentChat
+          ref: 3ff61b54171e81b9b236aebc4d87b81bf442477e
+          path: .nic-src
+          persist-credentials: false
+
+      - name: Pack NetIntelligentChat 0.1.17 for this build
+        shell: pwsh
+        run: |
+          $feed = Join-Path $env:RUNNER_TEMP 'nic-feed'
+          foreach ($project in 'Core', 'Wpf', 'Sources', 'Parquet') {
+            dotnet pack ".nic-src/src/NetIntelligentChat.$project" -c Release -o $feed --nologo
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          "RestoreAdditionalProjectSources=$feed" >> $env:GITHUB_ENV
+          "NUGET_PACKAGES=$env:RUNNER_TEMP/host-packages" >> $env:GITHUB_ENV
 
       - name: Build plugin
         run: dotnet build src\RevitIntelligentChat.Plugin\RevitIntelligentChat.Plugin.csproj -c "${{ matrix.config }}" --nologo

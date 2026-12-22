@@ -15,12 +15,29 @@
     <UpgradeCode Condition="'$(RevitYear)' == '2025'">4C202716-7DB8-4950-A8ED-8D4CA8E2799A</UpgradeCode>
     <UpgradeCode Condition="'$(RevitYear)' == '2026'">5720AB0D-F78A-433F-9333-FF0496572917</UpgradeCode>
     <UpgradeCode Condition="'$(RevitYear)' == '2027'">0B0B542A-4F99-4D6A-87F2-568172E46AFD</UpgradeCode>
+    <!-- The all-users package is a separate product family: Windows Installer does not upgrade across installation scopes. -->
+    <MachineUpgradeCode Condition="'$(RevitYear)' == '2020'">D7A8DC36-97DE-4D3B-996F-C54F616B0606</MachineUpgradeCode>
+    <MachineUpgradeCode Condition="'$(RevitYear)' == '2021'">52F4D736-008F-4BFA-9B4A-B905E1EA256F</MachineUpgradeCode>
+    <MachineUpgradeCode Condition="'$(RevitYear)' == '2022'">D00E3E9E-9E83-42D1-A813-C93E2799335B</MachineUpgradeCode>
+    <MachineUpgradeCode Condition="'$(RevitYear)' == '2023'">98E26619-7FDE-41ED-A797-3983CA9D60E8</MachineUpgradeCode>
+    <MachineUpgradeCode Condition="'$(RevitYear)' == '2024'">070E0CC4-F071-4283-B0AE-81DBD827D069</MachineUpgradeCode>
+    <MachineUpgradeCode Condition="'$(RevitYear)' == '2025'">0EC0A9EE-1649-44E4-AAB5-06E42733A2C1</MachineUpgradeCode>
+    <MachineUpgradeCode Condition="'$(RevitYear)' == '2026'">7BB3A7BC-57A7-4E55-B18D-41C2405788E0</MachineUpgradeCode>
+    <MachineUpgradeCode Condition="'$(RevitYear)' == '2027'">59F1081C-2709-4BBE-B92C-AFAF675661B4</MachineUpgradeCode>
+    <UpgradeCode Condition="'$(InstallScope)' == 'machine'">$(MachineUpgradeCode)</UpgradeCode>
+    <PackageScope>perUser</PackageScope>
+    <PackageScope Condition="'$(InstallScope)' == 'machine'">perMachine</PackageScope>
+    <!-- Revit 2027 reads all-users manifests from Program Files and ignores ProgramData. -->
+    <RootFolder>AppDataFolder</RootFolder>
+    <RootFolder Condition="'$(InstallScope)' == 'machine'">CommonAppDataFolder</RootFolder>
+    <RootFolder Condition="'$(InstallScope)' == 'machine' And '$(RevitYear)' &gt;= '2027'">ProgramFiles64Folder</RootFolder>
     <Modern Condition="'$(RevitYear)' == '2025' Or '$(RevitYear)' == '2026' Or '$(RevitYear)' == '2027'">true</Modern>
     <Modern Condition="'$(Modern)' == ''">false</Modern>
     <OutputName>RevitIntelligentChat-$(ProductVersion)-$(RevitShort)</OutputName>
+    <OutputName Condition="'$(InstallScope)' == 'machine'">$(OutputName)-AllUsers</OutputName>
     <Platform>x64</Platform>
     <SuppressIces>ICE38;ICE61;ICE64;ICE91</SuppressIces>
-    <DefineConstants>RevitYear=$(RevitYear);ProductVersion=$(ProductVersion);PublishDir=$(PublishDir);UpgradeCode=$(UpgradeCode);LicenseRtf=$(LicenseRtf);Modern=$(Modern)</DefineConstants>
+    <DefineConstants>RevitYear=$(RevitYear);ProductVersion=$(ProductVersion);PublishDir=$(PublishDir);UpgradeCode=$(UpgradeCode);LicenseRtf=$(LicenseRtf);Modern=$(Modern);PackageScope=$(PackageScope);RootFolder=$(RootFolder)</DefineConstants>
   </PropertyGroup>
 
   <ItemGroup>
@@ -28,6 +45,7 @@
   </ItemGroup>
 
   <Target Name="CheckPluginBuild" BeforeTargets="CoreCompile">
+    <Error Condition="'$(InstallScope)' != 'user' And '$(InstallScope)' != 'machine'" Text="InstallScope must be user or machine, not $(InstallScope)." />
     <Error Condition="!Exists('$(PublishDir)\RevitIntelligentChat.dll')" Text="RevitIntelligentChat.dll was not found in $(PublishDir). Build the R$(RevitYear.Substring(2,2)) configuration first." />
     <Error Condition="!Exists('$(PublishDir)\RevitIntelligentChat.addin')" Text="RevitIntelligentChat.addin was not found in $(PublishDir)." />
   </Target>

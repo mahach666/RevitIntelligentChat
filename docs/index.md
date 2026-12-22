@@ -18,7 +18,7 @@ The add-in builds for **Revit 2020-2027** from a single project on top of `NetIn
 - **UI thread safety**: all Revit API calls run on the Revit UI thread through `ExternalEvent`; most writes run in a single transaction (some multi-step tools use several transactions or a transaction group) with rollback on errors, collected warnings, and result verification.
 - **EzRag knowledge base**: connect a RAG server in chat settings through MCP extensions (**Settings → Extensions → Add a knowledge base…**).
 - **External MCP for other agents** (Code Mode `search`/`execute`): an opt-in loopback HTTP endpoint (**Settings → Extensions → External MCP**, off by default, `http://127.0.0.1:37500/mcp`) exposes the same 175 tools to external MCP clients under the chat's access mode and confirmation cards; when enabled it starts with Revit without opening the chat panel. Loopback is not authentication: any local process can call read tools while it is on (see [security.md](security.md)).
-- **Multi-version builds**: Revit 2020–2027 (`net48`, `net8.0-windows`, `net10.0-windows`) and per-user WiX MSI installers.
+- **Multi-version builds**: Revit 2020–2027 (`net48`, `net8.0-windows`, `net10.0-windows`) and WiX MSI installers for the current user or for all users.
 
 ## Where to go next
 

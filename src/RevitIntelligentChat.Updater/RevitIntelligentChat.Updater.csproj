@@ -6,6 +6,7 @@
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="..\RevitIntelligentChat.Core\Updates\RevitInstall.cs" Link="RevitInstall.cs" />
     <Reference Include="Microsoft.CSharp" />
     <Reference Include="System.Windows.Forms" />
     <EmbeddedResource Include="..\..\installer\RevitIntelligentChat.Installer.wixproj" LogicalName="Installer.xml" />

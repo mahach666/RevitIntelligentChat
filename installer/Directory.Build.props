@@ -1,7 +1,9 @@
 <Project>
   <PropertyGroup>
     <RevitYear Condition="'$(RevitYear)' == ''">2025</RevitYear>
-    <BaseIntermediateOutputPath>obj\$(RevitYear)\</BaseIntermediateOutputPath>
-    <IntermediateOutputPath>obj\$(RevitYear)\$(Configuration)\</IntermediateOutputPath>
+    <!-- user: the current user, no administrator rights. machine: all users, administrator rights. -->
+    <InstallScope Condition="'$(InstallScope)' == ''">user</InstallScope>
+    <BaseIntermediateOutputPath>obj\$(RevitYear)-$(InstallScope)\</BaseIntermediateOutputPath>
+    <IntermediateOutputPath>obj\$(RevitYear)-$(InstallScope)\$(Configuration)\</IntermediateOutputPath>
   </PropertyGroup>
 </Project>

@@ -30,7 +30,7 @@ Documentation: https://mahach666.github.io/RevitIntelligentChat/
 
 Open **Settings → Updates** in the chat. Choose **Check for updates** or enable checks when opening the chat. Automatic checks are off by default. Set `REVITINTELLIGENTCHAT_UPDATE=off` before starting Revit to disable both options.
 
-The updater requires a per-user MSI installation. It selects the stable GitHub release for the running Revit year, such as `RevitIntelligentChat-X.Y.Z-R22.msi` for Revit 2022. Each installed year is updated separately. To start using this feature from 0.4.0, first install a version containing the updater manually.
+The updater requires an MSI installation. It selects the stable GitHub release for the running Revit year and the installed package, such as `RevitIntelligentChat-X.Y.Z-R22.msi` for Revit 2022, or `RevitIntelligentChat-X.Y.Z-R22-AllUsers.msi` when the add-in is installed for all users. Windows then asks for administrator rights. Each installed year is updated separately. To start using this feature from 0.4.0, first install a version containing the updater manually.
 
 After confirmation the add-in downloads the installer to `%LOCALAPPDATA%\RevitIntelligentChat\Updates` and checks its size, SHA-256, product, version and year-specific MSI family. **Save your work and close all sessions of that Revit year yourself.** A helper waits for the current process to exit, checks the installed version and other sessions, then opens [Windows Installer](https://learn.microsoft.com/en-us/windows/win32/msi/standard-installer-command-line-options) interactively with `/norestart`. If another session is still open, close it and request the update again.
 
@@ -75,14 +75,24 @@ A Debug build is automatically installed into the user profile:
 
 ### MSI installer (WiX)
 
-Each Revit version has its own per-user MSI package built with WiX Toolset (the WiX SDK and UI extension are restored from NuGet; no separate WiX installation is needed). Build the plugin Release configuration first, then the installer:
+Each Revit version has two MSI packages built with WiX Toolset (the WiX SDK and UI extension are restored from NuGet; no separate WiX installation is needed): one for the current user and one for all users of the computer. Build the plugin Release configuration first, then the installer:
 
 ```powershell
 dotnet build src\RevitIntelligentChat.Plugin\RevitIntelligentChat.Plugin.csproj -c "Release R22"
 dotnet build installer\RevitIntelligentChat.Installer.wixproj -c Release -p:RevitYear=2022 -p:ProductVersion=0.4.0
+dotnet build installer\RevitIntelligentChat.Installer.wixproj -c Release -p:RevitYear=2022 -p:ProductVersion=0.4.0 -p:InstallScope=machine
 ```
 
-Output: `installer\bin\x64\Release\RevitIntelligentChat-<version>-R22.msi`. The MSI installs for the current user without administrator rights into `%APPDATA%\Autodesk\Revit\Addins\<year>` (the `.addin` manifest and the `RevitIntelligentChat` folder with the DLL, PDB, `bridge\` and, for Revit 2025+, `deps.json`/`runtimeconfig.json`). Silent install and uninstall:
+The packages are written to `installer\bin\x64\Release`:
+
+| Package | Installs for | Administrator rights | Folder |
+|---|---|---|---|
+| `RevitIntelligentChat-<version>-R22.msi` | Current user | No | `%APPDATA%\Autodesk\Revit\Addins\<year>` |
+| `RevitIntelligentChat-<version>-R22-AllUsers.msi` | All users | Yes | `%ProgramData%\Autodesk\Revit\Addins\<year>`, for Revit 2027 `%ProgramFiles%\Autodesk\Revit\Addins\2027` |
+
+Install one of them. If both are installed, Revit [ignores the all-users manifest](https://help.autodesk.com/view/RVT/2027/ENU/?guid=Revit_API_Revit_API_Developers_Guide_Introduction_Add_In_Integration_Add_in_Registration_html) and loads the copy of the current user. Settings, keys and chats are always stored per user.
+
+Each package contains (the `.addin` manifest and the `RevitIntelligentChat` folder with the DLL, PDB, `bridge\` and, for Revit 2025+, `deps.json`/`runtimeconfig.json`). Silent install and uninstall (run the `-AllUsers` package from an elevated prompt):
 
 ```powershell
 msiexec /i RevitIntelligentChat-0.4.0-R22.msi /qn
@@ -93,8 +103,8 @@ Ready-to-install MSI files are attached to [GitHub Releases](https://github.com/
 
 ## CI/CD and Documentation Site
 
-- `.github/workflows/ci.yml` — runs the Core tests and builds the plugin and MSI for every Revit version (2020–2027) on pushes and pull requests.
-- `.github/workflows/release.yml` — triggered by `v*` tags or manually; builds all eight MSI packages and publishes a GitHub Release with them.
+- `.github/workflows/ci.yml` — runs the Core tests and builds the plugin and both MSI packages for every Revit version (2020–2027), then installs and removes them, on pushes and pull requests.
+- `.github/workflows/release.yml` — triggered by `v*` tags or manually; builds all 16 MSI packages (two for each Revit version) and publishes a GitHub Release with them.
 - `.github/workflows/docs.yml` — builds `docs/` with DocFX (`docfx.json`, `.config/dotnet-tools.json`) and deploys it to GitHub Pages: **https://mahach666.github.io/RevitIntelligentChat/**.
 
 ## Quick Start

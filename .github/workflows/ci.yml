@@ -27,6 +27,34 @@ jobs:
             8.0.x
             10.0.x
 
+      # Test the unpublished packages from mahach666/NetIntelligentChat#35 on this PR only.
+      - uses: actions/checkout@v7
+        if: github.head_ref == 'codex/chat-attachments-goals-deskdive'
+        with:
+          repository: mahach666/NetIntelligentChat
+          ref: a2ed302ab5bb7c54efdc3002cbcf1d7da77405f1
+          path: .nic
+          persist-credentials: false
+
+      - name: Pack NetIntelligentChat 0.1.16 for integration tests
+        if: github.head_ref == 'codex/chat-attachments-goals-deskdive'
+        shell: pwsh
+        run: |
+          foreach ($project in 'Core', 'Sources', 'Parquet') {
+            dotnet pack ".nic/src/NetIntelligentChat.$project" -c Release -o "$env:RUNNER_TEMP/nic-feed"
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+          "RestoreAdditionalProjectSources=$env:RUNNER_TEMP/nic-feed" >> $env:GITHUB_ENV
+          "NUGET_PACKAGES=$env:RUNNER_TEMP/nic-packages" >> $env:GITHUB_ENV
+
+      - uses: actions/upload-artifact@v7
+        if: github.head_ref == 'codex/chat-attachments-goals-deskdive'
+        with:
+          name: nic-feed
+          path: ${{ runner.temp }}/nic-feed/*.nupkg
+          if-no-files-found: error
+          retention-days: 3
+
       - name: Run tests
         run: dotnet test tests\RevitIntelligentChat.Core.Tests\RevitIntelligentChat.Core.Tests.csproj -c Release --nologo
 
@@ -63,6 +91,16 @@ jobs:
           dotnet-version: |
             8.0.x
             10.0.x
+
+      - uses: actions/download-artifact@v8
+        if: github.head_ref == 'codex/chat-attachments-goals-deskdive'
+        with:
+          name: nic-feed
+          path: ${{ runner.temp }}/nic-feed
+
+      - name: Use the same packages as the core tests
+        if: github.head_ref == 'codex/chat-attachments-goals-deskdive'
+        run: '"RestoreAdditionalProjectSources=$env:RUNNER_TEMP/nic-feed" >> $env:GITHUB_ENV'
 
       - name: Build plugin
         run: dotnet build src\RevitIntelligentChat.Plugin\RevitIntelligentChat.Plugin.csproj -c "${{ matrix.config }}" --nologo

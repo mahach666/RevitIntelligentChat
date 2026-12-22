@@ -12,6 +12,9 @@
     <MajorUpgrade AllowSameVersionUpgrades="yes"
                   DowngradeErrorMessage="A newer version of RevitIntelligentChat for Revit $(var.RevitYear) is already installed." />
     <MediaTemplate EmbedCab="yes" />
+    <!-- A newer add-in may bundle an older bridge. Schedule it before the old product removes its copy. -->
+    <SetProperty Id="REINSTALLMODE" Value="dmus" Before="CostInitialize"
+                 Condition="WIX_UPGRADE_DETECTED AND NOT REINSTALLMODE" />
 
     <ui:WixUI Id="WixUI_Minimal" />
     <WixVariable Id="WixUILicenseRtf" Value="$(var.LicenseRtf)" />

@@ -1,0 +1,154 @@
+<Project>
+
+  <!--
+    .NET Framework gives an add-in one AppDomain shared with Revit and every other add-in. Revit 2020-2024 ships an old
+    System.Runtime.CompilerServices.Unsafe, and an AssemblyResolve handler of another add-in can answer our request with it:
+    Jint then fails with "MissingMethodException: Unsafe.IsNullRef".
+    The libraries we embed are therefore renamed to RevitIntelligentChat.<name> before compilation. The references between them
+    are updated, and the add-in compiles against the renamed copies, so no other assembly in the process can match.
+    Newtonsoft.Json is not a copy-local reference and keeps its name (see Hosting/NewtonsoftCompat.cs).
+  -->
+  <PropertyGroup>
+    <IsolatedLibraryPrefix>RevitIntelligentChat.</IsolatedLibraryPrefix>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Build tool only: ExcludeAssets keeps it out of the compilation and the output. -->
+    <PackageReference Include="Mono.Cecil" Version="0.11.6" PrivateAssets="all" ExcludeAssets="all" GeneratePathProperty="true" />
+  </ItemGroup>
+
+  <UsingTask TaskName="IsolateLibraries" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
+    <Task>
+      <Reference Include="$(PkgMono_Cecil)\lib\netstandard2.0\Mono.Cecil.dll" />
+      <Reference Include="netstandard" />
+      <Code Type="Class" Language="cs"><![CDATA[
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using Microsoft.Build.Framework;
+using Microsoft.Build.Utilities;
+using Mono.Cecil;
+
+public class IsolateLibraries : Task
+{
+    [Required] public ITaskItem[] References { get; set; }
+    [Required] public ITaskItem[] CopyLocal { get; set; }
+    [Required] public string Prefix { get; set; }
+    [Required] public string OutputDirectory { get; set; }
+    [Output] public ITaskItem[] IsolatedReferences { get; set; }
+    [Output] public ITaskItem[] IsolatedCopyLocal { get; set; }
+
+    public override bool Execute()
+    {
+        var libraries = CopyLocal
+            .Where(i => string.Equals(Path.GetExtension(i.ItemSpec), ".dll", StringComparison.OrdinalIgnoreCase))
+            .ToDictionary(i => Path.GetFileNameWithoutExtension(i.ItemSpec), i => i.ItemSpec, StringComparer.OrdinalIgnoreCase);
+        var isolated = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        Directory.CreateDirectory(OutputDirectory);
+        var parameters = new ReaderParameters { AssemblyResolver = new Resolver(References.Concat(CopyLocal), Prefix) };
+
+        foreach (var library in libraries)
+        {
+            using (var module = ModuleDefinition.ReadModule(new MemoryStream(File.ReadAllBytes(library.Value)), parameters))
+            {
+                var name = module.Assembly.Name;
+                if (!string.Equals(name.Name, library.Key, StringComparison.OrdinalIgnoreCase))
+                    Log.LogError("{0}: the assembly name '{1}' differs from the file name.", library.Value, name.Name);
+                if ((module.Attributes & ModuleAttributes.ILOnly) == 0)
+                    Log.LogError("{0}: mixed-mode assemblies cannot be renamed.", library.Value);
+                foreach (var friend in module.Assembly.CustomAttributes
+                    .Where(a => a.AttributeType.FullName == "System.Runtime.CompilerServices.InternalsVisibleToAttribute")
+                    .Select(a => ((string)a.ConstructorArguments[0].Value).Split(',')[0].Trim())
+                    .Where(libraries.ContainsKey))
+                    Log.LogError("{0} exposes internals to {1}; renaming would break that access.", library.Key, friend);
+
+                name.Name = Prefix + name.Name;
+                name.PublicKey = null;
+                module.Attributes &= ~ModuleAttributes.StrongNameSigned;
+                foreach (var reference in module.AssemblyReferences.Where(r => libraries.ContainsKey(r.Name)))
+                {
+                    reference.Name = Prefix + reference.Name;
+                    reference.PublicKeyToken = null;
+                }
+
+                var output = new MemoryStream();
+                module.Write(output);
+                var bytes = output.ToArray();
+                var path = Path.GetFullPath(Path.Combine(OutputDirectory, Prefix + library.Key + ".dll"));
+                // An unchanged file keeps its timestamp, so incremental builds do not recompile the add-in.
+                if (!File.Exists(path) || !File.ReadAllBytes(path).SequenceEqual(bytes))
+                    File.WriteAllBytes(path, bytes);
+                isolated[library.Key] = path;
+            }
+        }
+
+        Func<ITaskItem, ITaskItem> swap = item =>
+        {
+            string path;
+            if (!string.Equals(Path.GetExtension(item.ItemSpec), ".dll", StringComparison.OrdinalIgnoreCase)
+                || !isolated.TryGetValue(Path.GetFileNameWithoutExtension(item.ItemSpec), out path))
+                return item;
+            var copy = new TaskItem(path);
+            item.CopyMetadataTo(copy);
+            return copy;
+        };
+        IsolatedReferences = References.Select(swap).ToArray();
+        IsolatedCopyLocal = CopyLocal.Select(swap).ToArray();
+        return !Log.HasLoggedErrors;
+    }
+
+    // Cecil resolves enum types to write their constants. Use the references of the project, not the assemblies of the build tool.
+    private sealed class Resolver : IAssemblyResolver
+    {
+        private readonly Dictionary<string, string> _paths = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, AssemblyDefinition> _loaded = new Dictionary<string, AssemblyDefinition>(StringComparer.OrdinalIgnoreCase);
+        private readonly string _prefix;
+
+        public Resolver(IEnumerable<ITaskItem> items, string prefix)
+        {
+            _prefix = prefix;
+            foreach (var item in items.Where(i => string.Equals(Path.GetExtension(i.ItemSpec), ".dll", StringComparison.OrdinalIgnoreCase)))
+                _paths[Path.GetFileNameWithoutExtension(item.ItemSpec)] = item.ItemSpec;
+        }
+
+        public AssemblyDefinition Resolve(AssemblyNameReference name)
+        {
+            return Resolve(name, new ReaderParameters());
+        }
+
+        public AssemblyDefinition Resolve(AssemblyNameReference name, ReaderParameters parameters)
+        {
+            // References in the module being written already carry the prefix.
+            var simple = name.Name.StartsWith(_prefix, StringComparison.Ordinal) ? name.Name.Substring(_prefix.Length) : name.Name;
+            AssemblyDefinition assembly;
+            if (_loaded.TryGetValue(simple, out assembly))
+                return assembly;
+            string path;
+            if (!_paths.TryGetValue(simple, out path))
+                throw new AssemblyResolutionException(name);
+            return _loaded[simple] = AssemblyDefinition.ReadAssembly(new MemoryStream(File.ReadAllBytes(path)), new ReaderParameters { AssemblyResolver = this });
+        }
+
+        public void Dispose() { }
+    }
+}
+      ]]></Code>
+    </Task>
+  </UsingTask>
+
+  <!-- After ResolveReferences, not ResolveAssemblyReferences: the netstandard facades join ReferencePath in between. -->
+  <Target Name="IsolateEmbeddedLibraries" AfterTargets="ResolveReferences">
+    <IsolateLibraries References="@(ReferencePath)" CopyLocal="@(ReferenceCopyLocalPaths)" Prefix="$(IsolatedLibraryPrefix)" OutputDirectory="$(IntermediateOutputPath)isolated">
+      <Output TaskParameter="IsolatedReferences" ItemName="_IsolatedReference" />
+      <Output TaskParameter="IsolatedCopyLocal" ItemName="_IsolatedCopyLocal" />
+    </IsolateLibraries>
+    <ItemGroup>
+      <ReferencePath Remove="@(ReferencePath)" />
+      <ReferencePath Include="@(_IsolatedReference)" />
+      <ReferenceCopyLocalPaths Remove="@(ReferenceCopyLocalPaths)" />
+      <ReferenceCopyLocalPaths Include="@(_IsolatedCopyLocal)" />
+    </ItemGroup>
+  </Target>
+
+</Project>

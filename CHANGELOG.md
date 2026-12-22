@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fixed `MissingMethodException: Unsafe.IsNullRef` on Revit 2020–2024 when another add-in supplies an older `System.Runtime.CompilerServices.Unsafe`: every Code Mode call failed. The embedded libraries now have their own assembly names and cannot be replaced by versions from Revit or other add-ins.
+
 ## 0.4.0 - 2026-12-22
 
 - Attach files to the built-in chat using the paperclip, drag and drop or Ctrl+V. Use **Paste file paths…** for long paths and lists.

@@ -58,6 +58,9 @@ jobs:
       - name: Run tests
         run: dotnet test tests\RevitIntelligentChat.Core.Tests\RevitIntelligentChat.Core.Tests.csproj -c Release --nologo
 
+      - name: Run library isolation tests on .NET Framework
+        run: dotnet test tests\RevitIntelligentChat.Isolation.Tests\RevitIntelligentChat.Isolation.Tests.csproj -c Release --nologo
+
   build:
     name: Build Revit ${{ matrix.year }} and MSI
     needs: [meta, test]

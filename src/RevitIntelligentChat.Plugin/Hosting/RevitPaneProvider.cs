@@ -13,10 +13,20 @@ namespace RevitIntelligentChat.Plugin.Hosting
         public static RevitPaneProvider Current { get; private set; }
 
         public Grid Root { get; } = new Grid();
+        private bool _restorePending;
 
         public RevitPaneProvider()
         {
             Current = this;
+            // Revit can restore a visible pane from the previous session without running the ribbon command.
+            Root.IsVisibleChanged += (sender, args) => _restorePending = Root.IsVisible;
+        }
+
+        public bool TakeRestoreRequest()
+        {
+            if (!_restorePending) return false;
+            _restorePending = false;
+            return Root.IsVisible && Root.Children.Count == 0;
         }
 
         public void SetupDockablePane(DockablePaneProviderData data)

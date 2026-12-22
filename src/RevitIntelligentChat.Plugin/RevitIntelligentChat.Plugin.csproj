@@ -105,6 +105,10 @@
 
   <ItemGroup>
     <!-- The Revit tools core sources are compiled into the module assembly. -->
+    <ProjectReference Include="..\RevitIntelligentChat.Updater\RevitIntelligentChat.Updater.csproj"
+                      ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" Private="false" />
+    <EmbeddedResource Include="..\RevitIntelligentChat.Updater\bin\$(Configuration)\RevitIntelligentChat.Updater.exe"
+                      LogicalName="RevitIntelligentChat.Updater.exe" />
     <Compile Include="..\RevitIntelligentChat.Core\**\*.cs" Exclude="..\RevitIntelligentChat.Core\obj\**;..\RevitIntelligentChat.Core\bin\**" LinkBase="RevitCore" />
   </ItemGroup>
 

@@ -103,8 +103,10 @@ namespace RevitIntelligentChat.Plugin.Hosting
                 : new ChatContext(title ?? "Revit model", string.IsNullOrWhiteSpace(path) ? "Model is not saved to a file" : path);
 
             var builder = new ChatHostBuilder(RevitProfile.Create(RevitLanguage.Current(uiApp)), ui)
+                .Updates(new RevitUpdates(uiApp.Application.VersionNumber).CheckAsync)
                 .Context(context)
                 .Surface(_surface)
+                .SettingsOwner(uiApp.MainWindowHandle)
                 .HostTheme(RevitTheme.PrefersDark)
                 .HostLanguage(() => RevitLanguage.Current(uiApp))
                 .Tools(services => new RevitCodeModeToolProvider(new RevitTools(

@@ -82,6 +82,10 @@ jobs:
       - name: Build MSI installer
         run: dotnet build installer\RevitIntelligentChat.Installer.wixproj -c Release -p:RevitYear=${{ matrix.year }} -p:ProductVersion=${{ steps.version.outputs.version }} --nologo
 
+      - name: Verify embedded updater and MSI
+        shell: pwsh
+        run: ./tests/Test-RevitUpdate.ps1 -Year ${{ matrix.year }} -Version '${{ steps.version.outputs.version }}'
+
       - name: Upload MSI artifact
         uses: actions/upload-artifact@v7
         with:

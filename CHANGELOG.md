@@ -4,6 +4,7 @@
 
 - Fixed upgrades that could leave out nic-bridge.exe when the new add-in bundles an older bridge.
 - Added opt-in GitHub release checks for per-user MSI installations. The add-in verifies the installer for the active Revit year and waits for Revit to exit before starting Windows Installer.
+- Fixed the black chat pane when Revit restores it at startup. The pane now shows a hint in the Revit theme, and the chat opens there once a model is active.
 
 ## 0.4.0 - 2026-12-22
 

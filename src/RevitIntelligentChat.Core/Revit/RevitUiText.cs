@@ -21,6 +21,12 @@ namespace RevitIntelligentChat.Core.Revit
                 ? "Агент работает с активной моделью Revit: находит элементы, читает и меняет параметры, создаёт виды, листы и таблицы — только после вашего подтверждения."
                 : "The agent works with the active Revit model: finds elements, reads and changes parameters, creates views, sheets and schedules — only after your confirmation.";
 
+        /// <summary>Shown in the pane until the chat is opened there.</summary>
+        public static string EmptyPane(string languageCode) =>
+            IsRussian(languageCode)
+                ? "Откройте модель, чтобы начать чат. Если он не появится, нажмите «Чат с ИИ» на ленте."
+                : "Open a model to start the chat. If it does not appear, click \"Chat with AI\" on the ribbon.";
+
         public static bool IsRussian(string languageCode) =>
             LanguageCodes.FromCulture(languageCode) == LanguageCodes.Russian;
     }

@@ -2,6 +2,7 @@ using System;
 using System.Windows;
 using System.Windows.Controls;
 using Autodesk.Revit.UI;
+using RevitIntelligentChat.Core.Revit;
 
 namespace RevitIntelligentChat.Plugin.Hosting
 {
@@ -12,11 +13,14 @@ namespace RevitIntelligentChat.Plugin.Hosting
 
         public static RevitPaneProvider Current { get; private set; }
 
-        public Grid Root { get; } = new Grid();
+        /// <summary>Where the chat view goes; empty until the chat is opened.</summary>
+        public Grid Root => _view.Chat;
+        private readonly RevitPaneView _view;
         private bool _restorePending;
 
-        public RevitPaneProvider()
+        public RevitPaneProvider(string languageCode)
         {
+            _view = new RevitPaneView(RevitUiText.EmptyPane(languageCode), RevitTheme.PrefersDark);
             Current = this;
             // Revit can restore a visible pane from the previous session without running the ribbon command.
             Root.IsVisibleChanged += (sender, args) => _restorePending = Root.IsVisible;
@@ -31,7 +35,7 @@ namespace RevitIntelligentChat.Plugin.Hosting
 
         public void SetupDockablePane(DockablePaneProviderData data)
         {
-            data.FrameworkElement = Root;
+            data.FrameworkElement = _view;
             data.InitialState = new DockablePaneState
             {
                 DockPosition = DockPosition.Right,

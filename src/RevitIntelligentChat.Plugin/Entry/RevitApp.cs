@@ -24,7 +24,7 @@ namespace RevitIntelligentChat.Plugin.Entry
             var language = RevitLanguage.Current(application);
             try
             {
-                application.RegisterDockablePane(RevitPaneProvider.PaneId, RevitUiText.ChatTitle(language), new RevitPaneProvider());
+                application.RegisterDockablePane(RevitPaneProvider.PaneId, RevitUiText.ChatTitle(language), new RevitPaneProvider(language));
             }
             catch (Exception ex)
             {

@@ -2,7 +2,7 @@
 
 An AI agent for Autodesk Revit as a dockable panel: it sees the active model, searches and reads elements, changes parameters, and creates views, sheets, schedules, and engineering elements. Every change is shown in a confirmation card and executed in a single Revit transaction with result verification.
 
-The shared chat comes from `NetIntelligentChat.Sources` `0.1.16`, while the Revit layer (tools, Revit API gateway, profile, and localization) is implemented in this repository. Knowledge base integration is supported through NetIntelligentChat MCP extensions (EzRag).
+The shared chat comes from `NetIntelligentChat.Sources` `0.1.17`, while the Revit layer (tools, Revit API gateway, profile, and localization) is implemented in this repository. Knowledge base integration is supported through NetIntelligentChat MCP extensions (EzRag).
 
 [![CI](https://github.com/mahach666/RevitIntelligentChat/actions/workflows/ci.yml/badge.svg)](https://github.com/mahach666/RevitIntelligentChat/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/mahach666/RevitIntelligentChat)](https://github.com/mahach666/RevitIntelligentChat/releases)
@@ -25,6 +25,14 @@ Documentation: https://mahach666.github.io/RevitIntelligentChat/
 - All Revit API operations run on the Revit UI thread via `ExternalEvent`.
 - The EzRag knowledge base is connected in chat settings: **Settings → Extensions → Add a knowledge base…** (`localhost:8765` address and the key from the Connect tab of the EzRag server).
 - Multi-language build for Revit 2020–2027 from a single project.
+
+## Updating the add-in
+
+Open **Settings → Updates** in the chat. Choose **Check for updates** or enable checks when opening the chat. Automatic checks are off by default. Set `REVITINTELLIGENTCHAT_UPDATE=off` before starting Revit to disable both options.
+
+The updater requires a per-user MSI installation. It selects the stable GitHub release for the running Revit year, such as `RevitIntelligentChat-X.Y.Z-R22.msi` for Revit 2022. Each installed year is updated separately. To start using this feature from 0.4.0, first install a version containing the updater manually.
+
+After confirmation the add-in downloads the installer to `%LOCALAPPDATA%\RevitIntelligentChat\Updates` and checks its size, SHA-256, product, version and year-specific MSI family. **Save your work and close all sessions of that Revit year yourself.** A helper waits for the current process to exit, checks the installed version and other sessions, then opens [Windows Installer](https://learn.microsoft.com/en-us/windows/win32/msi/standard-installer-command-line-options) interactively with `/norestart`. If another session is still open, close it and request the update again.
 
 ## Files, goals and desktop control
 

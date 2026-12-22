@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Fixed upgrades that could leave out nic-bridge.exe when the new add-in bundles an older bridge.
+- Added opt-in GitHub release checks for per-user MSI installations. The add-in verifies the installer for the active Revit year and waits for Revit to exit before starting Windows Installer.
+
 ## 0.4.0 - 2026-12-22
 
 - Attach files to the built-in chat using the paperclip, drag and drop or Ctrl+V. Use **Paste file paths…** for long paths and lists.

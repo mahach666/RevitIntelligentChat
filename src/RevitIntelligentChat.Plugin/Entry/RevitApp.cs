@@ -59,8 +59,19 @@ namespace RevitIntelligentChat.Plugin.Entry
 
         private static void RefreshChatContext(object sender, IdlingEventArgs args)
         {
-            if (RevitChatHost.Current != null && sender is UIApplication uiApp)
+            if (!(sender is UIApplication uiApp)) return;
+            var restore = uiApp.ActiveUIDocument != null && RevitPaneProvider.Current?.TakeRestoreRequest() == true;
+            if (!restore && RevitChatHost.Current == null) return;
+            try
+            {
                 RevitChatHost.EnsureStarted(uiApp);
+                if (restore && RevitPaneProvider.Current.Root.Children.Count == 0)
+                    RevitChatHost.Current?.OpenChat();
+            }
+            catch (Exception ex)
+            {
+                WriteFailure("refresh-pane", ex);
+            }
         }
 
         /// <summary>

@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Runs the built net48 add-in on .NET Framework next to an old Unsafe, as in Revit 2020-2024. Windows only. -->
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <PlatformTarget>x64</PlatformTarget>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <RootNamespace>RevitIntelligentChat.Isolation.Tests</RootNamespace>
+    <PluginProject>$(MSBuildThisFileDirectory)..\..\src\RevitIntelligentChat.Plugin\RevitIntelligentChat.Plugin.csproj</PluginProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+    <PackageDownload Include="System.Runtime.CompilerServices.Unsafe" Version="[4.5.3]" />
+  </ItemGroup>
+
+  <!-- A separate build, not a ProjectReference: restore ignores SetConfiguration and would resolve the add-in for net8.0. -->
+  <Target Name="BuildPlugin" AfterTargets="Build">
+    <Exec Command="&quot;$(DOTNET_HOST_PATH)&quot; build &quot;$(PluginProject)&quot; -c &quot;Release R22&quot; --nologo -v q -clp:ErrorsOnly" />
+    <Copy SourceFiles="$(MSBuildThisFileDirectory)..\..\src\RevitIntelligentChat.Plugin\bin\Release\2022\RevitIntelligentChat.dll" DestinationFolder="$(OutDir)plugin" />
+    <Copy SourceFiles="$(NuGetPackageRoot)system.runtime.compilerservices.unsafe\4.5.3\lib\net461\System.Runtime.CompilerServices.Unsafe.dll" DestinationFolder="$(OutDir)host" />
+  </Target>
+
+</Project>

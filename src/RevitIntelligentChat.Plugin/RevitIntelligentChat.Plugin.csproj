@@ -135,6 +135,8 @@
     <EmbeddedResource Include="$(PkgNewtonsoft_Json)\lib\netstandard2.0\Newtonsoft.Json.dll" LogicalName="RevitIntelligentChat.Libs.Newtonsoft.Json.dll" />
   </ItemGroup>
 
+  <Import Project="..\Build\IsolateLibraries.targets" Condition="'$(TargetFramework)' == 'net48'" />
+
   <!-- Other libraries that NuGet copies alongside (ProtectedData on .NET 8+) are embedded too: no path to them is needed. -->
   <Target Name="EmbedLibraries" BeforeTargets="AssignTargetPaths;GenerateAdditionalSources" DependsOnTargets="ResolveReferences">
     <ItemGroup>

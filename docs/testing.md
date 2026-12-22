@@ -1,5 +1,13 @@
 # Testing and Verification
 
+## Library Isolation Tests
+
+`tests/RevitIntelligentChat.Isolation.Tests` (xUnit, `net48`, Windows only) builds the Release R22 add-in and runs its embedded libraries next to an old `Unsafe` and a competing `AssemblyResolve` handler:
+
+```powershell
+dotnet test tests\RevitIntelligentChat.Isolation.Tests\RevitIntelligentChat.Isolation.Tests.csproj -c Release
+```
+
 ## Core Automated Tests
 
 `tests/RevitIntelligentChat.Core.Tests` (xUnit, `net10.0`), run:

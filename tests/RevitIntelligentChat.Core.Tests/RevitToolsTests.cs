@@ -1101,6 +1101,9 @@ namespace RevitIntelligentChat.Core.Tests
             Assert.Equal("Chat with AI", RevitUiText.ChatTitle(null));
             Assert.Contains("ИИ", RevitUiText.ButtonToolTip("ru"));
             Assert.Contains("Revit", RevitUiText.ButtonDescription("en"));
+            // The hint names the ribbon button, so it must match its caption.
+            Assert.Contains(RevitUiText.ChatTitle("ru"), RevitUiText.EmptyPane("ru"));
+            Assert.Contains(RevitUiText.ChatTitle("en"), RevitUiText.EmptyPane("en"));
             Assert.Equal("Чат с ИИ", RevitProfile.Create("ru-RU").Title);
             Assert.Equal("Chat with AI", RevitProfile.Create("en-US").Title);
         }

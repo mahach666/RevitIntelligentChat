@@ -5,6 +5,7 @@
 - Fixed `MissingMethodException: Unsafe.IsNullRef` on Revit 2020–2024 when another add-in supplies an older `System.Runtime.CompilerServices.Unsafe`: every Code Mode call failed. The embedded libraries now have their own assembly names and cannot be replaced by versions from Revit or other add-ins.
 - Fixed upgrades that could leave out nic-bridge.exe when the new add-in bundles an older bridge.
 - Added opt-in GitHub release checks for per-user MSI installations. The add-in verifies the installer for the active Revit year and waits for Revit to exit before starting Windows Installer.
+- Fixed the black chat pane when Revit restores it at startup. The pane now shows a hint in the Revit theme, and the chat opens there once a model is active.
 
 ## 0.4.0 - 2026-12-22
 

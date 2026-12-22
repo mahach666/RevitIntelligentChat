@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+Added chat attachments via picker, drop and paste, optional Windows PDF and OCR support, bounded chat goals and an opt-in DeskDive MCP preset.
+
 ## 0.3.1 - 2026-12-22
 
 - Updated Snappier from 1.1.6 to 1.3.3 in the core and Revit add-in to resolve NuGet warning NU1903.

@@ -157,16 +157,22 @@ namespace RevitIntelligentChat.Plugin.Revit
             if (!new[] { "auto", "increaseAlongFlow", "decreaseAlongFlow", "off" }.Contains(policy)) throw new ToolFailure("Unknown flowPolicy.");
             var requestedDomain = Str(args, "domain", "auto") ?? "auto";
             if (!new[] { "auto", "duct", "pipe" }.Contains(requestedDomain)) throw new ToolFailure("domain must be auto, duct or pipe.");
-            var available = manager.Connectors.Cast<Connector>().Where(c => c.Domain == Domain.DomainHvac || c.Domain == Domain.DomainPiping).ToList();
+            var available = manager.Connectors.Cast<Connector>().Where(c => SizePhysical(c, Domain.DomainHvac) || SizePhysical(c, Domain.DomainPiping)).ToList();
             var domains = available.Select(c => c.Domain).Distinct().ToList();
             if (domains.Count == 0) throw new ToolFailure("The element has no HVAC or piping connector.");
             if (requestedDomain == "auto" && domains.Count > 1) throw new ToolFailure("The starting element has HVAC and piping connectors; specify domain=duct or domain=pipe.");
             var domain = requestedDomain == "duct" ? Domain.DomainHvac : requestedDomain == "pipe" ? Domain.DomainPiping : domains[0];
             if (!domains.Contains(domain)) throw new ToolFailure("The starting element has no connector in the requested domain.");
+            // A multi-port equipment seed does not identify one physical circuit.
+            // Starting on a connected duct/pipe isolates the intended circuit.
+            if (MepNetworkSizeRules.IsAmbiguousEquipmentSeed(SizeBoundary(start), available.Count(c => c.Domain == domain)))
+                throw new ToolFailure("Starting equipment has several physical connectors in this domain. Start at a duct, pipe or fitting on the intended circuit.");
             string systemName = null, classification = null;
             try
             {
-                var system = available.Where(c => c.Domain == domain).Select(c => { try { return c.MEPSystem; } catch (Exception) { return null; } }).FirstOrDefault(s => s != null);
+                var systems = available.Where(c => c.Domain == domain).Select(c => { try { return c.MEPSystem; } catch (Exception) { return null; } })
+                    .Where(s => s != null).GroupBy(s => IdValue(s.Id)).Select(g => g.First()).ToList();
+                var system = systems.Count == 1 ? systems[0] : null;
                 systemName = system?.Name;
                 if (system is MechanicalSystem ms) classification = ms.SystemType.ToString();
                 else if (system is PipingSystem ps) classification = ps.SystemType.ToString();

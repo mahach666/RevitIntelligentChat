@@ -48,6 +48,13 @@ namespace RevitIntelligentChat.Core.Tests
             Assert.Null(MepNetworkSizeRules.LocalReversal(100, 0, 400, 5));
         }
 
+        [Theory]
+        [InlineData(true, 1, false)]
+        [InlineData(true, 2, true)]
+        [InlineData(false, 3, false)]
+        public void MultiPortEquipmentSeedMustNotMixCircuits(bool equipment, int ports, bool ambiguous) =>
+            Assert.Equal(ambiguous, MepNetworkSizeRules.IsAmbiguousEquipmentSeed(equipment, ports));
+
         [Fact]
         public void DirectionRuleHandlesSupplyReturnAndUnknownWithoutGuessing()
         {

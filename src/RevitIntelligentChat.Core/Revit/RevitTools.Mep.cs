@@ -297,7 +297,7 @@ namespace RevitIntelligentChat.Core.Revit
                 }));
 
             yield return GatewayRead(g, "check_mep_network_sizes",
-                "Audit the physically connected duct or pipe network starting at elementId. Checks tees and taps for a branch larger than the run, oversized tees behind reducers, isolated narrowing/widening, unexpected changes along known flow, disconnected ends and connector size/gap mismatches. Supports round, rectangular and flat oval sections. Does not resize elements. Classification and flow direction can be unknown; nearby equipment/accessories are reported as exceptions, not silently ignored. Inspect skipped, truncated and limitations.",
+                "Audit the physically connected duct or pipe network starting at elementId. Checks tees and taps for a branch larger than the run, oversized tees behind reducers, isolated narrowing/widening, unexpected changes along known flow, disconnected ends and connector size/gap mismatches. Supports round, rectangular and flat oval sections. Does not resize elements. Classification and flow direction can be unknown; nearby equipment/accessories are reported as exceptions, not silently ignored. Inspect skipped, truncated and limitations. For equipment with multiple connectors in one domain, start on a duct, pipe or fitting on the intended circuit.",
                 ToolArgs.Schema(new JObject
                 {
                     ["elementId"] = Int("Id of a duct, pipe, fitting or connected MEP component in the network"),

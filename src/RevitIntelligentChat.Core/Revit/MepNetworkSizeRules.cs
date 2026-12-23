@@ -30,6 +30,10 @@ namespace RevitIntelligentChat.Core.Revit
             return 0;
         }
 
+        // Equipment with several ports in the selected domain can contain separate circuits.
+        public static bool IsAmbiguousEquipmentSeed(bool equipmentBoundary, int domainPortCount) =>
+            equipmentBoundary && domainPortCount > 1;
+
         public static bool Larger(double a, double b, double tolerancePercent) =>
             a > 0 && b > 0 && a > b * (1 + Math.Max(0, tolerancePercent) / 100.0);
 

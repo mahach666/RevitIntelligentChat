@@ -14,6 +14,21 @@ namespace RevitIntelligentChat.Plugin.Revit
 {
     internal sealed partial class RevitGateway
     {
+        private static ElementId LinkedSpatialPhase(SpatialElement spatial)
+        {
+            foreach (var bip in new[] { BuiltInParameter.ROOM_PHASE_ID, BuiltInParameter.ROOM_PHASE })
+            {
+                var p = spatial.get_Parameter(bip);
+                if (p == null || p.StorageType != StorageType.ElementId) continue;
+                var id = p.AsElementId();
+                if (id != null && id != ElementId.InvalidElementId) return id;
+            }
+            var created = spatial.CreatedPhaseId;
+            if (created == null || created == ElementId.InvalidElementId)
+                throw new ToolFailure("Could not determine spatial element phase: " + IdValue(spatial.Id));
+            return created;
+        }
+
         private RevitWritePlan PrepareSpacesFromLinkedRooms(UIApplication app, JObject args)
         {
             var doc = RequireDoc(app);
@@ -41,7 +56,8 @@ namespace RevitIntelligentChat.Plugin.Revit
                 if (workset == null) throw new ToolFailure("Host workset not found: " + worksetName);
             }
             var existing = new FilteredElementCollector(doc).OfCategory(BuiltInCategory.OST_MEPSpaces)
-                .WhereElementIsNotElementType().OfType<Space>().Where(s => s.LevelId == level.Id).ToList();
+                .WhereElementIsNotElementType().OfType<Space>().Where(s => s.LevelId == level.Id &&
+                    LinkedSpatialPhase(s) == phase.Id).ToList();
             var items = new JArray();
             var selected = new List<Room>();
             foreach (var id in ids)
@@ -50,15 +66,15 @@ namespace RevitIntelligentChat.Plugin.Revit
                 var loc = room?.Location as LocationPoint;
                 if (room == null || loc == null || room.Area <= 0 || room.Level == null)
                     throw new ToolFailure("Linked room is unplaced or has no area: " + id);
-                if (Math.Abs(tr.OfPoint(new XYZ(0, 0, room.Level.Elevation)).Z - level.Elevation) > FromMm(3))
+                if (Math.Abs(tr.OfPoint(new XYZ(0, 0, room.Level.ProjectElevation)).Z - level.ProjectElevation) > FromMm(3))
                     throw new ToolFailure("Linked room and host level elevations differ: " + id);
                 var point = tr.OfPoint(loc.Point);
-                var testPoint = new XYZ(point.X, point.Y, level.Elevation + FromMm(100));
+                var testPoint = new XYZ(point.X, point.Y, level.ProjectElevation + FromMm(100));
                 if (!room.IsPointInRoom(tr.Inverse.OfPoint(testPoint))) throw new ToolFailure("Room location is not inside the room: " + id);
                 foreach (var prior in selected)
                 {
                     var priorPoint = ((LocationPoint)prior.Location).Point;
-                    var priorTest = new XYZ(priorPoint.X, priorPoint.Y, prior.Level.Elevation + FromMm(100));
+                    var priorTest = new XYZ(priorPoint.X, priorPoint.Y, prior.Level.ProjectElevation + FromMm(100));
                     if (prior.IsPointInRoom(tr.Inverse.OfPoint(testPoint)) || room.IsPointInRoom(priorTest))
                         throw new ToolFailure("Selected linked rooms overlap: " + IdValue(prior.Id) + " and " + id);
                 }
@@ -68,21 +84,21 @@ namespace RevitIntelligentChat.Plugin.Revit
                     var inside = space.IsPointInSpace(testPoint);
                     if (sloc != null)
                     {
-                        var sp = new XYZ(sloc.Point.X, sloc.Point.Y, level.Elevation + FromMm(100));
+                        var sp = new XYZ(sloc.Point.X, sloc.Point.Y, level.ProjectElevation + FromMm(100));
                         inside = inside || room.IsPointInRoom(tr.Inverse.OfPoint(sp)) ||
                             (Math.Abs(sp.X - point.X) < FromMm(1) && Math.Abs(sp.Y - point.Y) < FromMm(1));
                     }
                     if (inside) throw new ToolFailure("A host space already overlaps linked room " + id + ": " + IdValue(space.Id));
                 }
                 items.Add(new JObject { ["id"] = id, ["uniqueId"] = room.UniqueId, ["x"] = point.X, ["y"] = point.Y,
-                    ["area"] = room.Area, ["phase"] = IdValue(room.get_Parameter(BuiltInParameter.ROOM_PHASE)?.AsElementId() ?? ElementId.InvalidElementId), ["name"] = room.get_Parameter(BuiltInParameter.ROOM_NAME)?.AsString() ?? "" });
+                    ["area"] = room.Area, ["phase"] = IdValue(LinkedSpatialPhase(room)), ["name"] = room.get_Parameter(BuiltInParameter.ROOM_NAME)?.AsString() ?? "" });
                 selected.Add(room);
             }
             var arguments = (JObject)args.DeepClone();
             arguments.Remove("dryRun");
             var snapshot = new JObject { ["linkUniqueId"] = link.UniqueId, ["levelId"] = IdValue(level.Id),
                 ["phaseId"] = IdValue(phase.Id), ["phaseUniqueId"] = phase.UniqueId, ["levelUniqueId"] = level.UniqueId,
-                ["levelElevation"] = level.Elevation, ["workset"] = workset?.Name, ["worksetId"] = workset?.Id.IntegerValue,
+                ["levelElevation"] = level.ProjectElevation, ["workset"] = workset?.Name, ["worksetId"] = workset?.Id.IntegerValue,
                 ["transform"] = new JArray(tr.Origin.X, tr.Origin.Y, tr.Origin.Z, tr.BasisX.X, tr.BasisX.Y, tr.BasisX.Z,
                     tr.BasisY.X, tr.BasisY.Y, tr.BasisY.Z, tr.BasisZ.X, tr.BasisZ.Y, tr.BasisZ.Z), ["rooms"] = items };
             return Plan("Create spaces from linked rooms: " + items.Count,
@@ -127,6 +143,8 @@ namespace RevitIntelligentChat.Plugin.Revit
                 for (var i = 0; i < items.Count; i++)
                 {
                     var room = (JObject)items[i]; var space = made[i]; var area = (double)room["area"];
+                    if (LinkedSpatialPhase(space) != phase.Id)
+                        throw new ToolFailure("Host space was created in the wrong phase for linked room " + room["id"] + "; transaction rolled back.");
                     if (space.Area <= 0 || Math.Abs(space.Area - area) / area > 0.1)
                         throw new ToolFailure("Host space area differs by more than 10% for linked room " + room["id"] + "; transaction rolled back.");
                     created.Add(new JObject { ["linkedRoomId"] = room["id"].DeepClone(), ["spaceId"] = IdValue(space.Id),

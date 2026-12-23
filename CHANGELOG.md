@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Added `list_mep_types` for run and system types and `check_mep_network_sizes` to review duct/pipe size changes, branches, connector mismatches and coverage limits.
+- Added `create_mep_fittings` for explicit free connectors (including takeoffs) and `create_spaces_from_linked_rooms` for selected linked rooms with explicit host level/phase. Both require confirmation and recheck inputs before writing.
+
 ## 0.7.0 - 2026-12-23
 
 - Added DGN, DWF, DWFx, SAT, FBX, NWC, STL, OBJ and STEP to `export_document`. Use `list_export_setups` to discover saved DWG, DXF and DGN setups in a project and `dryRun` to preview the export.

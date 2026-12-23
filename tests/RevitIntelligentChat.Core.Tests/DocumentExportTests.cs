@@ -71,9 +71,9 @@ namespace RevitIntelligentChat.Core.Tests
 
         [Theory]
         [InlineData("pdf", "A1.pdf")]
-        [InlineData("dwf", "A1 - Sheet 1.dwf")]
-        [InlineData("dwfx", "A1 Sheet 1.dwfx")]
-        [InlineData("fbx", "A1 - 3D View.fbx")]
+        [InlineData("dwf", "A1-Sheet-A001-TitleSheet.dwf")]
+        [InlineData("dwfx", "A1-Sheet-A001-TitleSheet.dwfx")]
+        [InlineData("fbx", "A1.fbx")]
         public void PartialExportListsOnlyNewOrChangedPrimaryFiles(string format, string name)
         {
             var old = Write("A1 - Old." + format);
@@ -91,10 +91,10 @@ namespace RevitIntelligentChat.Core.Tests
         [Fact]
         public void FailedExportDistinguishesOverwrittenAndEmptyFiles()
         {
-            Write("A1 - Existing.dwf", "old");
+            Write("A1-Sheet-A001-TitleSheet.dwf", "old");
             var output = new ExportOutput(_folder, "A1", "dwf", 3);
-            var changed = Write("A1 - Existing.dwf", "replacement");
-            var empty = Write("A1 - Empty.dwf", "");
+            var changed = Write("A1-Sheet-A001-TitleSheet.dwf", "replacement");
+            var empty = Write("A1-Sheet-A101-SitePlan.dwf", "");
             var failure = Assert.Throws<ToolFailure>(() => output.Verify(false));
             Assert.Contains(changed, failure.Message);
             Assert.Contains(empty + " (empty)", failure.Message);
@@ -139,22 +139,41 @@ namespace RevitIntelligentChat.Core.Tests
             Assert.Throws<ToolFailure>(() => output.Verify(true));
         }
 
+        [Theory]
+        [InlineData("dwg", "A1-Sheet - A001 - Title Sheet.dwg")]
+        [InlineData("dxf", "A1-Floor Plan - Level 1.dxf")]
+        [InlineData("dwf", "A1-Sheet-A001-TitleSheet.dwf")]
+        [InlineData("dwfx", "A1-Sheet-A001-TitleSheet.dwfx")]
+        [InlineData("sat", "A1 - 3D View - Solar Analysis.sat")]
+        [InlineData("fbx", "A1.fbx")]
+        public void RevitSetNamesRespectPrefixAndIgnoreStaleOrEmptyFiles(string format, string name)
+        {
+            Write("A1-Old." + format);
+            var output = new ExportOutput(_folder, "A1", format, 2);
+            Write("A10-Sheet." + format);
+            Write("A1-Empty." + format, "");
+            Write("A1-Sheet.log");
+            Assert.Throws<ToolFailure>(() => output.Verify(true));
+            Assert.Equal(Write(name), Assert.Single(output.Verify(true)));
+        }
+
         [Fact]
-        public void CadSetUsesPrefixBoundaryAndSkipsSidecars()
+        public void SheetSetIncludesSeparateDrawingsOfItsViews()
         {
             var output = new ExportOutput(_folder, "A1", "dwg", 2);
-            var first = Write("A1 - Sheet 1.dwg");
-            var second = Write("A1 Floor Plan Level 2.DWG");
-            Write("A10 Floor Plan Level 1.dwg");
-            Write("A1 - Sheet 1.txt");
-            Assert.Equal(new[] { first, second }, output.Verify(true));
+            var first = Write("A1-Sheet - A001 - Title Sheet.dwg");
+            var second = Write("A1-Sheet - A101 - Site Plan.dwg");
+            var view = Write("A1-Sheet - A101 - Site Plan-Floor Plan - Site.DWG");
+            Write("A1-Sheet - A101 - Site Plan.txt");
+            Assert.Equal(new[] { first, view, second }, output.Verify(true));
         }
 
         [Fact]
         public void ImageMustMatchSelectedView()
         {
-            var output = new ExportOutput(_folder, "A1", "image", 1, "Floor Plan - Level 1");
+            var output = new ExportOutput(_folder, "A1", "image", 1, " - Floor Plan - Level 1");
             Write("A1.png");
+            Write("A1 -  - Floor Plan - Level 1.png");
             Write("A1 - Floor Plan - Level 10.png");
             Write("A10 - Floor Plan - Level 1.png");
             var path = Write("A1 - Floor Plan - Level 1.png");

@@ -183,7 +183,7 @@ namespace RevitIntelligentChat.Core.Tests
                 gateway.OnApply = (_, _) =>
                 {
                     var output = new ExportOutput(dir.FullName, "Plans", "dwf", 2);
-                    File.WriteAllText(Path.Combine(dir.FullName, "Plans - A1.dwf"), "partial");
+                    File.WriteAllText(Path.Combine(dir.FullName, "Plans-Sheet-A001-TitleSheet.dwf"), "partial");
                     output.Verify(false);
                     return new JObject();
                 };
@@ -192,7 +192,7 @@ namespace RevitIntelligentChat.Core.Tests
                 var code = new JObject { ["code"] = "async () => await tools.export_document(" + args + ")" };
                 var result = await new RevitCodeModeToolProvider(tools).CallAsync("execute", code, CancellationToken.None);
                 Assert.True(result.IsError);
-                Assert.Contains("Plans - A1.dwf", result.Text);
+                Assert.Contains("Plans-Sheet-A001-TitleSheet.dwf", result.Text);
             }
             finally
             {

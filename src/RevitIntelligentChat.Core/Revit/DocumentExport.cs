@@ -51,14 +51,16 @@ namespace RevitIntelligentChat.Core.Revit
 
             var stem = Path.GetFileNameWithoutExtension(file);
             if (!string.IsNullOrEmpty(_imageView))
-                return string.Equals(stem, _name + " - " + _imageView, StringComparison.OrdinalIgnoreCase) ||
-                       string.Equals(stem, _name + " " + _imageView, StringComparison.OrdinalIgnoreCase);
+                // GetFileName includes the localized separator.
+                return string.Equals(stem, _name + _imageView, StringComparison.OrdinalIgnoreCase);
 
             if (string.Equals(stem, _name, StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(file, _name, StringComparison.OrdinalIgnoreCase)) return true;
 
-            // For sets Revit appends a space and a localized view/sheet label to the prefix.
-            return _multiple && stem.StartsWith(_name + " ", StringComparison.OrdinalIgnoreCase);
+            // Revit 2023 uses "A1-Sheet..." for drawings and "A1 - 3D View..." for SAT.
+            // Include DWGs of views written alongside their sheets, but never match A10 for A1.
+            return _multiple && (stem.StartsWith(_name + "-", StringComparison.OrdinalIgnoreCase) ||
+                                 stem.StartsWith(_name + " ", StringComparison.OrdinalIgnoreCase));
         }
 
         private Dictionary<string, (long Size, DateTime Modified)> Snapshot()

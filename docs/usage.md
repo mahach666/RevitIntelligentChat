@@ -115,7 +115,7 @@ Use `export_document` with a writable folder and a base name without an extensio
 
 Preview with `dryRun: true`. For an actual export, the chat always asks for confirmation. IFC and gbXML export the model and reject view or sheet IDs. NWC requires the installed exporter. See the [tool catalog](tools.md) for view and version requirements.
 
-The result lists new or changed non-empty primary files. If Revit reports a partial failure, the error lists detected output paths. Check those files before retrying. Revit rolls back temporary model changes for IFC, DWF and DWFx. Files on disk remain.
+The result lists new or changed non-empty primary files, including separate view drawings written with a DWG sheet set. If Revit reports a partial failure, the error lists detected output paths. Check those files before retrying. Revit rolls back temporary model changes for IFC, DWF and DWFx. Files on disk remain.
 
 ## EzRag Knowledge Base
 

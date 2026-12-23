@@ -61,8 +61,8 @@ namespace RevitIntelligentChat.Core.Revit
             ["List, add, unload, pin and remove Revit and CAD links, read shared coordinates, clean imported CAD. Changes are confirmed with a card."] =
                 "Список, добавление, выгрузка, закрепление и удаление связей Revit и CAD, общие координаты, очистка импортированного CAD. Изменения подтверждаются карточкой.",
             ["Document and files: open, save, synchronize, export, purge, worksets"] = "Документ и файлы: открытие, сохранение, синхронизация, экспорт, очистка, рабочие наборы",
-            ["Open, save, save as, close and synchronize the model; export PDF, DWG, DXF, IFC, gbXML and images; purge unused content; manage worksets. Files are written only to folders allowed to the chat; every action is always confirmed with a card."] =
-                "Открытие, сохранение, сохранение как, закрытие и синхронизация модели; экспорт PDF, DWG, DXF, IFC, gbXML и изображений; очистка неиспользуемого; управление рабочими наборами. Файлы пишутся только в папки, разрешённые чату; каждое действие всегда подтверждается карточкой.",
+            ["Open, save, save as, close and synchronize the model; export PDF, DWG, DXF, DGN, DWF, DWFx, SAT, FBX, NWC, STL, OBJ, STEP, IFC, gbXML, PNG; purge unused content; manage worksets. Files are written only to folders allowed to the chat; write actions always require confirmation."] =
+                "Открытие, сохранение, сохранение как, закрытие и синхронизация модели; экспорт PDF, DWG, DXF, DGN, DWF, DWFx, SAT, FBX, NWC, STL, OBJ, STEP, IFC, gbXML, PNG; очистка неиспользуемого; управление рабочими наборами. Файлы пишутся только в папки, разрешённые чату; операции записи всегда требуют подтверждения.",
         };
     }
 }

@@ -146,6 +146,110 @@ namespace RevitIntelligentChat.Core.Tests
         }
 
         [Fact]
+        public void Catalog_ExportSchemaMatchesPromptAndBothGroupHints()
+        {
+            var (tools, _, _, _) = Create();
+            var setups = tools.AllTools.Single(t => t.Name == "list_export_setups");
+            Assert.True(setups.ReadOnly);
+            Assert.Equal(RevitToolGroups.Documents, tools.GroupOf(setups.Name));
+            var export = tools.AllTools.Single(t => t.Name == "export_document");
+            Assert.False(export.ReadOnly);
+            Assert.True(RevitTools.AlwaysAsksConfirmation(export.Name));
+            var props = export.InputSchema["properties"];
+            Assert.Equal("string", (string)props["exportSetup"]["type"]);
+            Assert.Equal("boolean", (string)props["dryRun"]["type"]);
+            var formats = new[] { "pdf", "dwg", "dxf", "dgn", "dwf", "dwfx", "sat", "fbx", "nwc", "stl", "obj", "step", "ifc", "gbxml", "image" };
+            Assert.Equal(formats.OrderBy(f => f), props["format"]["enum"].Values<string>().OrderBy(f => f));
+            var hint = RevitToolGroups.Declared.Single(g => g.Id == RevitToolGroups.Documents).Hint;
+            // The active language can already have localized the group hint.
+            var translation = RevitRussian.Entries.Single(pair => pair.Key == hint || pair.Value == hint);
+            foreach (var format in formats)
+            {
+                var name = format == "image" ? "PNG" : format;
+                Assert.Contains(name, RevitPrompt.System, StringComparison.OrdinalIgnoreCase);
+                Assert.Contains(name, translation.Key, StringComparison.OrdinalIgnoreCase);
+                Assert.Contains(name, translation.Value, StringComparison.OrdinalIgnoreCase);
+            }
+        }
+
+        [Fact]
+        public async Task CodeMode_PreservesFileNamesOnPartialExportFailure()
+        {
+            var dir = Directory.CreateTempSubdirectory("ric-partial-export-");
+            try
+            {
+                var policy = new FolderPolicy(new[] { new FolderGrant { Path = dir.FullName, Write = true } });
+                var (tools, gateway, _, _) = Create(filePolicy: () => policy);
+                gateway.OnApply = (_, _) =>
+                {
+                    var output = new ExportOutput(dir.FullName, "Plans", "dwf", 2);
+                    File.WriteAllText(Path.Combine(dir.FullName, "Plans-Sheet-A001-TitleSheet.dwf"), "partial");
+                    output.Verify(false);
+                    return new JObject();
+                };
+                var args = new JObject { ["format"] = "dwf", ["folder"] = dir.FullName, ["fileName"] = "Plans",
+                    ["viewIds"] = new JArray(1, 2) };
+                var code = new JObject { ["code"] = "async () => await tools.export_document(" + args + ")" };
+                var result = await new RevitCodeModeToolProvider(tools).CallAsync("execute", code, CancellationToken.None);
+                Assert.True(result.IsError);
+                Assert.Contains("Plans-Sheet-A001-TitleSheet.dwf", result.Text);
+            }
+            finally
+            {
+                dir.Delete(true);
+            }
+        }
+
+        [Fact]
+        public async Task CodeMode_ExportChecksFolderAndRequiresConfirmationEvenInAutoMode()
+        {
+            var dir = Directory.CreateTempSubdirectory("ric-export-policy-");
+            try
+            {
+                var policy = new FolderPolicy(new[] { new FolderGrant { Path = dir.FullName, Write = true } });
+                var (tools, gateway, confirmations, mode) = Create(filePolicy: () => policy);
+                var codeMode = new RevitCodeModeToolProvider(tools);
+                mode.Set(AccessLevel.Auto);
+
+                Task<McpToolResult> Execute(string script) => codeMode.CallAsync("execute",
+                    new JObject { ["code"] = "async () => await tools." + script }, CancellationToken.None);
+
+                var read = await Execute("list_export_setups({})");
+                Assert.False(read.IsError, read.Text);
+                Assert.Equal("list_export_setups", Assert.Single(gateway.ReadCalls));
+
+                var args = new JObject { ["folder"] = dir.Parent.FullName, ["format"] = "dwg", ["exportSetup"] = "CAD" };
+                Task<McpToolResult> Export() => Execute("export_document(" + args + ")");
+                Assert.True((await Export()).IsError);
+                Assert.Empty(gateway.PrepareCalls);
+
+                args["folder"] = dir.FullName;
+                args["dryRun"] = true;
+                var preview = await Export();
+                Assert.False(preview.IsError, preview.Text);
+                Assert.Equal("CAD", (string)Assert.Single(gateway.PrepareArguments)["exportSetup"]);
+                Assert.Empty(confirmations.Requests);
+                Assert.Empty(gateway.ApplyCalls);
+
+                args.Remove("dryRun");
+                confirmations.Decision = ConfirmationDecision.Rejected;
+                Assert.True((await Export()).IsError);
+                Assert.Single(confirmations.Requests);
+                Assert.Empty(gateway.ApplyCalls);
+
+                confirmations.Decision = ConfirmationDecision.Approved;
+                var result = await Export();
+                Assert.False(result.IsError, result.Text);
+                Assert.Equal(2, confirmations.Requests.Count);
+                Assert.Equal("export_document", Assert.Single(gateway.ApplyCalls));
+            }
+            finally
+            {
+                dir.Delete(true);
+            }
+        }
+
+        [Fact]
         public async Task CodeMode_PreservesLargeStructuredResultsAndWideIdentifiers()
         {
             const long wideId = 9007199254740993;
@@ -1108,7 +1212,7 @@ namespace RevitIntelligentChat.Core.Tests
         public void Catalog_AllToolSchemasAreWellFormed()
         {
             var (tools, _, _, _) = Create();
-            Assert.Equal(175, tools.AllTools.Count);
+            Assert.Equal(176, tools.AllTools.Count);
             Assert.Equal(tools.AllTools.Count, tools.AllTools.Select(t => t.Name).Distinct(StringComparer.Ordinal).Count());
             foreach (var tool in tools.AllTools)
             {

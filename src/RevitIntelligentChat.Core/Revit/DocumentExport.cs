@@ -1,0 +1,105 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using NetIntelligentChat.Core.Tools;
+
+namespace RevitIntelligentChat.Core.Revit
+{
+    internal static class DocumentExport
+    {
+        // Revit treats null options as defaults. Never silently substitute them for a named setup.
+        internal static T ResolveSetup<T>(string name, Func<string, T> lookup) where T : class, new()
+        {
+            if (string.IsNullOrWhiteSpace(name)) return new T();
+            return lookup(name) ?? throw new ToolFailure("Export setup \"" + name +
+                "\" is no longer available. Refresh list_export_setups and preview the export again.");
+        }
+
+        internal static bool RequiresPrintableView(string format) =>
+            format is "pdf" or "dwg" or "dxf" or "dgn" or "dwf" or "dwfx" or "sat" or "stl" or "obj" or "step";
+    }
+
+    /// <summary>Track primary outputs only. Exporters may also create logs, materials or other sidecars.</summary>
+    internal sealed class ExportOutput
+    {
+        private readonly string _folder;
+        private readonly string _name;
+        private readonly string _format;
+        private readonly string _extension;
+        private readonly string _imageView;
+        private readonly bool _multiple;
+        private readonly Dictionary<string, (long Size, DateTime Modified)> _before;
+
+        internal ExportOutput(string folder, string name, string format, int viewCount, string imageView = null)
+        {
+            _folder = folder;
+            _name = name;
+            _format = format;
+            _extension = format == "image" ? ".png" : format == "gbxml" ? ".xml" : "." + format;
+            _imageView = imageView;
+            _multiple = viewCount > 1 && format is ("dwg" or "dxf" or "dgn" or "dwf" or "dwfx" or "sat" or "fbx");
+            _before = Snapshot();
+        }
+
+        private bool Matches(string file)
+        {
+            var extension = Path.GetExtension(file);
+            if (!string.Equals(extension, _extension, StringComparison.OrdinalIgnoreCase) &&
+                !(_extension == ".step" && string.Equals(extension, ".stp", StringComparison.OrdinalIgnoreCase)))
+                return false;
+
+            var stem = Path.GetFileNameWithoutExtension(file);
+            if (!string.IsNullOrEmpty(_imageView))
+                // GetFileName includes the localized separator.
+                return string.Equals(stem, _name + _imageView, StringComparison.OrdinalIgnoreCase);
+
+            if (string.Equals(stem, _name, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(file, _name, StringComparison.OrdinalIgnoreCase)) return true;
+
+            // Revit 2023 uses "A1-Sheet..." for drawings and "A1 - 3D View..." for SAT.
+            // Include DWGs of views written alongside their sheets, but never match A10 for A1.
+            return _multiple && (stem.StartsWith(_name + "-", StringComparison.OrdinalIgnoreCase) ||
+                                 stem.StartsWith(_name + " ", StringComparison.OrdinalIgnoreCase));
+        }
+
+        private Dictionary<string, (long Size, DateTime Modified)> Snapshot()
+        {
+            var files = new Dictionary<string, (long, DateTime)>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                foreach (var file in new DirectoryInfo(_folder).EnumerateFiles())
+                {
+                    if (Matches(file.Name)) files.Add(file.FullName, (file.Length, file.LastWriteTimeUtc));
+                }
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                throw new ToolFailure("Cannot verify export files in " + _folder + ". " + ex.Message +
+                    (_before == null ? " Export was not started." : " Files may have been written."));
+            }
+            return files;
+        }
+
+        internal string[] Verify(bool succeeded)
+        {
+            // Revit can return false after writing a subset of the requested views.
+            var changed = Snapshot().Where(f => !_before.TryGetValue(f.Key, out var old) || old != f.Value)
+                .OrderBy(f => f.Key, StringComparer.OrdinalIgnoreCase).ToArray();
+            if (!succeeded)
+            {
+                var details = changed.Length == 0 ? " No new or changed output files were detected." :
+                    " New or changed files (check for partial output):\n" +
+                    string.Join("\n", changed.Select(f => f.Key + (f.Value.Size == 0 ? " (empty)" : "")));
+                throw new ToolFailure("Revit reported that the " + _format.ToUpperInvariant() + " export failed." +
+                    (_format == "dgn" ? " Specify a saved exportSetup with a valid DGN seed file." : "") + details);
+            }
+
+            var files = changed.Where(f => f.Value.Size > 0).Select(f => f.Key).ToArray();
+            if (files.Length == 0)
+                throw new ToolFailure("No new or changed non-empty " + _extension + " file for \"" + _name +
+                    "\" was detected in " + _folder + ". Check exporter logs and settings. Files may have been written.");
+            return files;
+        }
+    }
+}

@@ -18,14 +18,14 @@ Download the MSI for the required Revit version from [GitHub Releases](https://g
 
 ```powershell
 dotnet build src\RevitIntelligentChat.Plugin\RevitIntelligentChat.Plugin.csproj -c "Release R22"
-dotnet build installer\RevitIntelligentChat.Installer.wixproj -c Release -p:RevitYear=2022 -p:ProductVersion=0.6.1
-msiexec /i installer\bin\x64\Release\RevitIntelligentChat-0.6.1-R22.msi
+dotnet build installer\RevitIntelligentChat.Installer.wixproj -c Release -p:RevitYear=2022 -p:ProductVersion=0.7.0
+msiexec /i installer\bin\x64\Release\RevitIntelligentChat-0.7.0-R22.msi
 ```
 
 There are two packages for each Revit version:
 
-- `RevitIntelligentChat-0.6.1-R22.msi` installs for the current user without administrator rights into `%APPDATA%\Autodesk\Revit\Addins\<year>`.
-- `RevitIntelligentChat-0.6.1-R22-AllUsers.msi` installs for all users and needs administrator rights. It uses `%ProgramData%\Autodesk\Revit\Addins\<year>`, and `%ProgramFiles%\Autodesk\Revit\Addins\2027` for Revit 2027, which no longer reads the ProgramData folder. To build it, add `-p:InstallScope=machine`.
+- `RevitIntelligentChat-0.7.0-R22.msi` installs for the current user without administrator rights into `%APPDATA%\Autodesk\Revit\Addins\<year>`.
+- `RevitIntelligentChat-0.7.0-R22-AllUsers.msi` installs for all users and needs administrator rights. It uses `%ProgramData%\Autodesk\Revit\Addins\<year>`, and `%ProgramFiles%\Autodesk\Revit\Addins\2027` for Revit 2027, which no longer reads the ProgramData folder. To build it, add `-p:InstallScope=machine`.
 
 Install one of them. If both are installed, Revit loads the copy of the current user, so remove that copy in **Apps & features** when you switch to the all-users package. The all-users package has "(all users)" in its name there. Each package can also be removed with `msiexec /x` and its file name. Packages for different Revit years have separate UpgradeCodes and can be installed side by side.
 
@@ -128,6 +128,14 @@ Review the proposed head positions in model millimetres and skipped IDs. Repeat 
 
 Tools that read and write files (`load_family`, `export_document`, `save_document_as`, `open_document`) validate the path through the NetIntelligentChat file policy. If the folder is not allowed, the chat shows a card with options "Allow for this chat", "Always allow", or "Decline". Folder and permission settings are in **Settings → Access → Files**: you can allow reading any folder without questions (writing still requires an allowed folder and confirmation).
 
+### Document export
+
+Use `export_document` with a writable folder and a base name without an extension. Supported formats are PDF, DWG, DXF, DGN, DWF, DWFx, SAT, FBX, NWC, STL, OBJ, STEP, IFC, gbXML and PNG (`format: "image"`). Use `list_export_setups` in a project to find saved CAD settings. Family documents do not provide these settings.
+
+Preview with `dryRun: true`. For an actual export, the chat always asks for confirmation. IFC and gbXML export the model and reject view or sheet IDs. NWC requires the installed exporter. See the [tool catalog](tools.md) for view and version requirements.
+
+The result lists new or changed non-empty primary files, including separate view drawings written with a DWG sheet set. If Revit reports a partial failure, the error lists detected output paths. Check those files before retrying. Revit rolls back temporary model changes for IFC, DWF and DWFx. Files on disk remain.
+
 ## EzRag Knowledge Base
 
 EzRag is a local RAG server with MCP over HTTP. The chat supports it as a standard MCP extension and can connect it in a couple of steps.
@@ -157,7 +165,7 @@ The chat can expose the same Revit tools to other MCP agents (desktop assistants
 
 ## Revit Version Limitations
 
-- **Revit 2020–2021**: `create_ceilings` returns a clear error (the API of these versions has no `Ceiling.Create` with a profile); `create_floors` works via `NewFloor`. PDF export (`export_document` with `format: "pdf"`) is unavailable — images, DWG, DXF, IFC, gbXML are available.
+- **Revit 2020–2021**: `create_ceilings` returns a clear error (the API of these versions has no `Ceiling.Create` with a profile); `create_floors` works via `NewFloor`. PDF export requires Revit 2022+. STL export requires Revit 2021.1+, OBJ requires 2023+, and STEP requires 2025+.
 - **Revit 2020–2024**: deleting worksets via `manage_worksets` is supported only from Revit 2025.
 - **Revit 2023–2025** can preload Newtonsoft.Json 13.0.1. The add-in targets 13.0.3 and uses the [compatibility shim](architecture.md#newtonsoftjson-compatibility).
 - **Revit 2027**: uses `net10.0-windows` and API package `2027.2.0`; live startup was verified on Revit 2027.2 (27.2.0.39) — chat opens, the agent calls tools, and the log has no assembly version conflicts.

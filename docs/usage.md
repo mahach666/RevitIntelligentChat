@@ -44,7 +44,7 @@ The `.addin` manifest references `RevitIntelligentChat\RevitIntelligentChat.dll`
 3. In chat settings (gear icon), select a provider and model:
    - OpenAI-compatible API (OpenAI, OpenRouter, OpenCode Go/Zen, custom gateway, local model) — key and, if needed, base URL;
    - or browser sign-in via OpenRouter;
-   - or an agent program installed on this computer. The chat finds the installed ones and offers them on the first screen and in the settings. **Claude** works through the installed `claude` program and the sign-in made in it: run `claude auth login` once, no API key is needed.
+   - or an agent program installed on this computer. The chat finds the installed ones and offers them on the first screen and in the settings. **Claude** works through the installed `claude` program and the sign-in made in it: run `claude auth login` once, no API key is needed. The model, the reasoning effort and the usage limits of the account are under the input field, as far as the program offers them.
 4. Keys and history are stored in `%LOCALAPPDATA%\RevitIntelligentChat\` and encrypted with the current user's DPAPI.
 
 On first launch, chat opens in **With confirmation** mode: write tools are visible to the model, but each change shows a card.

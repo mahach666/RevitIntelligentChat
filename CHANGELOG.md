@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- With an external engine such as Claude, the model and the reasoning effort are chosen under the input field. The choice applies to the next answer and is remembered for each engine.
+- The usage limits of the account are shown under the input field: the one that ends first on the button, all of them in its panel. This works with Claude under a subscription and with engines that report their quota.
+- **Settings → Updates** also checks the program of the selected engine. After a confirmation it updates `claude` and the programs the chat installed itself; for other programs it only tells about a new version. Automatic checks stay off by default.
+- Dates in the arguments of a tool arrive as they were written. They used to be converted to the local time zone.
+- Updated NetIntelligentChat to 0.3.0.
+
 ## 0.6.1 - 2026-12-23
 
 - The installer that an update from the chat downloaded is deleted at the next start of Revit after the installation. Installers left by earlier updates are deleted too.

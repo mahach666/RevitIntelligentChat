@@ -6,7 +6,7 @@ title: RevitIntelligentChat
 
 RevitIntelligentChat is an AI agent chat inside Autodesk Revit: it sees the active model, searches and reads elements, changes parameters, and creates views, sheets, schedules, and engineering elements. Every change is confirmed with a card and applied in Revit transactions with result verification.
 
-The add-in builds for **Revit 2020-2027** from a single project on top of `NetIntelligentChat.Sources` 0.2.0.
+The add-in builds for **Revit 2020-2027** from a single project on top of `NetIntelligentChat.Sources` 0.3.0.
 
 ## Features
 

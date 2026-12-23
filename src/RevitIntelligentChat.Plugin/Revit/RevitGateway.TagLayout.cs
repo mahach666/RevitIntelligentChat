@@ -169,7 +169,11 @@ namespace RevitIntelligentChat.Plugin.Revit
                     else if (host is RevitLinkInstance) rejected[id] = "linked model instance";
                     else if (host.Category?.CategoryType != CategoryType.Model) rejected[id] = "not a model element";
                 }
-                catch (Exception ex) when (IsTagError(ex)) { rejected[id] = ex.Message; }
+                catch (Exception ex) when (IsTagError(ex))
+                {
+                    failed?.Add(id);
+                    rejected[id] = ex.Message;
+                }
             }
 
             // Enumerate the view once. Never continue with a truncated obstacle list.

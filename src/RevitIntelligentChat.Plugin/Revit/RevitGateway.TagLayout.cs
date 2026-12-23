@@ -38,6 +38,15 @@ namespace RevitIntelligentChat.Plugin.Revit
                 }
             }
 
+            internal Box Measure(BoundingBoxXYZ box, Func<(double, double)?> alignedProbe)
+            {
+                var projected = Project(box);
+                if (!box.Transform.IsIdentity) return projected;
+                var size = (box.Max - box.Min) * _mmPerFoot;
+                return TagLayout.LabelBounds(projected, new[] { _right.X, _right.Y, _right.Z },
+                    new[] { _up.X, _up.Y, _up.Z }, new[] { size.X, size.Y, size.Z }, alignedProbe);
+            }
+
             internal (double X, double Y) Project(XYZ point)
             {
                 var d = point - _origin;
@@ -77,7 +86,41 @@ namespace RevitIntelligentChat.Plugin.Revit
             (long)BuiltInCategory.OST_MechanicalEquipment, (long)BuiltInCategory.OST_PipeCurves
         };
 
-        private static RevitWritePlan PrepareAutoTags(Document doc, JObject args)
+        private static bool IsTagError(Exception ex) =>
+            !(ex is Autodesk.Revit.Exceptions.RegenerationFailedException) &&
+            (ex is Autodesk.Revit.Exceptions.ArgumentException || ex is Autodesk.Revit.Exceptions.InvalidOperationException ||
+             ex is Autodesk.Revit.Exceptions.InternalException || ex is InvalidOperationException ||
+             ex is ArgumentException || ex is ToolFailure);
+
+        // Only the individual API operations are recoverable. A failed regeneration or
+        // transaction boundary must abort the enclosing transaction.
+        private static bool TryTag(Document doc, Action action, Action<string> skip)
+        {
+            using var sub = new SubTransaction(doc);
+            if (sub.Start() != TransactionStatus.Started) throw new ToolFailure("Could not start tag operation.");
+            try { action(); }
+            catch (Exception ex) when (IsTagError(ex))
+            {
+                if (sub.RollBack() != TransactionStatus.RolledBack)
+                    throw new ToolFailure("Could not roll back tag operation.");
+                skip(ex.Message);
+                return false;
+            }
+            if (sub.Commit() != TransactionStatus.Committed) throw new ToolFailure("Could not commit tag operation.");
+            return true;
+        }
+
+        private static XYZ TagAnchor(View view, Element element, BoundingBoxXYZ box)
+        {
+            var point = element.Location is LocationCurve line && line.Curve.IsBound
+                ? line.Curve.Evaluate(0.5, true) : (element.Location as LocationPoint)?.Point ?? box.Transform.OfPoint((box.Min + box.Max) / 2);
+            if (view is ViewPlan plan && plan.GenLevel != null)
+                return new XYZ(point.X, point.Y, plan.GenLevel.ProjectElevation);
+            var normal = view.ViewDirection;
+            return point - normal * (point - view.Origin).DotProduct(normal);
+        }
+
+        private static RevitWritePlan PrepareAutoTags(Document doc, JObject args, HashSet<long> failed = null)
         {
             if (args["tags"] != null || args["categories"] != null || args["tagTypeName"] != null ||
                 !Bool(args, "onlyUntagged", true))
@@ -109,6 +152,26 @@ namespace RevitIntelligentChat.Plugin.Revit
             var problems = new JArray();
             void Skip(long id, string reason) => problems.Add(new JObject { ["elementId"] = id, ["reason"] = reason });
 
+            var rejected = new Dictionary<long, string>();
+            void Failed(long id, string reason)
+            {
+                failed?.Add(id);
+                Skip(id, reason);
+            }
+            foreach (var id in ids)
+            {
+                try
+                {
+                    var host = doc.GetElement(MakeId(id));
+                    if (host == null) rejected[id] = "element not found";
+                    else if (host is ElementType) rejected[id] = "element type, expected an instance";
+                    else if (host.ViewSpecific) rejected[id] = "view-specific element";
+                    else if (host is RevitLinkInstance) rejected[id] = "linked model instance";
+                    else if (host.Category?.CategoryType != CategoryType.Model) rejected[id] = "not a model element";
+                }
+                catch (Exception ex) when (IsTagError(ex)) { rejected[id] = ex.Message; }
+            }
+
             // Enumerate the view once. Never continue with a truncated obstacle list.
             int scanned = 0;
             foreach (var element in new FilteredElementCollector(doc, view.Id).WhereElementIsNotElementType())
@@ -128,21 +191,27 @@ namespace RevitIntelligentChat.Plugin.Revit
 
                 var id = IdValue(element.Id);
                 var category = element.Category;
-                bool target = requested.Contains(id) && !element.ViewSpecific && category?.CategoryType == CategoryType.Model
-                    && !(element is RevitLinkInstance);
+                bool target = requested.Contains(id) && !rejected.ContainsKey(id);
                 bool annotation = element is IndependentTag || element is SpatialElementTag || element is TextNote || element is Dimension;
                 if (!target && !annotation && (category == null || !TagObstacles.Contains(IdValue(category.Id)))) continue;
-                var box = element.get_BoundingBox(view);
-                if (box == null) continue;
-                var rect = plane.Project(box);
-                if (plane.Crop.HasValue && !plane.Crop.Value.Overlaps(rect)) continue;
-                (annotation ? annotations : geometry).Add(rect);
-                if (!target) continue;
-
-                var anchor = element.Location is LocationCurve line && line.Curve.IsBound
-                    ? line.Curve.Evaluate(0.5, true) : (element.Location as LocationPoint)?.Point ?? box.Transform.OfPoint((box.Min + box.Max) / 2);
-                var p = plane.Project(anchor);
-                if (!plane.Crop.HasValue || plane.Crop.Value.Contains(new Box(p.X, p.Y, p.X, p.Y))) visible.Add(id, anchor);
+                try
+                {
+                    var box = element.get_BoundingBox(view);
+                    if (box == null) continue;
+                    var rect = plane.Project(box);
+                    if (plane.Crop.HasValue && !plane.Crop.Value.Overlaps(rect)) continue;
+                    (annotation ? annotations : geometry).Add(rect);
+                    if (!target) continue;
+                    var anchor = TagAnchor(view, element, box);
+                    var p = plane.Project(anchor);
+                    if (!plane.Crop.HasValue || plane.Crop.Value.Contains(p.X, p.Y)) visible.Add(id, anchor);
+                    else rejected[id] = "anchor outside crop";
+                }
+                catch (Exception ex) when (target && IsTagError(ex))
+                {
+                    failed?.Add(id);
+                    rejected[id] = ex.Message;
+                }
             }
 
             var placements = new JArray();
@@ -152,56 +221,86 @@ namespace RevitIntelligentChat.Plugin.Revit
                 try
                 {
                     tx.SetFailureHandlingOptions(tx.GetFailureHandlingOptions().SetClearAfterRollback(true));
-                    var trial = new Dictionary<long, IndependentTag>();
+                    var trial = new Dictionary<long, (IndependentTag Tag, Box Bounds, string Text)>();
+                    var labels = new List<TagLayout.Label>();
+                    ViewPlan aligned = null;
+
+                    // A diagonal plan cannot distinguish a wide tag from a tall one by its
+                    // model extents alone. Measure a second copy in a temporary unrotated plan.
+                    (double, double)? Probe(Element host, XYZ anchor, string text)
+                    {
+                        if (!(view is ViewPlan plan) || plan.GenLevel == null) return null;
+                        (double, double)? result = null;
+                        TryTag(doc, () =>
+                        {
+                            if (aligned == null || !aligned.IsValidObject)
+                            {
+                                aligned = ViewPlan.Create(doc, plan.GetTypeId(), plan.GenLevel.Id);
+                                aligned.Scale = view.Scale;
+                                doc.Regenerate();
+                            }
+                            if (aligned.Scale != view.Scale || Math.Abs(aligned.RightDirection.X) < 0.999999) return;
+                            var copy = IndependentTag.Create(doc, symbol.Id, aligned.Id, new Reference(host),
+                                false, TagOrientation.Horizontal, anchor);
+                            doc.Regenerate();
+                            var bounds = copy?.get_BoundingBox(aligned);
+                            if (bounds == null || copy.TagText != text) return;
+                            var rect = new TagPlane(aligned).Project(bounds);
+                            result = (rect.Right - rect.Left, rect.Top - rect.Bottom);
+                        }, _ => { }); // Missing probe: retain the enclosing rectangle.
+                        return result;
+                    }
+
                     foreach (var id in ids)
                     {
                         CheckBudget();
+                        if (rejected.TryGetValue(id, out var reason)) { Skip(id, reason); continue; }
                         if (tagged.Contains(id)) { Skip(id, "already tagged in view"); continue; }
-                        if (!visible.TryGetValue(id, out var anchor)) { Skip(id, "not visible or anchor outside crop"); continue; }
-                        try
+                        if (!visible.TryGetValue(id, out var anchor)) { Skip(id, "not visible in view"); continue; }
+                        Element host = null;
+                        IndependentTag tag = null;
+                        BoundingBoxXYZ box = null;
+                        string text = null;
+                        if (!TryTag(doc, () =>
                         {
-                            trial.Add(id, IndependentTag.Create(doc, symbol.Id, view.Id,
-                                new Reference(doc.GetElement(MakeId(id))), false, TagOrientation.Horizontal, anchor));
-                        }
-                        catch (Autodesk.Revit.Exceptions.ArgumentException) { Skip(id, "incompatible tag type or reference"); }
-                    }
-                    doc.Regenerate();
-                    var labels = new List<TagLayout.Label>();
-                    var measured = new Dictionary<long, Box>();
-                    foreach (var pair in trial)
-                    {
-                        var box = pair.Value.get_BoundingBox(view);
-                        if (box == null || string.IsNullOrWhiteSpace(pair.Value.TagText))
-                        {
-                            Skip(pair.Key, "empty or unmeasurable tag");
-                            continue;
-                        }
-                        var rect = plane.Project(box);
-                        var p = plane.Project(visible[pair.Key]);
-                        measured.Add(pair.Key, rect);
-                        labels.Add(new TagLayout.Label(pair.Key, p.X, p.Y, rect.Right - rect.Left, rect.Top - rect.Bottom));
+                            host = doc.GetElement(MakeId(id));
+                            tag = IndependentTag.Create(doc, symbol.Id, view.Id, new Reference(host),
+                                false, TagOrientation.Horizontal, anchor);
+                            doc.Regenerate();
+                            box = tag?.get_BoundingBox(view);
+                            text = tag?.TagText;
+                            if (box == null || string.IsNullOrWhiteSpace(text))
+                                throw new ToolFailure("empty or unmeasurable tag");
+                        }, error => Failed(id, error))) continue;
+                        var rect = plane.Measure(box, () => Probe(host, anchor, text));
+                        var p = plane.Project(anchor);
+                        trial.Add(id, (tag, rect, text));
+                        labels.Add(new TagLayout.Label(id, p.X, p.Y, rect.Right - rect.Left, rect.Top - rect.Bottom));
                     }
                     foreach (var move in TagLayout.Plan(labels, plane.Crop, geometry, annotations, CheckBudget))
                     {
+                        CheckBudget();
                         var id = move.Label.Id;
-                        var tag = trial[id];
-                        var original = measured[id];
-                        // The family insertion point need not be the centre of the printed label.
-                        var head = plane.Shift(tag.TagHeadPosition, move.Bounds.Left - original.Left, move.Bounds.Bottom - original.Bottom);
-                        var elbow = plane.Shift(visible[id], move.ElbowX - move.Label.X, move.ElbowY - move.Label.Y);
-                        var entry = new JObject
+                        var (tag, original, text) = trial[id];
+                        trial.Remove(id);
+                        TryTag(doc, () =>
                         {
-                            ["elementId"] = id, ["host"] = doc.GetElement(MakeId(id)).UniqueId,
-                            ["text"] = tag.TagText, ["headPoint"] = PointJson(head),
-                            ["leaderElbow"] = PointJson(elbow), ["leaderEnd"] = PointJson(visible[id])
-                        };
-                        PositionAutoTag(tag, entry);
-                        placements.Add(entry);
-                        measured.Remove(id);
+                            // The family insertion point need not be the centre of the printed label.
+                            var head = plane.Shift(tag.TagHeadPosition, move.Bounds.Left - original.Left, move.Bounds.Bottom - original.Bottom);
+                            var elbow = plane.Shift(visible[id], move.ElbowX - move.Label.X, move.ElbowY - move.Label.Y);
+                            var entry = new JObject
+                            {
+                                ["elementId"] = id, ["host"] = doc.GetElement(MakeId(id)).UniqueId,
+                                ["text"] = text, ["headPoint"] = PointJson(head),
+                                ["leaderElbow"] = PointJson(elbow), ["leaderEnd"] = PointJson(visible[id])
+                            };
+                            PositionAutoTag(tag, entry);
+                            doc.Regenerate();
+                            VerifyAutoTag(tag, entry, plane);
+                            placements.Add(entry);
+                        }, error => Failed(id, error));
                     }
-                    foreach (var id in measured.Keys.OrderBy(i => i)) Skip(id, "no clear position, review manually");
-                    doc.Regenerate();
-                    foreach (JObject entry in placements) VerifyAutoTag(trial[(long)entry["elementId"]], entry, plane);
+                    foreach (var id in trial.Keys.OrderBy(i => i)) Skip(id, "no clear position, review manually");
                     CheckBudget();
                 }
                 finally
@@ -229,7 +328,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             foreach (JObject item in placements)
             {
                 var head = (JObject)item["headPoint"];
-                lines.Add($"#{item["elementId"]} {item["text"]} at ({head["x"]}, {head["y"]}, {head["z"]}) mm");
+                lines.Add(FormattableString.Invariant($"#{item["elementId"]} {item["text"]} at ({(double)head["x"]}, {(double)head["y"]}, {(double)head["z"]}) mm"));
             }
             foreach (JObject item in problems) lines.Add($"Skip #{item["elementId"]}: {item["reason"]}");
             return Plan("Auto layout tags: " + placements.Count, lines, payload,
@@ -273,38 +372,48 @@ namespace RevitIntelligentChat.Plugin.Revit
 
         private static JObject ApplyAutoTags(Document doc, JObject payload)
         {
-            var current = PrepareAutoTags(doc, payload);
-            if (!JToken.DeepEquals(current.Payload, payload))
+            var failed = new HashSet<long>();
+            var current = PrepareAutoTags(doc, payload, failed).Payload;
+            if (!TagLayout.StillApproved(payload, current, failed))
                 throw new ToolFailure("Tag layout changed after preview. Preview again before placing tags.");
 
             var created = new JArray();
+            var placed = new JArray();
+            var problems = (JArray)current["problems"];
+            if (!current["placements"].Any())
+                return new JObject
+                {
+                    ["applied"] = false, ["viewId"] = payload["viewId"], ["created"] = created,
+                    ["placements"] = placed, ["problems"] = problems
+                };
             var viewId = MakeId((long)payload["viewId"]);
             var typeId = MakeId((long)payload["tagTypeId"]);
             var plane = new TagPlane((View)doc.GetElement(viewId));
             InTransaction(doc, "RevitIntelligentChat: place tags with leaders", () =>
             {
-                var tags = new List<(IndependentTag Tag, JObject Entry)>();
-                foreach (JObject item in payload["placements"])
+                foreach (JObject item in current["placements"])
                 {
-                    var host = doc.GetElement(MakeId((long)item["elementId"]));
-                    var tag = IndependentTag.Create(doc, typeId, viewId, new Reference(host),
-                        false, TagOrientation.Horizontal, ToXyz(item["leaderEnd"]));
-                    tags.Add((tag, item));
-                }
-                doc.Regenerate();
-                foreach (var pair in tags) PositionAutoTag(pair.Tag, pair.Entry);
-                doc.Regenerate();
-                foreach (var pair in tags)
-                {
-                    VerifyAutoTag(pair.Tag, pair.Entry, plane);
-                    created.Add(IdValue(pair.Tag.Id));
+                    var id = (long)item["elementId"];
+                    TryTag(doc, () =>
+                    {
+                        var host = doc.GetElement(MakeId(id));
+                        var tag = IndependentTag.Create(doc, typeId, viewId, new Reference(host),
+                            false, TagOrientation.Horizontal, ToXyz(item["leaderEnd"]));
+                        if (tag == null) throw new ToolFailure("Revit did not create the tag.");
+                        doc.Regenerate();
+                        PositionAutoTag(tag, item);
+                        doc.Regenerate();
+                        VerifyAutoTag(tag, item, plane);
+                        created.Add(IdValue(tag.Id));
+                        placed.Add(item);
+                    }, reason => problems.Add(new JObject { ["elementId"] = id, ["reason"] = reason }));
                 }
                 return true;
             }, out var warnings);
             var result = new JObject
             {
-                ["applied"] = true, ["viewId"] = payload["viewId"], ["created"] = created,
-                ["placements"] = payload["placements"], ["problems"] = payload["problems"]
+                ["applied"] = created.Count > 0, ["viewId"] = payload["viewId"], ["created"] = created,
+                ["placements"] = placed, ["problems"] = problems
             };
             AddWarnings(result, warnings);
             return result;

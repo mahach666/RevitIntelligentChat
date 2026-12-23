@@ -119,9 +119,9 @@ async () => await tools.tag_elements({
 Review the proposed head positions in model millimetres and skipped IDs. Repeat without `dryRun` to use the normal write and confirmation policy. The tool rechecks the plan before creating tags in one transaction. A changed plan requires a new preview. Check the result with `capture_view`.
 
 - Select 1–24 visible local elements on one plan or locked orthographic 3D view. Choose one loaded IndependentTag type that supports free leaders. Omit `categories`, `tags`, `tagTypeName` and `onlyUntagged`. The default view is the active view.
-- Existing visible tags on that view are preserved. The tool skips already tagged hosts and reports labels that have no clear position. It does not select representative duct runs or edit model parameters.
-- A temporary transaction measures the family without its leader after regeneration, then rolls back. Layout uses paper millimetres, the view scale and the family insertion offset. It checks the full label against the rectangular crop, selected hosts, common structural and MEP obstacles and visible annotations. Leaders may cross model geometry.
-- Bounding boxes are conservative. Inspect linked models, symbols and the final leader shapes visually. Split and nonrectangular plan crops are unsupported. Large views and long searches stop with an error. Use smaller selections or a detail view.
+- Existing visible tags on that view are preserved. The tool reports skipped hosts and individual creation or positioning failures in `problems`. Only successfully placed tags appear in the result. It does not select representative duct runs or edit model parameters.
+- A temporary transaction measures the family without its leader after regeneration, then rolls back. Layout uses paper millimetres, the view scale and the family insertion offset. It checks the full label against the rectangular crop, selected hosts, common structural and MEP obstacles and visible annotations. Leaders may cross model geometry or leave a note that contains the anchor. The label still has to clear the note.
+- On diagonal plans the trial may also measure a copy in a temporary axis-aligned plan. Ambiguous measurements fall back to enclosing boxes. Inspect linked models, symbols and the final leader shapes visually. Split and nonrectangular plan crops are unsupported. Large views and long searches stop with an error. Use smaller selections or a detail view.
 - With `autoLayout` omitted, the existing placement modes and project-wide duplicate check work as before.
 
 ## Files and Folders

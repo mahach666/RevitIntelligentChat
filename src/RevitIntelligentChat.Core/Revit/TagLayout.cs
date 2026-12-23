@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Newtonsoft.Json.Linq;
 
 namespace RevitIntelligentChat.Core.Revit
 {
@@ -18,6 +19,9 @@ namespace RevitIntelligentChat.Core.Revit
                 Right = right;
                 Top = top;
             }
+
+            internal bool Contains(double x, double y) =>
+                Left <= x && x <= Right && Bottom <= y && y <= Top;
 
             internal bool Contains(Box b) =>
                 Left <= b.Left && Bottom <= b.Bottom && Right >= b.Right && Top >= b.Top;
@@ -68,9 +72,64 @@ namespace RevitIntelligentChat.Core.Revit
             double a = other.Label.X, b = other.Label.Y, c = other.ElbowX, d = other.ElbowY;
             double Side(double px, double py) => (u - x) * (py - y) - (v - y) * (px - x);
             double OtherSide(double px, double py) => (c - a) * (py - b) - (d - b) * (px - a);
+            // Stacked hosts may share their starting point, but not a length of leader.
+            if (x == a && y == b)
+                return Math.Abs(Side(c, d)) < 1e-9 && (u - x) * (c - a) + (v - y) * (d - b) > 0;
             if (Math.Max(x, u) < Math.Min(a, c) || Math.Min(x, u) > Math.Max(a, c) ||
                 Math.Max(y, v) < Math.Min(b, d) || Math.Min(y, v) > Math.Max(b, d)) return false;
             return Side(a, b) * Side(c, d) <= 0 && OtherSide(x, y) * OtherSide(u, v) <= 0;
+        }
+
+        // A horizontal, planar label contributes |right[i]| * width + |up[i]| * height
+        // to each model-axis extent. Projecting the enclosing model box again inflates it.
+        internal static Box LabelBounds(Box projected, double[] right, double[] up, double[] size,
+            Func<(double Width, double Height)?> alignedProbe)
+        {
+            double dot = 0, rw = 0, uh = 0;
+            for (int i = 0; i < 3; i++)
+            {
+                dot += Math.Abs(right[i] * up[i]);
+                rw += Math.Abs(right[i]) * size[i];
+                uh += Math.Abs(up[i]) * size[i];
+            }
+            double determinant = 1 - dot * dot;
+            double width, height;
+            if (determinant < 1e-4)
+            {
+                // At 45 degrees the extents only give width + height.
+                var probe = alignedProbe();
+                if (!probe.HasValue) return projected;
+                (width, height) = probe.Value;
+            }
+            else
+            {
+                width = (rw - dot * uh) / determinant;
+                height = (uh - dot * rw) / determinant;
+            }
+            if (!(width > 0 && height > 0)) return projected;
+            for (int i = 0; i < 3; i++)
+                if ((right[i] != 0 || up[i] != 0) &&
+                    Math.Abs(Math.Abs(right[i]) * width + Math.Abs(up[i]) * height - size[i]) > 0.05)
+                    return projected;
+
+            double cx = (projected.Left + projected.Right) / 2, cy = (projected.Bottom + projected.Top) / 2;
+            return new Box(cx - width / 2, cy - height / 2, cx + width / 2, cy + height / 2);
+        }
+
+        // A retry may lose a tag to a local API failure. Never authorize new or moved tags.
+        internal static bool StillApproved(JObject approved, JObject current, HashSet<long> failed)
+        {
+            if (failed.Count == 0) return JToken.DeepEquals(approved, current);
+            JObject Remaining(JObject plan)
+            {
+                var copy = (JObject)plan.DeepClone();
+                foreach (var key in new[] { "placements", "problems" })
+                    foreach (var item in copy[key].Where(i => failed.Contains((long)i["elementId"])).ToList())
+                        item.Remove();
+                return copy;
+            }
+            return !current["placements"].Any(i => failed.Contains((long)i["elementId"])) &&
+                JToken.DeepEquals(Remaining(approved), Remaining(current));
         }
 
         private static readonly int[] Radii = { 5, 9, 14, 20, 28, 38, 52, 72, 100 };
@@ -105,7 +164,8 @@ namespace RevitIntelligentChat.Core.Revit
                             var box = new Box(left, v - tag.Height / 2, left + tag.Width, v + tag.Height / 2);
                             if (crop.HasValue && !crop.Value.Contains(box)) continue;
                             if (geometry.Any(b => b.Overlaps(box))) continue;
-                            if (annotations.Any(b => b.Overlaps(box) || b.Hits(tag.X, tag.Y, u, v))) continue;
+                            if (annotations.Any(b => b.Overlaps(box) ||
+                                (!b.Contains(tag.X, tag.Y) && b.Hits(tag.X, tag.Y, u, v)))) continue;
                             if (placed.Any(p => p.Bounds.Overlaps(box) || p.Bounds.Hits(tag.X, tag.Y, u, v) ||
                                 box.Hits(p.Label.X, p.Label.Y, p.ElbowX, p.ElbowY) ||
                                 Crosses(tag.X, tag.Y, u, v, p))) continue;

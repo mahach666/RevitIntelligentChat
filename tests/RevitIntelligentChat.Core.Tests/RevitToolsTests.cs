@@ -146,6 +146,32 @@ namespace RevitIntelligentChat.Core.Tests
         }
 
         [Fact]
+        public async Task CodeMode_PreservesLargeStructuredResultsAndWideIdentifiers()
+        {
+            const long wideId = 9007199254740993;
+            var (tools, gateway, _, _) = Create();
+            gateway.OnRead = (name, args) => RevitReadResult.FromJson(new JObject
+            {
+                ["rows"] = new JArray(new JObject { ["elementId"] = wideId, ["text"] = new string('x', 260000) }),
+                ["smallId"] = 42,
+            });
+            var codeMode = new RevitCodeModeToolProvider(tools);
+            var result = await codeMode.CallAsync("execute", new JObject
+            {
+                ["code"] = "async () => { const r = await tools.get_model_info({}); " +
+                    "await tools.delete_elements({elementIds: [r.rows[0].elementId], dryRun: true}); " +
+                    "return {length: r.rows[0].text.length, kind: typeof r.rows[0].elementId, smallId: r.smallId}; }",
+            }, CancellationToken.None);
+
+            Assert.False(result.IsError, result.Text);
+            Assert.Equal(260000, (int)Parse(result.Text)["length"]);
+            Assert.Equal("string", (string)Parse(result.Text)["kind"]);
+            Assert.Equal(42, (int)Parse(result.Text)["smallId"]);
+            Assert.Equal(wideId, (long)Assert.Single(gateway.PrepareArguments)["elementIds"][0]);
+            Assert.Empty(gateway.ApplyCalls);
+        }
+
+        [Fact]
         public async Task CodeMode_AutoLayoutPreviewsAndHonorsConfirmation()
         {
             var (tools, gateway, confirmations, _) = Create();
@@ -170,32 +196,6 @@ namespace RevitIntelligentChat.Core.Tests
             confirmations.Decision = ConfirmationDecision.Approved;
             Assert.False((await Run(false)).IsError);
             Assert.Equal("tag_elements", Assert.Single(gateway.ApplyCalls));
-        }
-
-        [Fact]
-        public async Task CodeMode_PreservesLargeStructuredResultsAndWideIdentifiers()
-        {
-            const long wideId = 9007199254740993;
-            var (tools, gateway, _, _) = Create();
-            gateway.OnRead = (name, args) => RevitReadResult.FromJson(new JObject
-            {
-                ["rows"] = new JArray(new JObject { ["elementId"] = wideId, ["text"] = new string('x', 260000) }),
-                ["smallId"] = 42,
-            });
-            var codeMode = new RevitCodeModeToolProvider(tools);
-            var result = await codeMode.CallAsync("execute", new JObject
-            {
-                ["code"] = "async () => { const r = await tools.get_model_info({}); " +
-                    "await tools.delete_elements({elementIds: [r.rows[0].elementId], dryRun: true}); " +
-                    "return {length: r.rows[0].text.length, kind: typeof r.rows[0].elementId, smallId: r.smallId}; }",
-            }, CancellationToken.None);
-
-            Assert.False(result.IsError, result.Text);
-            Assert.Equal(260000, (int)Parse(result.Text)["length"]);
-            Assert.Equal("string", (string)Parse(result.Text)["kind"]);
-            Assert.Equal(42, (int)Parse(result.Text)["smallId"]);
-            Assert.Equal(wideId, (long)Assert.Single(gateway.PrepareArguments)["elementIds"][0]);
-            Assert.Empty(gateway.ApplyCalls);
         }
 
         [Fact]

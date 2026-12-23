@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Newtonsoft.Json.Linq;
 using RevitIntelligentChat.Core.Revit;
 using Xunit;
 using Box = RevitIntelligentChat.Core.Revit.TagLayout.Box;
@@ -39,12 +40,23 @@ namespace RevitIntelligentChat.Core.Tests
         }
 
         [Fact]
-        public void LeadersCanCrossModelGeometryButNeverExistingText()
+        public void LeaderMayExitContainingNoteButLabelMustClearIt()
         {
-            var host = new Box(-1, -1, 1, 1);
+            var note = new Box(-30, -5, 30, 5);
             var labels = new[] { new Label(3, 0, 0, 10, 4) };
-            Assert.Single(Plan(labels, objects: new[] { host }));
-            Assert.Empty(Plan(labels, notes: new[] { host }));
+            var placed = Assert.Single(Plan(labels, notes: new[] { note }));
+            Assert.False(note.Overlaps(placed.Bounds));
+            Assert.Empty(Plan(labels, note, notes: new[] { note }));
+        }
+
+        [Fact]
+        public void LeaderMayCrossGeometryButCannotCrossAnotherAnnotation()
+        {
+            var crop = new Box(0, -10, 20, 10);
+            var barrier = new Box(1, -10, 2, 10);
+            var labels = new[] { new Label(3, 0, 0, 10, 4) };
+            Assert.Single(Plan(labels, crop, objects: new[] { barrier }));
+            Assert.Empty(Plan(labels, crop, notes: new[] { new Box(-1, -1, 1, 1), barrier }));
         }
 
         [Fact]
@@ -61,7 +73,9 @@ namespace RevitIntelligentChat.Core.Tests
             var labels = new[] { new Label(first + 1, 20, 0, 10, 5),
                 new Label(first, 20, 0, 10, 5), new Label(3, 0, 0, 20, 7) };
             var positions = Plan(labels);
-            Assert.Equal(new long[] { 3, first }, positions.Select(p => p.Label.Id));
+            Assert.Equal(new long[] { 3, first, first + 1 }, positions.Select(p => p.Label.Id));
+            Assert.False(positions[1].Bounds.Overlaps(positions[2].Bounds));
+            Assert.NotEqual((positions[1].ElbowX, positions[1].ElbowY), (positions[2].ElbowX, positions[2].ElbowY));
             Assert.False(positions[0].Bounds.Overlaps(positions[1].Bounds));
             Assert.Equal(positions.Select(p => p.ElbowX), Plan(labels.Reverse().ToArray()).Select(p => p.ElbowX));
         }
@@ -75,6 +89,63 @@ namespace RevitIntelligentChat.Core.Tests
         public void SegmentChecksAreFiniteAndHandleAxisAlignedEdges(double x, double y, double u, double v, bool hit)
         {
             Assert.Equal(hit, new Box(-1, -1, 1, 1).Hits(x, y, u, v));
+        }
+
+        [Theory]
+        [InlineData(30)]
+        [InlineData(45)]
+        [InlineData(135)]
+        public void RotatedLabelKeepsItsPaperSizeAndCentre(int angle)
+        {
+            double r = angle * Math.PI / 180, c = Math.Cos(r), s = Math.Sin(r);
+            double x = 20 * Math.Abs(c) + 4 * Math.Abs(s), y = 20 * Math.Abs(s) + 4 * Math.Abs(c);
+            double w = x * Math.Abs(c) + y * Math.Abs(s), h = x * Math.Abs(s) + y * Math.Abs(c);
+            var projected = new Box(30 - w / 2, 10 - h / 2, 30 + w / 2, 10 + h / 2);
+            var box = TagLayout.LabelBounds(projected, new[] { c, s, 0 }, new[] { -s, c, 0 },
+                new[] { x, y, 0 }, () => angle == 30 ? throw new InvalidOperationException() : (20, 4));
+            Assert.Equal(20, box.Left, 6);
+            Assert.Equal(40, box.Right, 6);
+            Assert.Equal(8, box.Bottom, 6);
+            Assert.Equal(12, box.Top, 6);
+        }
+
+        [Fact]
+        public void ObliqueViewRecoversLabelFromThreeModelExtents()
+        {
+            double c = Math.Sqrt(0.5), s = Math.Sqrt(1.0 / 6);
+            var box = TagLayout.LabelBounds(new Box(-15, -14, 15, 14),
+                new[] { c, -c, 0 }, new[] { s, s, 2 * s },
+                new[] { 20 * c + 4 * s, 20 * c + 4 * s, 8 * s }, () => null);
+            Assert.Equal(10, box.Right, 6);
+            Assert.Equal(2, box.Top, 6);
+        }
+
+        [Fact]
+        public void InconsistentOrAmbiguousMeasurementsKeepConservativeBounds()
+        {
+            var box = new Box(-12, -12, 12, 12);
+            double c = Math.Sqrt(0.5);
+            var right = new[] { c, c, 0 };
+            var up = new[] { -c, c, 0 };
+            var size = new[] { 24 * c, 24 * c, 0 };
+            Assert.Equal(box, TagLayout.LabelBounds(box, right, up, size, () => null));
+            Assert.Equal(box, TagLayout.LabelBounds(box, right, up, size, () => (12, 3)));
+        }
+
+        [Fact]
+        public void LocalFailureAllowsOnlyUnchangedSurvivorsOfTheConfirmedPlan()
+        {
+            var approved = JObject.Parse("{viewId:1,placements:[{elementId:2},{elementId:3,x:7}],problems:[]}");
+            var retry = JObject.Parse("{viewId:1,placements:[{elementId:3,x:7}],problems:[{elementId:2}]}");
+            var failed = new HashSet<long> { 2 };
+            Assert.False(TagLayout.StillApproved(approved, retry, new HashSet<long>()));
+            Assert.True(TagLayout.StillApproved(approved, retry, failed));
+            retry["placements"][0]["x"] = 8;
+            Assert.False(TagLayout.StillApproved(approved, retry, failed));
+            retry["placements"][0]["x"] = 7;
+            retry["viewId"] = 4;
+            Assert.False(TagLayout.StillApproved(approved, retry, failed));
+            Assert.False(TagLayout.StillApproved(approved, approved, failed));
         }
 
         [Fact]

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.0 - 2026-12-23
 
 - With an external engine such as Claude, the model and the reasoning effort are chosen under the input field. The choice applies to the next answer and is remembered for each engine.
 - The usage limits of the account are shown under the input field: the one that ends first on the button, all of them in its panel. This works with Claude under a subscription and with engines that report their quota.

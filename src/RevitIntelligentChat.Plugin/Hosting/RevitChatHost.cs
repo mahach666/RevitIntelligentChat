@@ -105,8 +105,9 @@ namespace RevitIntelligentChat.Plugin.Hosting
                 ? new ChatContext("No document", "Revit has no document open")
                 : new ChatContext(title ?? "Revit model", string.IsNullOrWhiteSpace(path) ? "Model is not saved to a file" : path);
 
+            var updates = new RevitUpdates(uiApp.Application.VersionNumber);
             var builder = new ChatHostBuilder(RevitProfile.Create(RevitLanguage.Current(uiApp)), ui)
-                .Updates(new RevitUpdates(uiApp.Application.VersionNumber).CheckAsync)
+                .Updates(updates.CheckAsync)
                 .Context(context)
                 .Surface(_surface)
                 .SettingsOwner(uiApp.MainWindowHandle)
@@ -128,6 +129,7 @@ namespace RevitIntelligentChat.Plugin.Hosting
             builder.Module(new ExternalEnginesModule());
 #endif
             Chat = builder.Build();
+            updates.RemoveFinishedDownloads(message => Chat.Log.Write("update-cleanup-failed", new { message }));
             try
             {
                 Chat.Log.Write("host-theme", new { dark = RevitTheme.PrefersDark() });

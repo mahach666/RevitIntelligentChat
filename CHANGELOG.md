@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The installer that an update from the chat downloaded is deleted at the next start of Revit after the installation. Installers left by earlier updates are deleted too.
+
 ## 0.6.0 - 2026-12-23
 
 - Added Claude as an agent: the chat works through the `claude` program installed on the computer and the sign-in made in it, without an API key. Claude gets only the Revit tools of the chat, with the same access mode and confirmation cards.

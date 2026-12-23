@@ -32,14 +32,15 @@ namespace RevitIntelligentChat.Plugin.Revit
             public int Segment = -1;
             public bool Visible, Attached, HasElbow, HasAnchorCurve;
             public P2 Head, End, Elbow, AnchorA, AnchorB;
-            public string Source;
+            public string Source, StableReference;
+            public int ReferenceIndex;
             public AnnotationLeader WithHead(double dx, double dy, bool addLeader)
             {
                 var p = new P2(Head.X + dx, Head.Y + dy);
                 var end = Attached && HasAnchorCurve ? AnnotationGeometry2D.ClosestPoint(AnchorA, AnchorB, p) : End;
                 return new AnnotationLeader { Id = Id, Segment = Segment, HostId = HostId, LinkId = LinkId, Visible = Visible || addLeader,
                     Attached = Attached, HasElbow = HasElbow, HasAnchorCurve = HasAnchorCurve, Head = p, End = end,
-                    Elbow = Elbow, AnchorA = AnchorA, AnchorB = AnchorB, Source = Source };
+                    Elbow = Elbow, AnchorA = AnchorA, AnchorB = AnchorB, Source = Source, StableReference = StableReference, ReferenceIndex = ReferenceIndex };
             }
             public IEnumerable<Tuple<P2, P2>> Segments()
             {
@@ -51,7 +52,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 ["visible"] = Visible, ["attached"] = Attached, ["hasElbow"] = HasElbow, ["hasAnchorCurve"] = HasAnchorCurve,
                 ["hx"] = Head.X, ["hy"] = Head.Y, ["ex"] = End.X, ["ey"] = End.Y,
                 ["elbowX"] = Elbow.X, ["elbowY"] = Elbow.Y, ["ax"] = AnchorA.X, ["ay"] = AnchorA.Y,
-                ["bx"] = AnchorB.X, ["by"] = AnchorB.Y, ["source"] = Source };
+                ["bx"] = AnchorB.X, ["by"] = AnchorB.Y, ["source"] = Source, ["stableReference"] = StableReference, ["referenceIndex"] = ReferenceIndex };
         }
 
         private static P2 AnnotationPoint(View view, XYZ point) => new P2(point.DotProduct(view.RightDirection), point.DotProduct(view.UpDirection));
@@ -73,25 +74,28 @@ namespace RevitIntelligentChat.Plugin.Revit
 
         private static Tuple<double, double> AnnotationViewElevationRange(Document doc, View view)
         {
-            if (view is ViewPlan plan && plan.GenLevel != null)
+            if (!(view is ViewPlan plan)) return null;
+            try
             {
-                var range = plan.GetViewRange();
-                Func<PlanViewPlane, double> elevation = plane =>
+                using (var range = plan.GetViewRange())
                 {
-                    var level = doc.GetElement(range.GetLevelId(plane)) as Level;
-                    return (level?.Elevation ?? plan.GenLevel.Elevation) + range.GetOffset(plane);
-                };
-                var top = elevation(PlanViewPlane.TopClipPlane); var bottom = Math.Min(elevation(PlanViewPlane.BottomClipPlane), elevation(PlanViewPlane.ViewDepthPlane));
-                return Tuple.Create(Math.Min(top, bottom), Math.Max(top, bottom));
+                    var planes = new[] { PlanViewPlane.TopClipPlane, PlanViewPlane.BottomClipPlane, PlanViewPlane.ViewDepthPlane };
+                    var elevations = new List<double>();
+                    foreach (var plane in planes)
+                    {
+                        // Unlimited/special planes cannot be assigned a finite elevation.
+                        // ProjectElevation uses the project origin regardless of Level Elevation Base.
+                        var level = doc.GetElement(range.GetLevelId(plane)) as Level;
+                        if (level == null) return null;
+                        var elevation = level.ProjectElevation + range.GetOffset(plane);
+                        if (double.IsNaN(elevation) || double.IsInfinity(elevation)) return null;
+                        elevations.Add(elevation);
+                    }
+                    // Ceiling plans may have view depth above the top plane.
+                    return AnnotationGeometry2D.PlanElevationRange(elevations[0], elevations[1], elevations[2]);
+                }
             }
-            if (view.CropBoxActive && view.CropBox != null)
-            {
-                var b = view.CropBox; var zs = new List<double>();
-                foreach (var x in new[] { b.Min.X, b.Max.X }) foreach (var y in new[] { b.Min.Y, b.Max.Y }) foreach (var z in new[] { b.Min.Z, b.Max.Z })
-                    zs.Add(b.Transform.OfPoint(new XYZ(x, y, z)).Z);
-                return Tuple.Create(zs.Min(), zs.Max());
-            }
-            return null;
+            catch (Exception) { return null; } // No reliable bound: check linked elements conservatively without a Z filter.
         }
 
         private static double AnnotationCurveRadius(Element e, View view)
@@ -169,7 +173,7 @@ namespace RevitIntelligentChat.Plugin.Revit
         {
             var result = new List<AnnotationObstacle>(); var zRange = AnnotationViewElevationRange(doc, view);
             var drafting = view.ViewType == ViewType.DraftingView || view.ViewType == ViewType.Legend;
-            if (zRange == null && !drafting) throw new ToolFailure("The view has no usable depth or elevation range for checking linked model geometry.");
+            if (zRange == null && !drafting) skipped.Add(new JObject { ["reason"] = "Plan elevation range is unlimited or uncertain; linked geometry is checked without a Z filter." });
             var categories = new[] { BuiltInCategory.OST_Walls, BuiltInCategory.OST_DuctCurves, BuiltInCategory.OST_FlexDuctCurves,
                 BuiltInCategory.OST_PipeCurves, BuiltInCategory.OST_CableTray, BuiltInCategory.OST_Conduit, BuiltInCategory.OST_Lines,
                 BuiltInCategory.OST_Grids, BuiltInCategory.OST_StructuralColumns, BuiltInCategory.OST_StructuralFraming,
@@ -179,7 +183,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             {
                 budget.Check();
                 if (result.Count > 10000) throw new ToolFailure("Too many model obstacles.");
-                AddAnnotationModelElement(result, e, view, Transform.Identity, 0, region, zRange, skipped);
+                AddAnnotationModelElement(result, e, view, Transform.Identity, 0, region, null, skipped);
             }
             foreach (var link in drafting ? Enumerable.Empty<RevitLinkInstance>() : new FilteredElementCollector(doc, view.Id).OfClass(typeof(RevitLinkInstance)).Cast<RevitLinkInstance>())
             {
@@ -259,6 +263,7 @@ namespace RevitIntelligentChat.Plugin.Revit
 #if REVIT2022_OR_LATER
                         var references = tag.GetTaggedReferences().ToList();
                         if (references.Count == 0) throw new ToolFailure("No tagged reference for the leader.");
+                        var referenceIndex = 0;
                         foreach (var reference in references)
                         {
                             budget.Check(); if (references.Count > 32) throw new ToolFailure("Too many tagged references to estimate safely.");
@@ -272,9 +277,12 @@ namespace RevitIntelligentChat.Plugin.Revit
                             result.Add(new AnnotationLeader { Id = IdValue(tag.Id), HostId = target.Item4, LinkId = target.Item3,
                                 Visible = tag.HasLeader, Attached = attached, HasElbow = hasElbow, HasAnchorCurve = hasCurve,
                                 Head = head, End = end, Elbow = elbow, AnchorA = a, AnchorB = b,
-                                Source = attached ? "attached end estimated from tagged element" : "free leader" });
+                                Source = attached ? "attached end estimated from tagged element" : "free leader",
+                                StableReference = reference.ConvertToStableRepresentation(doc), ReferenceIndex = referenceIndex++ });
                         }
 #else
+                        var reference = tag.GetTaggedReference();
+                        if (reference == null) throw new ToolFailure("No stable tagged reference.");
                         var id = tag.TaggedLocalElementId; var target = doc.GetElement(id);
                         if (target == null) throw new ToolFailure("No local tagged element for the leader.");
                         P2 end, a, b; var hasCurve = AnnotationAnchor(target, Transform.Identity, view, head, out end, out a, out b);
@@ -283,11 +291,12 @@ namespace RevitIntelligentChat.Plugin.Revit
                         var elbow = tag.HasLeader ? AnnotationPoint(view, tag.LeaderElbow) : default(P2);
                         result.Add(new AnnotationLeader { Id = IdValue(tag.Id), HostId = IdValue(id), Visible = tag.HasLeader,
                             Attached = attached, HasElbow = tag.HasLeader, HasAnchorCurve = hasCurve, Head = head, End = end,
-                            Elbow = elbow, AnchorA = a, AnchorB = b, Source = "legacy leader" });
+                            Elbow = elbow, AnchorA = a, AnchorB = b, Source = "legacy leader", StableReference = reference.ConvertToStableRepresentation(doc) });
 #endif
                     }
                     else if (e is SpatialElementTag spatial)
                     {
+                        if (spatial.IsTaggingLink) throw new ToolFailure("Linked spatial tags are not supported for annotation movement.");
                         Element target = (spatial as RoomTag)?.Room as Element ?? (spatial as AreaTag)?.Area as Element ??
                             (spatial as SpaceTag)?.Space as Element;
                         if (target == null) throw new ToolFailure("No local spatial element for the tag leader.");
@@ -297,7 +306,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                         var elbow = spatial.HasLeader ? AnnotationPoint(view, spatial.LeaderElbow) : default(P2);
                         result.Add(new AnnotationLeader { Id = IdValue(spatial.Id), HostId = IdValue(target.Id), Visible = spatial.HasLeader,
                             Attached = !spatial.HasLeader, HasElbow = spatial.HasLeader, HasAnchorCurve = hasCurve, Head = head, End = end,
-                            Elbow = elbow, AnchorA = a, AnchorB = b, Source = spatial.HasLeader ? "spatial leader" : "estimated spatial anchor" });
+                            Elbow = elbow, AnchorA = a, AnchorB = b, Source = spatial.HasLeader ? "spatial leader" : "estimated spatial anchor", StableReference = target.UniqueId });
                     }
                     else if (e is TextNote note)
                     {
@@ -331,7 +340,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 catch (Exception ex) when (!(ex is OperationCanceledException)) { result.RemoveAll(l => l.Id == IdValue(e.Id)); skipped.Add(new JObject { ["id"] = IdValue(e.Id), ["reason"] = "Leader: " + ex.Message }); }
             }
             budget.Check(); if (result.Count > 1200) throw new ToolFailure("Too many leaders.");
-            return result.OrderBy(x => x.Id).ThenBy(x => x.Segment).ThenBy(x => x.LinkId).ThenBy(x => x.HostId).ToList();
+            return result.OrderBy(x => x.Id).ThenBy(x => x.Segment).ThenBy(x => x.LinkId).ThenBy(x => x.HostId).ThenBy(x => x.ReferenceIndex).ToList();
         }
 
         private static bool AnnotationObstacleHitsBox(AnnotationObstacle obstacle, AnnotationBox box, double clearance)

@@ -12,6 +12,17 @@ namespace RevitIntelligentChat.Core.Revit
             public double Y { get; }
         }
 
+        // Plan range is conservative: any unresolved/unlimited plane means no reliable finite bound.
+        // The view-depth plane may be below the bottom or above the top (reflected ceiling plans).
+        public static Tuple<double, double> PlanElevationRange(double? top, double? bottom, double? depth)
+        {
+            if (!top.HasValue || !bottom.HasValue || !depth.HasValue) return null;
+            var min = Math.Min(top.Value, Math.Min(bottom.Value, depth.Value));
+            var max = Math.Max(top.Value, Math.Max(bottom.Value, depth.Value));
+            if (double.IsNaN(min) || double.IsNaN(max) || double.IsInfinity(min) || double.IsInfinity(max)) return null;
+            return Tuple.Create(min, max);
+        }
+
         public static double DistanceSquared(Point a, Point b)
         {
             var x = a.X - b.X; var y = a.Y - b.Y; return x * x + y * y;

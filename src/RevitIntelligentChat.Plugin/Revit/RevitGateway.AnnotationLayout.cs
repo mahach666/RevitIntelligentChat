@@ -223,10 +223,15 @@ namespace RevitIntelligentChat.Plugin.Revit
             return result;
         }
 
+        private static JArray AnnotationTagReferences(IEnumerable<AnnotationLeader> leaders) => new JArray(leaders
+            .Where(l => l.StableReference != null).OrderBy(l => l.Id).ThenBy(l => l.ReferenceIndex)
+            .Select(l => new JObject { ["id"] = l.Id, ["referenceIndex"] = l.ReferenceIndex, ["stableReference"] = l.StableReference }));
+
         private static JObject AnnotationViewSnapshot(View view)
         {
             var crop = AnnotationCrop(view);
-            return new JObject { ["scale"] = view.Scale, ["right"] = AnnotationXYZ(view.RightDirection), ["up"] = AnnotationXYZ(view.UpDirection),
+            var range = AnnotationViewElevationRange(view.Document, view);
+            return new JObject { ["elevationRange"] = range == null ? null : new JArray(range.Item1, range.Item2), ["scale"] = view.Scale, ["right"] = AnnotationXYZ(view.RightDirection), ["up"] = AnnotationXYZ(view.UpDirection),
                 ["normal"] = AnnotationXYZ(view.ViewDirection), ["crop"] = crop?.Snapshot() };
         }
 
@@ -340,7 +345,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 ((int)m["segment"] >= 0 ? " segment " + m["segment"] : "") + ": paper dx=" + m["dxPaperMm"] + " mm, dy=" + m["dyPaperMm"] + " mm"));
             return Plan("Arrange annotations: " + moves.Count + " moves", lines,
                 new JObject { ["arguments"] = arguments, ["snapshot"] = snapshot, ["dimensionSnapshot"] = dimensionSnapshot, ["viewSnapshot"] = AnnotationViewSnapshot(view), ["moves"] = moves,
-                    ["leaderSnapshot"] = leaderSnapshot, ["modelSnapshot"] = modelSnapshot,
+                    ["leaderSnapshot"] = leaderSnapshot, ["tagReferences"] = AnnotationTagReferences(leaders), ["modelSnapshot"] = modelSnapshot,
                     ["before"] = before, ["after"] = after, ["skipped"] = skipped,
                     ["beforeIssueDetails"] = new JArray(beforeIssues.Take(100).Select(i => i.DeepClone())),
                     ["afterIssueDetails"] = new JArray(afterIssues.Take(100).Select(i => i.DeepClone())),
@@ -371,7 +376,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                         budget.Check();
                         using (var sub = new SubTransaction(doc))
                         {
-                            sub.Start();
+                            if (sub.Start() != TransactionStatus.Started) throw new ToolFailure("Cannot start annotation move subtransaction.");
                             try
                             {
                                 var e = doc.GetElement(MakeId((long)move["id"]));
@@ -393,20 +398,24 @@ namespace RevitIntelligentChat.Plugin.Revit
                                 var target = current.FirstOrDefault(b => b.Id == IdValue(e.Id) && b.Kind == kind && b.Segment == index);
                                 var crop = AnnotationCrop(view);
                                 if (kind == "dimension" && !JToken.DeepEquals(AnnotationDimensionIdentity((Dimension)e), payload["dimensionSnapshot"][(string)move["id"]])) throw new ToolFailure("Dimension reference or curve changed.");
+                                if (!JToken.DeepEquals(AnnotationTagReferences(currentLeaders), payload["tagReferences"])) throw new ToolFailure("Tagged references changed.");
                                 if (target == null || leaderSkipped.Cast<JObject>().Any(x => (long?)x["id"] == IdValue(e.Id)) ||
                                     AnnotationItemHasIssue(target, current, model, currentLeaders, clearance) ||
                                     (crop != null && (target.X0 < crop.X0 || target.X1 > crop.X1 || target.Y0 < crop.Y0 || target.Y1 > crop.Y1)))
                                     throw new ToolFailure("Actual text or leader still intersects an annotation or checked model obstacle, or is outside crop.");
-                                if (sub.Commit() != TransactionStatus.Committed) throw new ToolFailure("Revit rolled back this move.");
-                                moved.Add(new JObject { ["id"] = move["id"].DeepClone(), ["kind"] = kind, ["segment"] = index,
-                                    ["dxPaperMm"] = candidate["dxPaperMm"].DeepClone(), ["dyPaperMm"] = candidate["dyPaperMm"].DeepClone() });
-                                success = true;
                             }
                             catch (Exception ex) when (!(ex is OperationCanceledException) && !(ex is Autodesk.Revit.Exceptions.RegenerationFailedException))
                             {
-                                if (sub.GetStatus() == TransactionStatus.Started) sub.RollBack();
+                                if (sub.GetStatus() != TransactionStatus.Started || sub.RollBack() != TransactionStatus.RolledBack)
+                                    throw new ToolFailure("Annotation subtransaction rollback failed; aborting the entire operation.");
                                 lastError = ex.Message;
+                                continue;
                             }
+                            budget.Check();
+                            if (sub.Commit() != TransactionStatus.Committed) throw new ToolFailure("Annotation subtransaction commit failed; aborting the entire operation.");
+                            moved.Add(new JObject { ["id"] = move["id"].DeepClone(), ["kind"] = move["kind"].DeepClone(), ["segment"] = move["segment"].DeepClone(),
+                                ["dxPaperMm"] = candidate["dxPaperMm"].DeepClone(), ["dyPaperMm"] = candidate["dyPaperMm"].DeepClone() });
+                            success = true;
                         }
                         if (success) break;
                     }
@@ -416,6 +425,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 var skipped = new JArray(); var resultBoxes = CollectAnnotationBoxes(doc, view, selection, Bool(args, "moveTags", true), Bool(args, "moveDimensions", true), skipped, budget);
                 var leaderSkippedAfter = new JArray(); var resultLeaders = CollectAnnotationLeaders(doc, view, leaderSkippedAfter, budget);
                 var issues = AnnotationIssues(resultBoxes, model, resultLeaders, clearance, 10001, budget);
+                if (!JToken.DeepEquals(AnnotationTagReferences(resultLeaders), payload["tagReferences"])) throw new ToolFailure("Tagged references changed; no changes committed.");
                 if (!JToken.DeepEquals(AnnotationDimensionSnapshot(doc, resultBoxes), payload["dimensionSnapshot"])) throw new ToolFailure("Dimension references or witness line geometry changed; no changes committed.");
                 budget.Check();
                 var result = new JObject { ["applied"] = moved.Count > 0, ["moved"] = moved, ["problems"] = problems,

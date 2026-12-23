@@ -5,6 +5,24 @@ namespace RevitIntelligentChat.Core.Tests
 {
     public sealed class AnnotationGeometry2DTests
     {
+        [Theory]
+        [InlineData(10, 3, -2, -2, 10)]
+        [InlineData(10, 3, 15, 3, 15)]
+        public void PlanElevationRange_IncludesViewDepthOnEitherSide(double top, double bottom, double depth, double expectedMin, double expectedMax)
+        {
+            var range = AnnotationGeometry2D.PlanElevationRange(top, bottom, depth);
+            Assert.Equal(expectedMin, range.Item1);
+            Assert.Equal(expectedMax, range.Item2);
+        }
+
+        [Fact]
+        public void PlanElevationRange_UnknownOrUnlimitedDoesNotMakeFiniteBound()
+        {
+            Assert.Null(AnnotationGeometry2D.PlanElevationRange(10, 3, null));
+            Assert.Null(AnnotationGeometry2D.PlanElevationRange(double.PositiveInfinity, 3, -2));
+            Assert.Null(AnnotationGeometry2D.PlanElevationRange(10, double.NaN, -2));
+        }
+
         [Fact]
         public void SegmentRectangle_DetectsCrossingAndClearanceWithoutTreatingBoundingBoxAsGeometry()
         {

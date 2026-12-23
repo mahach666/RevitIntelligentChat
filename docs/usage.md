@@ -109,6 +109,14 @@ Write tools accept `set: "s1"` instead of `elementIds`:
 
 Tools that read and write files (`load_family`, `export_document`, `save_document_as`, `open_document`) validate the path through the NetIntelligentChat file policy. If the folder is not allowed, the chat shows a card with options "Allow for this chat", "Always allow", or "Decline". Folder and permission settings are in **Settings → Access → Files**: you can allow reading any folder without questions (writing still requires an allowed folder and confirmation).
 
+### Document export
+
+Use `export_document` with a writable folder and a base name without an extension. Supported formats are PDF, DWG, DXF, DGN, DWF, DWFx, SAT, FBX, NWC, STL, OBJ, STEP, IFC, gbXML and PNG (`format: "image"`). Use `list_export_setups` in a project to find saved CAD settings. Family documents do not provide these settings.
+
+Preview with `dryRun: true`. For an actual export, the chat always asks for confirmation. IFC and gbXML export the model and reject view or sheet IDs. NWC requires the installed exporter. See the [tool catalog](tools.md) for view and version requirements.
+
+The result lists new or changed non-empty primary files. If Revit reports a partial failure, the error lists detected output paths. Check those files before retrying. Revit rolls back temporary model changes for IFC, DWF and DWFx. Files on disk remain.
+
 ## EzRag Knowledge Base
 
 EzRag is a local RAG server with MCP over HTTP. The chat supports it as a standard MCP extension and can connect it in a couple of steps.
@@ -138,7 +146,7 @@ The chat can expose the same Revit tools to other MCP agents (desktop assistants
 
 ## Revit Version Limitations
 
-- **Revit 2020–2021**: `create_ceilings` returns a clear error (the API of these versions has no `Ceiling.Create` with a profile); `create_floors` works via `NewFloor`. PDF export (`export_document` with `format: "pdf"`) is unavailable — images, DWG, DXF, IFC, gbXML are available.
+- **Revit 2020–2021**: `create_ceilings` returns a clear error (the API of these versions has no `Ceiling.Create` with a profile); `create_floors` works via `NewFloor`. PDF export requires Revit 2022+. STL export requires Revit 2021.1+, OBJ requires 2023+, and STEP requires 2025+.
 - **Revit 2020–2024**: deleting worksets via `manage_worksets` is supported only from Revit 2025.
 - **Revit 2023–2025** can preload Newtonsoft.Json 13.0.1. The add-in targets 13.0.3 and uses the [compatibility shim](architecture.md#newtonsoftjson-compatibility).
 - **Revit 2027**: uses `net10.0-windows` and API package `2027.2.0`; live startup was verified on Revit 2027.2 (27.2.0.39) — chat opens, the agent calls tools, and the log has no assembly version conflicts.

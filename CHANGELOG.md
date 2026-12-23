@@ -1,4 +1,9 @@
 # Changelog
+## Unreleased
+
+- Added DGN, DWF, DWFx, SAT, FBX, NWC, STL, OBJ and STEP to `export_document`. Use `list_export_setups` to discover saved DWG, DXF and DGN setups in a project and `dryRun` to preview the export.
+- IFC, DWF and DWFx now roll back temporary model changes. Failed exports report any new or changed output files detected on disk.
+- Export preview rejects unprintable views for formats that require printing. IFC and gbXML reject view and sheet IDs. STL requires Revit 2021.1 or later.
 
 ## 0.5.0 - 2026-12-22
 

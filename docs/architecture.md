@@ -10,7 +10,7 @@ Revit (UI thread)
         │                    │
         │                    ├─ ChatHostBuilder(RevitProfile.Create(), Dispatcher)
         │                    ├─ RevitChatSurface (panel / window)
-        │                    ├─ RevitCodeModeToolProvider(RevitTools, 175 tools)
+        │                    ├─ RevitCodeModeToolProvider(RevitTools, 176 tools)
         │                    ├─ StandardModules + ExternalEnginesModule
         │                    └─ RevitGateway ──► RevitApiExecutor (ExternalEvent)
         │
@@ -30,7 +30,7 @@ Revit (UI thread)
 
 Does not reference the Revit API or WPF. Tests use the Core and Parquet 0.1.18 packages. The add-in compiles the matching Sources package.
 
-- `Revit/RevitTools*.cs` — definition and handling of 175 tools (`IMcpToolProvider`, `IToolCatalog`), split across partial files: `Read`, `Edit`, `Stairs`, `Parameters`, `Documentation`, `Families`, `Analysis`, `Mep`, `Links`, `Documents`, `Project`.
+- `Revit/RevitTools*.cs` — definition and handling of 176 tools (`IMcpToolProvider`, `IToolCatalog`), split across partial files: `Read`, `Edit`, `Stairs`, `Parameters`, `Documentation`, `Families`, `Analysis`, `Mep`, `Links`, `Documents`, `Project`.
 - `RevitCodeModeToolProvider` opens a separate Code Mode session per external call. For the built-in agent, `RevitCodeModeModule` contributes the underlying Revit tools and configures conversation storage. `ChatHostBuilder.UseCodeMode()` then wraps the full catalog once. Both channels expose `search` and `execute`. Jint serializes calls through `RevitTools.CallAsync` with the usual access mode, confirmation cards, file policy, result sets and logging. Whole tool results up to 2 million characters can enter a script, and oversized results produce explicit errors. JSON integers outside JavaScript's safe number range arrive as decimal strings. An uncaught declined tool call reports the original refusal.
 - `Revit/RevitModels.cs` — `RevitReadResult`, `RevitWritePlan`, `RevitTable`, `RevitImage`, `RevitToolException`, `ToolFailure`.
 - `Revit/IRevitGateway.cs` — contract with the add-in: `ReadAsync`, `PrepareWriteAsync`, `ApplyWriteAsync`.
@@ -84,7 +84,7 @@ Revit may restore the docked pane before the ribbon command runs. Visibility que
 - `Docs.Views.cs`, `Docs.Annotations.cs`, `Docs.Sheets.cs` — views, templates, filters, overrides, tags, notes, dimensions, revisions, sheets, viewports, schedules;
 - `Graphics.cs` — element selection in the window, compound structure layers, view graphics inspection and filter checks, filter copying, temporary isolation, interior room elevation views;
 - `FamiliesMepLinks.cs` — family loading and types, MEP systems and connectors, links and shared coordinates;
-- `Documents.cs` — open/save/close/synchronize, export (PDF, DWG, DXF, IFC, gbXML, images), purge unused, worksets;
+- `Documents.cs` — open/save/close/synchronize, saved CAD setup discovery, export (PDF, DWG, DXF, DGN, DWF, DWFx, SAT, FBX, NWC, STL, OBJ, STEP, IFC, gbXML, PNG), purge unused, worksets;
 - `ProjectSetup.cs`, `Site.cs`, `RoofCurtain.cs`, `StairsTypes.cs`, `TitleBlocks.cs`, `PatternsStyles.cs`, `Appearance.cs`, `ColorFill.cs`, `Purge.cs`, `Fidelity.cs` - project units/phases/location, view templates, topography/pads/room boundaries/rooms, extrusion roofs, curtain grids/mullions, stairs types, title blocks, patterns/object styles, appearance assets, color fill schemes, selective purge, model fidelity comparison (`compare_models`);
 - `Qa.cs` — statistics, model health, parameter fill, duplicates, naming, untagged elements, sheet analysis, family audit;
 - `RevitHelpers.cs` — units, JSON arguments, categories, parameters, types, formatting.

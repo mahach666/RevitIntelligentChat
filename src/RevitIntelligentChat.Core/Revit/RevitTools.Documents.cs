@@ -98,11 +98,11 @@ namespace RevitIntelligentChat.Core.Revit
                 }));
 
             yield return GatewayRead(g, "list_export_setups",
-                "List saved DWG, DXF and DGN export setup names from the current model, for use as exportSetup with export_document.",
+                "List saved DWG, DXF and DGN export setup names from the current project (unavailable in family documents), for use as exportSetup with export_document.",
                 ToolArgs.Schema(new JObject()));
 
             yield return WriteTool(g, "export_document",
-                "Export the model or views/sheets to files: format=pdf|dwg|dxf|dgn|dwf|dwfx|sat|fbx|nwc|stl|obj|step|ifc|gbxml|image; folder — destination folder (must be allowed to the chat), fileName — base name (default document name), viewIds/sheetIds — what to export (for view-based formats; default active view; NWC accepts one 3D view; STL/OBJ/STEP require one 3D view), exportSetup — optional saved DWG/DXF/DGN export setup (DGN usually needs a configured seed); pixelSize — image size in pixels (for image, default 1600). Always confirmed with a card. Returns the list of created files.",
+                "Export the model or views/sheets to files: format=pdf|dwg|dxf|dgn|dwf|dwfx|sat|fbx|nwc|stl|obj|step|ifc|gbxml|image; folder — destination folder (must be allowed to the chat), fileName — base name (default document name), viewIds/sheetIds — what to export (for view-based formats; default active view; SAT/FBX require 3D views; NWC exports the model or one 3D view; STL/OBJ/STEP require one 3D view; omit IDs for IFC/gbXML), exportSetup — optional saved DWG/DXF/DGN export setup (DGN usually needs a configured seed); pixelSize — image size in pixels (for image, default 1600). Always confirmed with a card. Returns new or changed primary export files. Check the error for partial output if Revit reports failure.",
                 ToolArgs.Schema(new JObject
                 {
                     ["format"] = Enum("Export format", "pdf", "dwg", "dxf", "dgn", "dwf", "dwfx", "sat", "fbx", "nwc", "stl", "obj", "step", "ifc", "gbxml", "image"),

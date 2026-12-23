@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Added `get_plan_view_range` to inspect plan range references and offsets, and `move_sheet_items` to move existing viewports and schedules to explicit sheet coordinates with preview and read-back.
+- `override_graphics` preserves unspecified direct overrides; use `reset=true` to clear direct overrides on selected targets.
+- `analyze_sheet_layout` detects schedule overlaps and outside-sheet placement and reports missing bounds instead of assuming an A3 sheet.
+
 ## 0.7.0 - 2026-12-23
 
 - Added DGN, DWF, DWFx, SAT, FBX, NWC, STL, OBJ and STEP to `export_document`. Use `list_export_setups` to discover saved DWG, DXF and DGN setups in a project and `dryRun` to preview the export.

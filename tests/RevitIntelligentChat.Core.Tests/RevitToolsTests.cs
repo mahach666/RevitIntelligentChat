@@ -146,6 +146,35 @@ namespace RevitIntelligentChat.Core.Tests
         }
 
         [Fact]
+        public async Task DrawingTools_ReadAndConfirmThroughCodeMode()
+        {
+            var (tools, gateway, confirmations, _) = Create();
+            var provider = new RevitCodeModeToolProvider(tools);
+            var read = await provider.CallAsync("execute", new JObject
+            {
+                ["code"] = "async () => tools.get_plan_view_range({viewId:1})",
+            }, CancellationToken.None);
+            Assert.False(read.IsError, read.Text);
+            Assert.Equal(new[] { "get_plan_view_range" }, gateway.ReadCalls);
+            var preview = await provider.CallAsync("execute", new JObject
+            {
+                ["code"] = "async () => tools.move_sheet_items({items:[{itemId:1,point:{x:2,y:3}}],dryRun:true})",
+            }, CancellationToken.None);
+            Assert.False(preview.IsError, preview.Text);
+            Assert.Empty(confirmations.Requests);
+            Assert.Empty(gateway.ApplyCalls);
+            confirmations.Decision = ConfirmationDecision.Rejected;
+            var denied = await provider.CallAsync("execute", new JObject
+            {
+                ["code"] = "async () => tools.override_graphics({elementIds:[1],reset:true})",
+            }, CancellationToken.None);
+            Assert.True(denied.IsDeclined, denied.Text);
+            Assert.Equal(new[] { "move_sheet_items", "override_graphics" }, gateway.PrepareCalls);
+            Assert.Single(confirmations.Requests);
+            Assert.Empty(gateway.ApplyCalls);
+        }
+
+        [Fact]
         public void Catalog_ExportSchemaMatchesPromptAndBothGroupHints()
         {
             var (tools, _, _, _) = Create();
@@ -1185,7 +1214,7 @@ namespace RevitIntelligentChat.Core.Tests
         public void Catalog_AllToolSchemasAreWellFormed()
         {
             var (tools, _, _, _) = Create();
-            Assert.Equal(176, tools.AllTools.Count);
+            Assert.Equal(178, tools.AllTools.Count);
             Assert.Equal(tools.AllTools.Count, tools.AllTools.Select(t => t.Name).Distinct(StringComparer.Ordinal).Count());
             foreach (var tool in tools.AllTools)
             {

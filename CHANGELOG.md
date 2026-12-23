@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 - 2026-12-23
 
 - Added Claude as an agent: the chat works through the `claude` program installed on the computer and the sign-in made in it, without an API key. Claude gets only the Revit tools of the chat, with the same access mode and confirmation cards.
 - The chat finds the agent programs installed on the computer and offers them on the first screen and in the settings.

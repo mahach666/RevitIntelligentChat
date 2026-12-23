@@ -49,7 +49,7 @@ namespace RevitIntelligentChat.Core.Revit
             new ChatToolGroup(Links, Loc.K("Links and coordination: Revit and CAD links, shared coordinates"),
                 Loc.K("List, add, unload, pin and remove Revit and CAD links, read shared coordinates, clean imported CAD. Changes are confirmed with a card."), true),
             new ChatToolGroup(Documents, Loc.K("Document and files: open, save, synchronize, export, purge, worksets"),
-                Loc.K("Open, save, save as, close and synchronize the model; export PDF, DWG, DXF, IFC, gbXML and images; purge unused content; manage worksets. Files are written only to folders allowed to the chat; every action is always confirmed with a card."), true),
+                Loc.K("Open, save, save as, close and synchronize the model; export PDF, DWG, DXF, DGN, DWF, DWFx, SAT, FBX, NWC, STL, OBJ, STEP, IFC, gbXML, PNG; purge unused content; manage worksets. Files are written only to folders allowed to the chat; write actions always require confirmation."), true),
         };
 
         public static string TitleOf(string id) => Declared.FirstOrDefault(g => g.Id == id)?.Title ?? id;

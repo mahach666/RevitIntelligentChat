@@ -63,13 +63,13 @@ The analysis showed that popular MCP servers are strong in different areas but o
 4. **Model delivery and documentation** — added creation/duplication of sheets and schedules, sheet layout analysis, view templates, filters, graphics overrides, color by parameter, tags, dimensions, notes, revisions, viewports, alignment.
 5. **Quality checks** — `model_health`, `audit_families`, `audit_naming`, `find_duplicates`, `find_untagged`, `parameter_fill_check`, `clash_detection`, `get_quantities`, `analyze_sheet_layout`, `model_statistics`.
 6. **MEP and coordination** — reading systems and connectors, network analysis, finding MEP issues, creating ducts/pipes/trays, connecting, spaces; Revit/CAD links, shared coordinates, import cleanup.
-7. **Document and files** — open/save/synchronize, export PDF/DWG/DXF/IFC/gbXML/images (version-aware), purge unused, worksets (RFC/deletion from 2025).
+7. **Document and files** — open/save/synchronize, list saved CAD setups, export PDF/DWG/DXF/DGN/DWF/DWFx/SAT/FBX/NWC/STL/OBJ/STEP/IFC/gbXML/PNG (version-aware), purge unused, worksets (RFC/deletion from 2025).
 8. **Security and predictability** — NetIntelligentChat modes, confirmation cards with specific rows, `AlwaysConfirmed` for destructive and file operations, transactional apply with rollback/verification (multi-step tools may use several transactions), collecting `warnings`, re-reading the result, file policy, no arbitrary code/Python execution (unlike Horizun `execute_python` and Delures code execution).
 9. **2020–2027 compatibility** — conditional compilation and workarounds for known API limitations (Room/SpatialElement, `Floor.Create`/`Ceiling.Create`, `IndependentTag`, PDF export, ParameterFilterRuleFactory, ElementId API, Newtonsoft.Json 13.0.1–13.0.3).
 
 ## Final Catalog
 
-175 tools in 8 groups (full list - [tools.md](tools.md)):
+176 tools in 8 groups (full list - [tools.md](tools.md)):
 
 - `read` - context, model, elements, parameters, categories, levels, grids, views, templates, sheets, schedules, materials, rooms/areas/spaces, warnings, worksets, phases, project, keynotes, revisions, view capture, element selection, compound structure layers.
 - `edit` - parameters, modification, transformations, deletion, type change, creation of levels/grids/walls/floors/ceilings/roofs/rooms/families/materials/groups/joins, material assignment, phases.

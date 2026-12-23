@@ -6,6 +6,7 @@ using RevitIntelligentChat.Core.Revit;
 using Xunit;
 using Box = RevitIntelligentChat.Core.Revit.TagLayout.Box;
 using Label = RevitIntelligentChat.Core.Revit.TagLayout.Label;
+using Obstacle = RevitIntelligentChat.Core.Revit.TagLayout.Obstacle;
 
 namespace RevitIntelligentChat.Core.Tests
 {
@@ -146,6 +147,57 @@ namespace RevitIntelligentChat.Core.Tests
             retry["viewId"] = 4;
             Assert.False(TagLayout.StillApproved(approved, retry, failed));
             Assert.False(TagLayout.StillApproved(approved, approved, failed));
+        }
+
+        [Theory]
+        [InlineData(30)]
+        [InlineData(45)]
+        [InlineData(135)]
+        public void OrientedObstacleRejectsActualIntersectionButNotItsEmptyBoundingBox(int angle)
+        {
+            double r = angle * Math.PI / 180, c = Math.Cos(r), s = Math.Sin(r);
+            var obstacle = new Obstacle(new Box(-100, -2, 100, 2), c, s);
+            Assert.True(obstacle.Overlaps(new Box(-1, -1, 1, 1)));
+            // Far from the thin wall's axis, yet inside its inflated world-aligned enclosure.
+            double x = -s * 20, y = c * 20;
+            var label = new Box(x - 3, y - 2, x + 3, y + 2);
+            Assert.False(obstacle.Overlaps(label));
+            var enclosure = new Box(-100 * Math.Abs(c) - 2 * Math.Abs(s), -100 * Math.Abs(s) - 2 * Math.Abs(c),
+                100 * Math.Abs(c) + 2 * Math.Abs(s), 100 * Math.Abs(s) + 2 * Math.Abs(c));
+            Assert.True(enclosure.Overlaps(label));
+        }
+
+        [Theory]
+        [InlineData(0)]
+        [InlineData(30)]
+        [InlineData(45)]
+        public void TwentyFourDuctsOnRotatedPlanStillHaveFreeLabelPositions(int angle)
+        {
+            double r = angle * Math.PI / 180, c = Math.Cos(r), s = Math.Sin(r);
+            var obstacles = new List<Obstacle>();
+            var labels = new List<Label>();
+            // A synthetic parallel network, with known free space between ducts.
+            for (int i = 0; i < 24; i++)
+            {
+                double offset = (i - 11.5) * 28;
+                obstacles.Add(new Obstacle(new Box(-110, offset - 2, 110, offset + 2), c, s));
+                labels.Add(new Label(i + 1, -offset * s, offset * c, 12, 4));
+            }
+            var result = TagLayout.Plan(labels, null, obstacles, new List<Box>(), () => { });
+            Assert.Equal(24, result.Count);
+            Assert.All(result, p => Assert.DoesNotContain(obstacles, b => b.Overlaps(p.Bounds)));
+            for (int i = 0; i < result.Count; i++)
+                for (int j = i + 1; j < result.Count; j++)
+                    Assert.False(result[i].Bounds.Overlaps(result[j].Bounds));
+        }
+
+        [Fact]
+        public void ConservativeAlignedFallbackStillBlocksTheEnclosingRectangle()
+        {
+            var fallback = new Box(-50, -50, 50, 50);
+            var label = new Label(1, 0, 0, 12, 4);
+            Assert.Empty(TagLayout.Plan(new[] { label }, fallback, new List<Obstacle> { new Obstacle(fallback) },
+                new List<Box>(), () => { }));
         }
 
         [Fact]

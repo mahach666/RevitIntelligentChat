@@ -9,6 +9,7 @@ using Newtonsoft.Json.Linq;
 using RevitIntelligentChat.Core.Revit;
 using static RevitIntelligentChat.Plugin.Revit.RevitHelpers;
 using Box = RevitIntelligentChat.Core.Revit.TagLayout.Box;
+using Obstacle = RevitIntelligentChat.Core.Revit.TagLayout.Obstacle;
 
 namespace RevitIntelligentChat.Plugin.Revit
 {
@@ -55,6 +56,131 @@ namespace RevitIntelligentChat.Plugin.Revit
 
             internal XYZ Shift(XYZ point, double dx, double dy) =>
                 point + _right * (dx / _mmPerFoot) + _up * (dy / _mmPerFoot);
+
+            private static IEnumerable<XYZ> Corners(BoundingBoxXYZ box)
+            {
+                for (int i = 0; i < 8; i++)
+                    yield return box.Transform.OfPoint(new XYZ(
+                        (i & 1) == 0 ? box.Min.X : box.Max.X,
+                        (i & 2) == 0 ? box.Min.Y : box.Max.Y,
+                        (i & 4) == 0 ? box.Min.Z : box.Max.Z));
+            }
+
+            // Recover an enclosing rectangle along a straight element's projected axis.
+            // Use actual solid edges, not a second projection of the world-aligned box.
+            // Unsupported, curved or incomplete geometry deliberately keeps the old bound.
+            internal Obstacle ModelObstacle(Element element, View view, Box fallback, out bool refined)
+            {
+                refined = false;
+                var axis = element.Location is LocationCurve location ? location.Curve as Line : null;
+                if (axis == null || !axis.IsBound) return new Obstacle(fallback);
+                var p0 = Project(axis.GetEndPoint(0));
+                var p1 = Project(axis.GetEndPoint(1));
+                double dx = p1.X - p0.X, dy = p1.Y - p0.Y;
+                double length = Math.Sqrt(dx * dx + dy * dy);
+                if (!(length > 0.01)) return new Obstacle(fallback);
+                double u = dx / length, v = dy / length;
+                // No second projection inflation when both the view and the run align with model axes.
+                bool AxisAligned(XYZ direction) =>
+                    Math.Max(Math.Abs(direction.X), Math.Max(Math.Abs(direction.Y), Math.Abs(direction.Z))) > 0.999999;
+                if (AxisAligned(_right) && AxisAligned(_up) && Math.Max(Math.Abs(u), Math.Abs(v)) > 0.999999)
+                    return new Obstacle(fallback);
+
+                double left = double.PositiveInfinity, bottom = double.PositiveInfinity;
+                double right = double.NegativeInfinity, top = double.NegativeInfinity;
+                int edges = 0;
+                var along = _right * u + _up * v;
+                var across = _right * -v + _up * u;
+                (double X, double Y) Local(XYZ point)
+                {
+                    var p = Project(point);
+                    return (p.X * u + p.Y * v, -p.X * v + p.Y * u);
+                }
+                void Include(double x, double y, double rx = 0, double ry = 0)
+                {
+                    left = Math.Min(left, x - rx); right = Math.Max(right, x + rx);
+                    bottom = Math.Min(bottom, y - ry); top = Math.Max(top, y + ry);
+                }
+                void Point(XYZ point)
+                {
+                    var p = Local(point);
+                    Include(p.X, p.Y);
+                }
+                bool CurveBounds(Curve curve)
+                {
+                    if (++edges > 512) return false;
+                    if (curve is Line line && line.IsBound)
+                    {
+                        Point(line.GetEndPoint(0)); Point(line.GetEndPoint(1));
+                        return true;
+                    }
+                    if (curve is Arc arc)
+                    {
+                        // Full circle is an upper bound even if this is a trimmed arc.
+                        var c = Local(arc.Center);
+                        double Extent(XYZ dir) => arc.Radius * _mmPerFoot *
+                            Math.Sqrt(Math.Pow(arc.XDirection.DotProduct(dir), 2) + Math.Pow(arc.YDirection.DotProduct(dir), 2));
+                        Include(c.X, c.Y, Extent(along), Extent(across));
+                        return true;
+                    }
+                    return false;
+                }
+
+                try
+                {
+                    var objects = element.get_Geometry(new Options { View = view });
+                    if (objects == null) return new Obstacle(fallback);
+                    BoundingBoxXYZ modelBox = null;
+                    bool solidFound = false;
+                    foreach (GeometryObject obj in objects)
+                    {
+                        if (obj is Solid solid)
+                        {
+                            if (solid.Faces.Size == 0) continue;
+                            solidFound = true;
+                            foreach (Face face in solid.Faces)
+                            {
+                                if (face is PlanarFace) continue;
+                                if (!(face is CylindricalFace cylinder)) return new Obstacle(fallback);
+                                // Bound the complete cylinder using its radius and a conservative axial
+                                // interval from the full model box. This also covers trimmed side faces.
+                                modelBox = modelBox ?? element.get_BoundingBox(null);
+                                if (modelBox == null) return new Obstacle(fallback);
+                                var direction = cylinder.Axis.Normalize();
+                                var origin = cylinder.Origin;
+                                var limits = Corners(modelBox).Select(p => (p - origin).DotProduct(direction)).ToArray();
+                                var radius0 = cylinder.get_Radius(0);
+                                var radius1 = cylinder.get_Radius(1);
+                                double Radial(XYZ dir) => _mmPerFoot *
+                                    Math.Sqrt(Math.Pow(radius0.DotProduct(dir), 2) + Math.Pow(radius1.DotProduct(dir), 2));
+                                var rx = Radial(along); var ry = Radial(across);
+                                var first = Local(origin + direction * limits.Min());
+                                var last = Local(origin + direction * limits.Max());
+                                Include(first.X, first.Y, rx, ry);
+                                Include(last.X, last.Y, rx, ry);
+                            }
+                            foreach (Edge edge in solid.Edges)
+                                if (!CurveBounds(edge.AsCurve())) return new Obstacle(fallback);
+                        }
+                        else if (obj is Curve curve)
+                        {
+                            if (!CurveBounds(curve)) return new Obstacle(fallback);
+                        }
+                        else return new Obstacle(fallback); // instances/meshes/other shapes may extend beyond the measured solids
+                    }
+                    if (!solidFound || !(left < right && bottom < top) ||
+                        double.IsInfinity(left) || double.IsInfinity(right) || double.IsInfinity(bottom) || double.IsInfinity(top))
+                        return new Obstacle(fallback);
+                    // Small paper-space allowance around analytic boundaries for numerical tolerances.
+                    const double margin = 0.1;
+                    refined = true;
+                    return new Obstacle(new Box(left - margin, bottom - margin, right + margin, top + margin), u, v);
+                }
+                catch (Exception ex) when (IsTagError(ex))
+                {
+                    return new Obstacle(fallback);
+                }
+            }
 
             internal Box Project(BoundingBoxXYZ box)
             {
@@ -136,15 +262,18 @@ namespace RevitIntelligentChat.Plugin.Revit
                 (!(view is ViewPlan) && !(view is View3D { IsPerspective: false, IsLocked: true })))
                 throw new ToolFailure("Use a plan or a locked orthographic 3D view for autoLayout.");
 
-            var timer = Stopwatch.StartNew();
-            void CheckBudget()
+            // Revit API measurement is the slow part (creating/regenerating 24 trial tags
+            // can take several seconds). Give it its own safety deadline; the solver gets
+            // a fresh, independent time budget and is not charged for API calls.
+            var preparationTimer = Stopwatch.StartNew();
+            void CheckPreparationBudget()
             {
-                if (timer.ElapsedMilliseconds > 4000)
-                    throw new ToolFailure("Tag layout exceeded its time budget. Use a smaller selection or view.");
+                if (preparationTimer.ElapsedMilliseconds > 60000)
+                    throw new ToolFailure("Tag obstacle scan or measurement exceeded 60 seconds. Use a smaller view or selection.");
             }
 
             var plane = new TagPlane(view);
-            var geometry = new List<Box>();
+            var geometry = new List<Obstacle>();
             var annotations = new List<Box>();
             var visible = new Dictionary<long, XYZ>();
             var tagged = new HashSet<long>();
@@ -177,10 +306,10 @@ namespace RevitIntelligentChat.Plugin.Revit
             }
 
             // Enumerate the view once. Never continue with a truncated obstacle list.
-            int scanned = 0;
+            int scanned = 0, refinedObstacles = 0;
             foreach (var element in new FilteredElementCollector(doc, view.Id).WhereElementIsNotElementType())
             {
-                CheckBudget();
+                CheckPreparationBudget();
                 if (++scanned > 20000 || geometry.Count + annotations.Count >= 5000)
                     throw new ToolFailure("Too many elements for autoLayout. Use a smaller view or detail.");
                 if (element is IndependentTag existing)
@@ -204,7 +333,12 @@ namespace RevitIntelligentChat.Plugin.Revit
                     if (box == null) continue;
                     var rect = plane.Project(box);
                     if (plane.Crop.HasValue && !plane.Crop.Value.Overlaps(rect)) continue;
-                    (annotation ? annotations : geometry).Add(rect);
+                    if (annotation) annotations.Add(rect);
+                    else
+                    {
+                        geometry.Add(plane.ModelObstacle(element, view, rect, out bool refined));
+                        if (refined) refinedObstacles++;
+                    }
                     if (!target) continue;
                     var anchor = TagAnchor(view, element, box);
                     var p = plane.Project(anchor);
@@ -257,7 +391,7 @@ namespace RevitIntelligentChat.Plugin.Revit
 
                     foreach (var id in ids)
                     {
-                        CheckBudget();
+                        CheckPreparationBudget();
                         if (rejected.TryGetValue(id, out var reason)) { Skip(id, reason); continue; }
                         if (tagged.Contains(id)) { Skip(id, "already tagged in view"); continue; }
                         if (!visible.TryGetValue(id, out var anchor)) { Skip(id, "not visible in view"); continue; }
@@ -281,9 +415,19 @@ namespace RevitIntelligentChat.Plugin.Revit
                         trial.Add(id, (tag, rect, text));
                         labels.Add(new TagLayout.Label(id, p.X, p.Y, rect.Right - rect.Left, rect.Top - rect.Bottom));
                     }
-                    foreach (var move in TagLayout.Plan(labels, plane.Crop, geometry, annotations, CheckBudget))
+                    CheckPreparationBudget();
+                    var searchTimer = Stopwatch.StartNew();
+                    void CheckSearchBudget()
                     {
-                        CheckBudget();
+                        if (searchTimer.ElapsedMilliseconds > 4000)
+                            throw new ToolFailure("Tag position search exceeded 4 seconds. Use a smaller selection or view.");
+                    }
+                    var moves = TagLayout.Plan(labels, plane.Crop, geometry, annotations, CheckSearchBudget);
+                    // Trial positioning is Revit API work too, not part of the search.
+                    preparationTimer.Restart();
+                    foreach (var move in moves)
+                    {
+                        CheckPreparationBudget();
                         var id = move.Label.Id;
                         var (tag, original, text) = trial[id];
                         trial.Remove(id);
@@ -305,7 +449,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                         }, error => Failed(id, error));
                     }
                     foreach (var id in trial.Keys.OrderBy(i => i)) Skip(id, "no clear position, review manually");
-                    CheckBudget();
+                    CheckPreparationBudget();
                 }
                 finally
                 {
@@ -327,6 +471,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             {
                 $"View #{IdValue(view.Id)} {view.Name}, 1:{view.Scale}. Type #{typeId} {symbol.FamilyName} / {symbol.Name}.",
                 $"Create {placements.Count} horizontal tags with leaders. Skipped: {problems.Count}.",
+                $"Model obstacles: {geometry.Count}; measured oriented outlines: {refinedObstacles}; enclosing boxes: {geometry.Count - refinedObstacles}.",
                 "Approximate bounds in this model only. Check linked backgrounds and final leaders visually."
             };
             foreach (JObject item in placements)

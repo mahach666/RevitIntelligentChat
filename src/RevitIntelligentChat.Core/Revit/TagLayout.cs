@@ -45,6 +45,36 @@ namespace RevitIntelligentChat.Core.Revit
             }
         }
 
+        // A model obstacle can be a rectangle in a rotated basis, not its inflated
+        // axis-aligned enclosing box. Test all four separating axes against a label.
+        internal readonly struct Obstacle
+        {
+            private readonly Box _local;
+            private readonly double _u, _v;
+
+            internal Obstacle(Box local, double u = 1, double v = 0)
+            {
+                _local = local;
+                _u = u;
+                _v = v;
+            }
+
+            internal bool Overlaps(Box label)
+            {
+                double a = (_local.Left + _local.Right) / 2, b = (_local.Bottom + _local.Top) / 2;
+                double hx = (_local.Right - _local.Left) / 2, hy = (_local.Top - _local.Bottom) / 2;
+                double x = a * _u - b * _v, y = a * _v + b * _u;
+                double dx = (label.Left + label.Right) / 2 - x;
+                double dy = (label.Bottom + label.Top) / 2 - y;
+                double lx = (label.Right - label.Left) / 2, ly = (label.Top - label.Bottom) / 2;
+                double c = Math.Abs(_u), s = Math.Abs(_v);
+                return Math.Abs(dx) < lx + hx * c + hy * s &&
+                    Math.Abs(dy) < ly + hx * s + hy * c &&
+                    Math.Abs(dx * _u + dy * _v) < hx + lx * c + ly * s &&
+                    Math.Abs(-dx * _v + dy * _u) < hy + lx * s + ly * c;
+            }
+        }
+
         internal readonly struct Label
         {
             internal readonly long Id;
@@ -137,7 +167,11 @@ namespace RevitIntelligentChat.Core.Revit
 
         // Search shortest leaders first. Leave ambiguous cases for review instead of forcing a crossing.
         internal static List<Placement> Plan(IEnumerable<Label> labels, Box? crop,
-            List<Box> geometry, List<Box> annotations, Action checkBudget)
+            List<Box> geometry, List<Box> annotations, Action checkBudget) =>
+            Plan(labels, crop, geometry.Select(b => new Obstacle(b)).ToList(), annotations, checkBudget);
+
+        internal static List<Placement> Plan(IEnumerable<Label> labels, Box? crop,
+            List<Obstacle> geometry, List<Box> annotations, Action checkBudget)
         {
             var placed = new List<Placement>();
             foreach (var label in labels.OrderByDescending(t => t.Width * t.Height).ThenBy(t => t.Id))

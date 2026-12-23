@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.1 - 2026-12-23
 
 - The installer that an update from the chat downloaded is deleted at the next start of Revit after the installation. Installers left by earlier updates are deleted too.
 - The steps of an answer name the Revit tools a script calls (**Script: list_levels, create_levels**) or what the agent looks for (**Tool search: walls**). With Claude they showed only `execute` and `search`.

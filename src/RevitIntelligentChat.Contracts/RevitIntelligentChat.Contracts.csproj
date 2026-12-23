@@ -1,0 +1,45 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- For authors of other Revit add-ins: one C# source file on top of NetIntelligentChat.Contracts. Sources and not a library, so the add-in depends
+       neither on the load order nor on the version of the chat. There is nothing to compile here; samples\WallTools compiles the file the way an add-in does. -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <IsPackable>true</IsPackable>
+    <PackageId>RevitIntelligentChat.Contracts</PackageId>
+    <Description>Give the tools of your Revit add-in to the RevitIntelligentChat AI chat: implement IChatToolSource, declare tools with ReadRevit and WriteRevit and call ChatToolSources.Register. The chat runs them in a valid Revit API context, one call is one Undo. The package adds a few C# source files (C# 7.3 or later) and no assembly: the add-in loads in any order and works without the chat. Reference Newtonsoft.Json 9.0.1 or later and the Revit API yourself.</Description>
+    <PackageTags>revit;autodesk;addin;chat;ai;agent;tools;contracts;source</PackageTags>
+    <PackageReadmeFile>PACKAGE.md</PackageReadmeFile>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <IncludeSymbols>false</IncludeSymbols>
+    <EnableDefaultItems>false</EnableDefaultItems>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <!-- CS2008: nothing to compile here. NU5128: no lib folder, as intended. -->
+    <NoWarn>$(NoWarn);CS2008;NU5128</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- PrivateAssets: its source files have to reach the add-in through this package. -->
+    <PackageReference Include="NetIntelligentChat.Contracts" Version="$(NicVersion)" PrivateAssets="none" />
+    <None Include="PACKAGE.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+  <!-- The files of NetIntelligentChat.Contracts are meant for the add-in, not for this project. -->
+  <Target Name="SkipContractSources" BeforeTargets="CoreCompile" DependsOnTargets="ResolvePackageAssets">
+    <ItemGroup>
+      <Compile Remove="@(Compile)" Condition="'%(Compile.NuGetPackageId)' == 'NetIntelligentChat.Contracts'" />
+    </ItemGroup>
+  </Target>
+
+  <!-- As generated code without warnings the file does not break a build with nullable types, required documentation comments or warnings as errors. -->
+  <Target Name="PackRevitContract" BeforeTargets="_GetPackageFiles">
+    <PropertyGroup>
+      <_Contract>$([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)\RevitTools.cs'))</_Contract>
+      <_PackedContract>$(IntermediateOutputPath)contracts\RevitTools.g.cs</_PackedContract>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(_PackedContract)" Lines="// &lt;auto-generated/&gt;;#pragma warning disable;$([MSBuild]::Escape('$(_Contract)'))" Overwrite="true" Encoding="UTF-8" />
+    <ItemGroup>
+      <None Include="$(_PackedContract)" Pack="true" PackagePath="contentFiles\cs\any\RevitIntelligentChat.Contracts" BuildAction="Compile" Visible="false" />
+    </ItemGroup>
+  </Target>
+
+</Project>

@@ -16,6 +16,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\RevitIntelligentChat.Core\RevitIntelligentChat.Core.csproj" />
     <Compile Include="..\..\src\RevitIntelligentChat.Plugin\Hosting\RevitWorkQueue.cs" Link="RevitWorkQueue.cs" />
+    <Compile Include="..\..\src\RevitIntelligentChat.Plugin\Hosting\ModuleCallGate.cs" Link="ModuleCallGate.cs" />
   </ItemGroup>
 
   <ItemGroup>

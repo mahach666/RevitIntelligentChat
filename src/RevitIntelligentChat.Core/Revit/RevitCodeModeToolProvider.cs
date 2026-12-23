@@ -18,31 +18,52 @@ namespace RevitIntelligentChat.Core.Revit
     {
         internal RevitTools Tools { get; }
         private readonly CodeModeOptions _options;
+        private readonly IMcpToolProvider _modules;
 
         // Family definitions can carry up to 1.5 MB of JSON.
         internal const int MaxToolChars = 2_000_000;
         internal static CodeModeOptions Options() => new CodeModeOptions { MaxToolResultChars = MaxToolChars };
 
-        public RevitCodeModeToolProvider(RevitTools tools, CodeModeOptions options = null)
+        public RevitCodeModeToolProvider(RevitTools tools, CodeModeOptions options = null) : this(tools, options, null)
+        {
+        }
+
+        private RevitCodeModeToolProvider(RevitTools tools, CodeModeOptions options, IMcpToolProvider modules)
         {
             Tools = tools;
             _options = options ?? Options();
+            _modules = modules;
         }
+
+        /// <summary>The same catalog with the tools of other add-ins, for the external engines of the chat. External MCP clients do not get them.</summary>
+        public RevitCodeModeToolProvider With(IMcpToolProvider modules) => new RevitCodeModeToolProvider(Tools, _options, modules);
 
         public event EventHandler ToolsChanged
         {
-            add => Tools.ToolsChanged += value;
-            remove => Tools.ToolsChanged -= value;
+            add
+            {
+                Tools.ToolsChanged += value;
+                if (_modules != null)
+                    _modules.ToolsChanged += value;
+            }
+            remove
+            {
+                Tools.ToolsChanged -= value;
+                if (_modules != null)
+                    _modules.ToolsChanged -= value;
+            }
         }
 
         private CodeModeToolProvider Open()
         {
             var store = new DataSetStore { PageFactory = RevitParquetPages.Create };
-            var providers = new IMcpToolProvider[]
+            var providers = new List<IMcpToolProvider>
             {
                 new RevitScriptResults(Tools),
                 new RevitScriptResults(Tools.CreateScriptSetTools(store)),
             };
+            if (_modules != null)
+                providers.Add(_modules);
             return new CompositeToolProvider(providers, dataSets: store).UseCodeMode(_options);
         }
 

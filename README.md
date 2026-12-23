@@ -2,7 +2,7 @@
 
 An AI agent for Autodesk Revit as a dockable panel: it sees the active model, searches and reads elements, changes parameters, and creates views, sheets, schedules, and engineering elements. Every change is shown in a confirmation card and executed in a single Revit transaction with result verification.
 
-The shared chat comes from `NetIntelligentChat.Sources` `0.1.20`, while the Revit layer (tools, Revit API gateway, profile, and localization) is implemented in this repository. Knowledge base integration is supported through NetIntelligentChat MCP extensions (EzRag).
+The shared chat comes from `NetIntelligentChat.Sources` `0.2.0`, while the Revit layer (tools, Revit API gateway, profile, and localization) is implemented in this repository. Knowledge base integration is supported through NetIntelligentChat MCP extensions (EzRag).
 
 [![CI](https://github.com/mahach666/RevitIntelligentChat/actions/workflows/ci.yml/badge.svg)](https://github.com/mahach666/RevitIntelligentChat/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/mahach666/RevitIntelligentChat)](https://github.com/mahach666/RevitIntelligentChat/releases)
@@ -20,6 +20,7 @@ Documentation: https://mahach666.github.io/RevitIntelligentChat/
 - Access modes from NetIntelligentChat: "Read-only", "With confirmation" (default on first launch), "No confirmations" (enabled by the user in settings). Deletion, cleanup, destructive rebuilds, open/save/close, synchronization, file writes and export are always confirmed.
 - **Code Mode for the 175-tool catalog**: the agent and external MCP clients see only `search` (discover tool names, summaries, TypeScript-like signatures and schemas) and `execute` (run a JavaScript async arrow function in a local Jint sandbox calling `await tools.<name>(args)`). Tool calls stay serialized and go through the same access mode, confirmation cards, file policy, result sets and logging; writes still need confirmation.
 - **External MCP for other agents**: an opt-in loopback HTTP endpoint (**Settings > Extensions > External MCP**, off by default, `http://127.0.0.1:37500/mcp`) exposes `search` and `execute` over the same tools under the chat's access mode and confirmation cards; when switched on, it starts with Revit without opening the chat panel. Loopback is not authentication: any local process can call read tools while it is on (see [docs/security.md](docs/security.md)).
+- **Tools of other add-ins**: a Revit add-in can give its own functions to the chat with a few lines of code, see [docs/addin-tools.md](docs/addin-tools.md). A module is off until the user switches it on.
 - Large selections are returned as `sN` datasets: the model works with them via `set_view`, `set_transform`, `set_export`, without loading thousands of rows into context.
 - Element selection in the Revit window, temporary isolation, view graphics inspection (category/element/filter overrides and filter pass checks), copying filters between views, compound structure layers, and creation of interior room elevation views (North/West/South/East).
 - All Revit API operations run on the Revit UI thread via `ExternalEvent`.
@@ -54,6 +55,8 @@ For optional desktop control install [DeskDive](https://github.com/lymvista/Desk
 |---|---|
 | `src/RevitIntelligentChat.Core` | Core without Revit API: definition of 175 tools, schemas, groups, profile, system prompt, Russian localization, `IRevitGateway` contract |
 | `src/RevitIntelligentChat.Plugin` | Revit add-in: entry point, ribbon, panel, chat hosting, UI thread dispatcher, `RevitGateway` implementation |
+| `src/RevitIntelligentChat.Contracts` | Source package for authors of other add-ins ([guide](docs/addin-tools.md)) |
+| `samples/WallTools` | Sample add-in that gives its tools to the chat |
 | `tests/RevitIntelligentChat.Core.Tests` | Core tests (xUnit, `net10.0`) |
 | `docs/` | Architecture, usage, security, testing, MCP research, and tool catalog |
 
@@ -103,8 +106,8 @@ Ready-to-install MSI files are attached to [GitHub Releases](https://github.com/
 
 ## CI/CD and Documentation Site
 
-- `.github/workflows/ci.yml` — runs the Core tests and builds the plugin and both MSI packages for every Revit version (2020–2027), then installs and removes them, on pushes and pull requests.
-- `.github/workflows/release.yml` — triggered by `v*` tags or manually; builds all 16 MSI packages (two for each Revit version) and publishes a GitHub Release with them.
+- `.github/workflows/ci.yml` — runs the Core tests, builds the sample add-in from the contracts package and builds the plugin and both MSI packages for every Revit version (2020–2027), then installs and removes them, on pushes and pull requests.
+- `.github/workflows/release.yml` — triggered by `v*` tags or manually; builds all 16 MSI packages (two for each Revit version), publishes a GitHub Release with them and puts `RevitIntelligentChat.Contracts` on nuget.org.
 - `.github/workflows/docs.yml` — builds `docs/` with DocFX (`docfx.json`, `.config/dotnet-tools.json`) and deploys it to GitHub Pages: **https://mahach666.github.io/RevitIntelligentChat/**.
 
 ## Quick Start
@@ -123,6 +126,7 @@ Details: [docs/usage.md](docs/usage.md).
 - [Architecture](https://mahach666.github.io/RevitIntelligentChat/architecture.html) — architecture, flows, transactions, compatibility with Newtonsoft.Json and Revit versions.
 - [Usage](https://mahach666.github.io/RevitIntelligentChat/usage.html) — installation, setup, operating modes, EzRag knowledge base, troubleshooting.
 - [Tool catalog](https://mahach666.github.io/RevitIntelligentChat/tools.html) - reference for all 175 tools with parameters and descriptions.
+- [Tools of your add-in](https://mahach666.github.io/RevitIntelligentChat/addin-tools.html) — how another Revit add-in gives its functions to the chat.
 - [MCP research](https://mahach666.github.io/RevitIntelligentChat/mcp-research.html) — overview of popular Revit MCP servers, decompilation results of NonicaTab PRO, what was borrowed from them, and which gaps were closed.
 - [Security](https://mahach666.github.io/RevitIntelligentChat/security.html) — threat model and safeguards.
 - [Testing](https://mahach666.github.io/RevitIntelligentChat/testing.html) — what and how it was tested, including live runs in Revit 2020–2024 and 2027.

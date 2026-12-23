@@ -1,3 +1,4 @@
+using System;
 using Newtonsoft.Json.Linq;
 using NetIntelligentChat.Core.Tools;
 using RevitIntelligentChat.Core.Revit;
@@ -25,6 +26,63 @@ namespace RevitIntelligentChat.Core.Tests
             Assert.Equal(2, items.Count);
             Assert.Equal(1d, (double)items[0]["point"]["x"]);
             Assert.Equal(4d, (double)items[1]["point"]["y"]);
+        }
+
+        [Fact]
+        public void StaleOriginalPositionRejectsMovement()
+        {
+            var before = new JObject { ["x"] = 10.123456, ["y"] = 20.987654, ["z"] = 0 };
+            SheetDrawingRules.EnsureOriginalPosition(before, 10.123456, 20.987654, 0);
+            SheetDrawingRules.EnsureOriginalPosition(before, 10.123556, 20.987654, 0);
+            Assert.Throws<ToolFailure>(() => SheetDrawingRules.EnsureOriginalPosition(before, 10.124, 20.987654, 0));
+            Assert.Throws<ToolFailure>(() => SheetDrawingRules.EnsureOriginalPosition(null, 0, 0, 0));
+        }
+
+        [Fact]
+        public void RecoverableMoveFailureRequiresSuccessfulRollback()
+        {
+            var rolledBack = false;
+            var committed = false;
+            var applied = SheetDrawingRules.TryMove<int>(() => true, () => throw new ToolFailure("item"),
+                () => rolledBack = true, () => committed = true, ex => ex is ToolFailure, out _, out var reason);
+            Assert.False(applied);
+            Assert.True(rolledBack);
+            Assert.False(committed);
+            Assert.Equal("item", reason);
+            Assert.Throws<ToolFailure>(() => SheetDrawingRules.TryMove<int>(() => true, () => throw new ToolFailure("item"),
+                () => false, () => committed = true, ex => ex is ToolFailure, out _, out _));
+            Assert.False(committed);
+        }
+
+        [Fact]
+        public void FatalMoveErrorIsNotRecoveredAndDoesNotCommit()
+        {
+            var fatal = new InvalidOperationException("fatal");
+            var rolledBack = false;
+            var committed = false;
+            var error = Assert.Throws<InvalidOperationException>(() => SheetDrawingRules.TryMove<int>(
+                () => true, () => throw fatal, () => rolledBack = true,
+                () => committed = true, ex => ex is ToolFailure, out _, out _));
+            Assert.Same(fatal, error);
+            Assert.False(rolledBack);
+            Assert.False(committed);
+        }
+
+        [Fact]
+        public void FailedStartOrCommitAbortsRatherThanBecomingItemError()
+        {
+            var moved = false;
+            var recovered = false;
+            Assert.Throws<ToolFailure>(() => SheetDrawingRules.TryMove(
+                () => false, () => moved = true, () => recovered = true,
+                () => true, _ => true, out _, out _));
+            Assert.False(moved);
+            Assert.False(recovered);
+            Assert.Throws<ToolFailure>(() => SheetDrawingRules.TryMove(
+                () => true, () => moved = true, () => recovered = true,
+                () => false, _ => true, out _, out _));
+            Assert.True(moved);
+            Assert.False(recovered);
         }
 
         [Theory]

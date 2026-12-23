@@ -42,6 +42,42 @@ namespace RevitIntelligentChat.Core.Revit
             return n;
         }
 
+        // Raw mm values are stored in the approval payload, without PointJson display rounding.
+        public static void EnsureOriginalPosition(JObject before, double x, double y, double z)
+        {
+            if (before == null) throw new ToolFailure("Missing original sheet item position; preview again.");
+            var dx = Coordinate(before["x"]) - x;
+            var dy = Coordinate(before["y"]) - y;
+            var dz = Coordinate(before["z"]) - z;
+            const double toleranceMm = 0.0003048; // one millionth of a foot, matching apply read-back
+            var distanceSquared = dx * dx + dy * dy + dz * dz;
+            if (double.IsNaN(distanceSquared) || distanceSquared > toleranceMm * toleranceMm)
+                throw new ToolFailure("Sheet item position changed after preview; preview again.");
+        }
+
+        // Recover only from item errors when the subtransaction was conclusively rolled back.
+        // Start/commit/rollback failures and fatal document errors escape to the outer transaction.
+        public static bool TryMove<T>(
+            Func<bool> start, Func<T> move, Func<bool> rollback, Func<bool> commit,
+            Func<Exception, bool> isItemError, out T actual, out string problem)
+        {
+            actual = default(T);
+            problem = null;
+            if (!start()) throw new ToolFailure("Revit could not start the sheet move subtransaction.");
+            try
+            {
+                actual = move();
+            }
+            catch (Exception ex) when (isItemError(ex))
+            {
+                if (!rollback()) throw new ToolFailure("Revit could not roll back the failed sheet move.");
+                problem = ex.Message;
+                return false;
+            }
+            if (!commit()) throw new ToolFailure("Revit did not commit the sheet move subtransaction.");
+            return true;
+        }
+
         public static bool ValidateOverride(JObject args)
         {
             var reset = args["reset"]?.Type == JTokenType.Boolean && (bool)args["reset"];

@@ -21,7 +21,7 @@ Use a clean copy of a saved project and an empty, allowed output folder. These c
 ## Manual drawing regressions (disposable model)
 
 - Read top/cut/bottom/depth plane level references and offsets for a plan; compare the settings in Revit and verify no modifications.
-- Move a viewport and ordinary schedule using coordinates from get_sheet_content; validate dryRun and rejected confirmation leave positions unchanged, and read back the resulting coordinates. Revision schedules and pinned items must not move.
+- Move a viewport and ordinary schedule using coordinates from get_sheet_content; validate dryRun and rejected confirmation leave positions unchanged, and read back the resulting coordinates. Revision schedules and pinned items must not move. Change the item's position after approving the preview but before apply and verify that the stale item is rejected. A fatal regeneration or unsuccessful subtransaction start/commit/rollback must abort the outer transaction, not continue to another item.
 - Check a sheet containing only schedules, overlapping schedules/viewport, an off-sheet schedule, and a missing title block. Missing bounds must not be treated as guessed A3 bounds. Confirm returned issues visually.
 - Apply one graphics field to elements/categories with different existing overrides. Verify all unspecified fields survive, then reset direct overrides on only the approved targets. Reject mixed reset/field or empty requests.
 

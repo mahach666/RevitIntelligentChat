@@ -576,7 +576,9 @@ namespace RevitIntelligentChat.Plugin.Revit
                 if (element.Pinned) throw new ToolFailure("Pinned sheet item cannot be moved: " + id);
                 var point = ToXyz(item["point"]);
                 var before = viewport != null ? viewport.GetBoxCenter() : schedule.Point;
-                payload.Add(new JObject { ["itemId"] = id, ["uniqueId"] = element.UniqueId, ["sheetId"] = IdValue(viewport != null ? viewport.SheetId : element.OwnerViewId), ["point"] = item["point"].DeepClone() });
+                payload.Add(new JObject { ["itemId"] = id, ["uniqueId"] = element.UniqueId, ["sheetId"] = IdValue(viewport != null ? viewport.SheetId : element.OwnerViewId),
+                    ["before"] = new JObject { ["x"] = ToMm(before.X), ["y"] = ToMm(before.Y), ["z"] = ToMm(before.Z) },
+                    ["point"] = item["point"].DeepClone() });
                 lines.Add((viewport != null ? "Viewport " : "Schedule ") + id + ": " + PointJson(before).ToString(Newtonsoft.Json.Formatting.None) + " -> " + PointJson(point).ToString(Newtonsoft.Json.Formatting.None) + " mm");
             }
             return Plan("Move sheet items: " + payload.Count, lines, new JObject { ["items"] = payload });
@@ -595,30 +597,40 @@ namespace RevitIntelligentChat.Plugin.Revit
                     var id = (long)item["itemId"];
                     using (var sub = new SubTransaction(doc))
                     {
-                        sub.Start();
-                        try
-                        {
-                            var element = doc.GetElement(MakeId(id));
-                            if (element == null || element.UniqueId != (string)item["uniqueId"] ||
-                                IdValue(element is Viewport vp ? vp.SheetId : element.OwnerViewId) != (long)item["sheetId"] || element.Pinned)
-                                throw new ToolFailure("Sheet item was changed, removed, or pinned after preview.");
-                            var viewport = element as Viewport;
-                            var schedule = element as ScheduleSheetInstance;
-                            var point = ToXyz(item["point"]);
-                            if (viewport != null) viewport.SetBoxCenter(point);
-                            else if (schedule != null && !schedule.IsTitleblockRevisionSchedule) schedule.Point = point;
-                            else throw new ToolFailure("Viewport or movable schedule instance not found.");
-                            doc.Regenerate();
-                            var actual = viewport != null ? viewport.GetBoxCenter() : schedule.Point;
-                            if (actual.DistanceTo(point) > 1e-6) throw new ToolFailure("Revit did not place the item at the requested point.");
-                            if (sub.Commit() != TransactionStatus.Committed) throw new ToolFailure("Revit rolled back this move.");
-                            moved.Add(new JObject { ["itemId"] = id, ["point"] = PointJson(actual) });
-                        }
-                        catch (Exception ex)
-                        {
-                            if (sub.GetStatus() == TransactionStatus.Started) sub.RollBack();
-                            problems.Add(new JObject { ["itemId"] = id, ["reason"] = ex.Message });
-                        }
+                        var success = SheetDrawingRules.TryMove(
+                            () => sub.Start() == TransactionStatus.Started,
+                            () =>
+                            {
+                                var element = doc.GetElement(MakeId(id));
+                                if (element == null || element.UniqueId != (string)item["uniqueId"] ||
+                                    IdValue(element is Viewport vp ? vp.SheetId : element.OwnerViewId) != (long)item["sheetId"] || element.Pinned)
+                                    throw new ToolFailure("Sheet item was changed, removed, or pinned after preview.");
+                                var viewport = element as Viewport;
+                                var schedule = element as ScheduleSheetInstance;
+                                if (viewport == null && (schedule == null || schedule.IsTitleblockRevisionSchedule))
+                                    throw new ToolFailure("Viewport or movable schedule instance not found.");
+                                var before = viewport != null ? viewport.GetBoxCenter() : schedule.Point;
+                                SheetDrawingRules.EnsureOriginalPosition(item["before"] as JObject, ToMm(before.X), ToMm(before.Y), ToMm(before.Z));
+                                var point = ToXyz(item["point"]);
+                                if (viewport != null) viewport.SetBoxCenter(point);
+                                else schedule.Point = point;
+                                doc.Regenerate();
+                                var actual = viewport != null ? viewport.GetBoxCenter() : schedule.Point;
+                                if (actual.DistanceTo(point) > 1e-6)
+                                    throw new ToolFailure("Revit did not place the item at the requested point.");
+                                return PointJson(actual);
+                            },
+                            () => sub.GetStatus() == TransactionStatus.Started && sub.RollBack() == TransactionStatus.RolledBack,
+                            () => sub.Commit() == TransactionStatus.Committed,
+                            // Failed regeneration invalidates the document for further reads/writes.
+                            // Only explicit item validation and ordinary placement exceptions are recoverable.
+                            ex => !(ex is Autodesk.Revit.Exceptions.RegenerationFailedException) &&
+                                (ex is ToolFailure ||
+                                 ex.GetType() == typeof(Autodesk.Revit.Exceptions.ArgumentException) ||
+                                 ex.GetType() == typeof(Autodesk.Revit.Exceptions.InvalidOperationException)),
+                            out JObject actualPoint, out string problem);
+                        if (success) moved.Add(new JObject { ["itemId"] = id, ["point"] = actualPoint });
+                        else problems.Add(new JObject { ["itemId"] = id, ["reason"] = problem });
                     }
                 }
                 return 0;

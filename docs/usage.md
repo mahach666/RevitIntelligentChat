@@ -147,6 +147,7 @@ The chat can expose the same Revit tools to other MCP agents (desktop assistants
 ## Revit Version Limitations
 
 - **Revit 2020–2021**: `create_ceilings` returns a clear error (the API of these versions has no `Ceiling.Create` with a profile); `create_floors` works via `NewFloor`. PDF export requires Revit 2022+. STL export requires Revit 2021.1+, OBJ requires 2023+, and STEP requires 2025+.
+- **Revit 2020–2023**: Revit finds categories for IFC export by their names in the current language. If the table `exportlayers-ifc-IAI.txt` was made in another language, `export_document` refuses the export. Rename the file, then open **File > Export > Options > IFC Options** and click **Standard** and **OK** to create a new one.
 - **Revit 2020–2024**: deleting worksets via `manage_worksets` is supported only from Revit 2025.
 - **Revit 2023–2025** can preload Newtonsoft.Json 13.0.1. The add-in targets 13.0.3 and uses the [compatibility shim](architecture.md#newtonsoftjson-compatibility).
 - **Revit 2027**: uses `net10.0-windows` and API package `2027.2.0`; live startup was verified on Revit 2027.2 (27.2.0.39) — chat opens, the agent calls tools, and the log has no assembly version conflicts.

@@ -146,6 +146,33 @@ namespace RevitIntelligentChat.Core.Tests
         }
 
         [Fact]
+        public async Task CodeMode_AutoLayoutPreviewsAndHonorsConfirmation()
+        {
+            var (tools, gateway, confirmations, _) = Create();
+            var schema = tools.AllTools.Single(t => t.Name == "tag_elements").InputSchema;
+            Assert.Equal("boolean", (string)schema["properties"]["autoLayout"]["type"]);
+            var provider = new RevitCodeModeToolProvider(tools);
+            Task<McpToolResult> Run(bool preview) => provider.CallAsync("execute", new JObject
+            {
+                ["code"] = "async () => await tools.tag_elements({autoLayout:true,viewId:2,elementIds:[3,4]," +
+                    "tagTypeId:6,dryRun:" + (preview ? "true" : "false") + "})"
+            }, CancellationToken.None);
+
+            var result = await Run(true);
+            Assert.False(result.IsError, result.Text);
+            Assert.True((bool)Assert.Single(gateway.PrepareArguments)["autoLayout"]);
+            Assert.Empty(confirmations.Requests);
+            Assert.Empty(gateway.ApplyCalls);
+            confirmations.Decision = ConfirmationDecision.Rejected;
+            Assert.True((await Run(false)).IsError);
+            Assert.Single(confirmations.Requests);
+            Assert.Empty(gateway.ApplyCalls);
+            confirmations.Decision = ConfirmationDecision.Approved;
+            Assert.False((await Run(false)).IsError);
+            Assert.Equal("tag_elements", Assert.Single(gateway.ApplyCalls));
+        }
+
+        [Fact]
         public async Task CodeMode_PreservesLargeStructuredResultsAndWideIdentifiers()
         {
             const long wideId = 9007199254740993;

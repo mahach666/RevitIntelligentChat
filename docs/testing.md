@@ -8,6 +8,12 @@
 dotnet test tests\RevitIntelligentChat.Isolation.Tests\RevitIntelligentChat.Isolation.Tests.csproj -c Release
 ```
 
+## Automatic tag layout checks
+
+Core tests cover label size, crop boundaries, crowding, segment intersections, deterministic order, time limits and Code Mode preview and confirmation with a fake gateway.
+
+For native verification, work on a disposable project copy with a loaded tag family. Record tag IDs, document modified state and Undo history. Use the [preview example](usage.md#automatic-tag-layout) on a rotated plan and a locked orthographic view. Verify that a preview and a declined card leave the project unchanged. Include an existing tag, a tight crop and a two-line label. Change a host after preview and verify that a changed plan is refused. Confirm a fresh plan, check the host references and leader ends, repeat to check duplicates, then undo the batch. Check that an incompatible type, an unlocked 3D view and an expired search leave no trial tags.
+
 ## Core Automated Tests
 
 `tests/RevitIntelligentChat.Core.Tests` (xUnit, `net10.0`), run:

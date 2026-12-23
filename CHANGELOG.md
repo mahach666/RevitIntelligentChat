@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added opt-in `autoLayout` to `tag_elements` for previewing and placing horizontal tags with free leaders on one view.
 - The installer that an update from the chat downloaded is deleted at the next start of Revit after the installation. Installers left by earlier updates are deleted too.
 
 ## 0.6.0 - 2026-12-23

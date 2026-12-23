@@ -1182,10 +1182,85 @@ namespace RevitIntelligentChat.Core.Tests
         }
 
         [Fact]
+        public void FamilyOperationBatch_ValidatesSourcesAndOrderedOperations()
+        {
+            Assert.Throws<ToolFailure>(() => FamilyOperationBatch.Validate(new JObject()));
+            Assert.Throws<ToolFailure>(() => FamilyOperationBatch.Validate(Parse("{'operations':[{'op':'bad'}]}")));
+            Assert.Throws<ToolFailure>(() => FamilyOperationBatch.Validate(Parse("{'operations':[42]}")));
+            var batch = FamilyOperationBatch.Validate(Parse("{'operations':[{'op':'type','name':'A'},{'op':'remove_types','names':['Old']}]}"));
+            Assert.Equal(new[] { "type", "remove_types" }, batch.Select(row => (string)row["op"]));
+            var output = Path.Combine(Path.GetTempPath(), "new.rfa");
+            var input = Path.Combine(Path.GetTempPath(), "source.rft");
+            FamilyOperationBatch.ValidateCreate(new JObject { ["path"] = output, ["template"] = input });
+            FamilyOperationBatch.ValidateCreate(new JObject { ["path"] = output, ["sourceFamily"] = "Existing" });
+            Assert.Throws<ToolFailure>(() => FamilyOperationBatch.ValidateCreate(new JObject { ["path"] = output }));
+            Assert.Throws<ToolFailure>(() => FamilyOperationBatch.ValidateCreate(new JObject { ["path"] = output, ["template"] = input, ["sourceFamily"] = "Existing" }));
+            Assert.Throws<ToolFailure>(() => FamilyOperationBatch.ValidateCreate(new JObject { ["path"] = output, ["template"] = "relative.rft" }));
+            Assert.Throws<ToolFailure>(() => FamilyOperationBatch.ValidateCreate(new JObject { ["path"] = input, ["sourceFamily"] = "Existing" }));
+        }
+
+        [Fact]
+        public async Task FamilyDocumentTools_UseCodeModeAndRequireConfirmation()
+        {
+            var (tools, gateway, confirmations, mode) = Create();
+            var provider = new RevitCodeModeToolProvider(tools);
+            var result = await provider.CallAsync("execute", new JObject
+            {
+                ["code"] = "async () => tools.inspect_family_document({})",
+            }, CancellationToken.None);
+            Assert.False(result.IsError, result.Text);
+            Assert.Equal(new[] { "inspect_family_document" }, gateway.ReadCalls);
+            Assert.True(RevitTools.AlwaysAsksConfirmation("create_family_document"));
+            Assert.True(RevitTools.AlwaysAsksConfirmation("edit_family_document"));
+            confirmations.Decision = ConfirmationDecision.Rejected;
+            var denied = await provider.CallAsync("execute", new JObject
+            {
+                ["code"] = "async () => tools.edit_family_document({operations:[{op:'remove_types',names:['Old']}]})",
+            }, CancellationToken.None);
+            Assert.True(denied.IsDeclined, denied.Text);
+            Assert.Equal(new[] { "edit_family_document" }, gateway.PrepareCalls);
+            Assert.Single(confirmations.Requests);
+            Assert.Empty(gateway.ApplyCalls);
+        }
+
+        [Fact]
+        public async Task FamilyDocumentTools_AuthorizeBothPathsBeforePrepare()
+        {
+            var dir = Path.Combine(Path.GetTempPath(), "ric-family-" + Guid.NewGuid().ToString("N"));
+            var output = Path.Combine(dir, "new.rfa");
+            var template = Path.Combine(dir, "template.rft");
+            var args = new JObject { ["path"] = output, ["template"] = template, ["dryRun"] = true };
+            var (disabled, blockedGateway, _, _) = Create();
+            var denied = await disabled.CallAsync("create_family_document", args, CancellationToken.None);
+            Assert.True(denied.IsError);
+            Assert.Empty(blockedGateway.PrepareCalls);
+            Directory.CreateDirectory(dir);
+            try
+            {
+                File.WriteAllText(template, "test");
+                var policy = new FolderPolicy(new[] { new FolderGrant { Path = dir, Write = true } });
+                var (tools, gateway, confirmations, _) = Create(filePolicy: () => policy);
+                var preview = await tools.CallAsync("create_family_document", args, CancellationToken.None);
+                Assert.False(preview.IsError, preview.Text);
+                var prepared = Assert.Single(gateway.PrepareArguments);
+                Assert.Equal(Path.GetFullPath(output), (string)prepared["path"]);
+                Assert.Equal(Path.GetFullPath(template), (string)prepared["template"]);
+                Assert.Empty(gateway.ApplyCalls);
+                Assert.Empty(confirmations.Requests);
+                Assert.False(File.Exists(output));
+            }
+            finally
+            {
+                File.Delete(template);
+                Directory.Delete(dir);
+            }
+        }
+
+        [Fact]
         public void Catalog_AllToolSchemasAreWellFormed()
         {
             var (tools, _, _, _) = Create();
-            Assert.Equal(176, tools.AllTools.Count);
+            Assert.Equal(179, tools.AllTools.Count);
             Assert.Equal(tools.AllTools.Count, tools.AllTools.Select(t => t.Name).Distinct(StringComparer.Ordinal).Count());
             foreach (var tool in tools.AllTools)
             {

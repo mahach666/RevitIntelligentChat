@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using System.Linq;
 using NetIntelligentChat.Core.Host;
 using NetIntelligentChat.Core.Localization;
@@ -40,8 +40,8 @@ namespace RevitIntelligentChat.Core.Revit
                 Loc.K("Write tools are visible only when “Ask first” or “No confirmations” is chosen under the input box. Every change is confirmed with a card; deletion, purging and destructive rebuilds are always confirmed. Revit transactions allow Ctrl+Z for the last change; multi-step tools may need several undo steps."), true),
             new ChatToolGroup(Documentation, Loc.K("Drawings: views, templates, filters, tags, dimensions, sheets, schedules"),
                 Loc.K("Create and configure views, view templates and filters, visibility and graphic overrides, annotations, sheets, viewports and schedules. Every change is confirmed with a card."), true),
-            new ChatToolGroup(Families, Loc.K("Families and types: load, duplicate, rename, audit"),
-                Loc.K("Load families from folders the user allowed to the chat, manage family types in the project, audit unused and in-place families. Loading and changes are confirmed with a card."), true),
+            new ChatToolGroup(Families, Loc.K("Families and types: load, author, duplicate, rename, audit"),
+                Loc.K("Load families from allowed folders, create and edit family documents, manage family types in the project, audit unused and in-place families. Loading and changes are confirmed with a card."), true),
             new ChatToolGroup(Analysis, Loc.K("Model checks: statistics, health, warnings, quantities, clashes, duplicates"),
                 Loc.K("Counts, material quantities, warnings, parameter completeness, duplicate marks, naming checks, clash detection and geometry measurements. Read only; large results go to result sets."), true),
             new ChatToolGroup(Mep, Loc.K("MEP: systems, connectors, networks, ducts, pipes and conduits"),

@@ -10,6 +10,7 @@ namespace RevitIntelligentChat.Plugin.Revit
     {
         partial void RegisterReadHandlers()
         {
+            _readHandlers["inspect_family_document"] = InspectFamilyDocument;
             _readHandlers["query_elements"] = QueryElements;
             _readHandlers["get_element"] = GetElementCard;
             _readHandlers["get_parameters"] = GetParameters;

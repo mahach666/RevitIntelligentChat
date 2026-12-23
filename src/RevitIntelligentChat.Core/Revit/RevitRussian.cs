@@ -48,9 +48,9 @@ namespace RevitIntelligentChat.Core.Revit
             ["Drawings: views, templates, filters, tags, dimensions, sheets, schedules"] = "Оформление: виды, шаблоны, фильтры, марки, размеры, листы, таблицы",
             ["Create and configure views, view templates and filters, visibility and graphic overrides, annotations, sheets, viewports and schedules. Every change is confirmed with a card."] =
                 "Создание и настройка видов, шаблонов и фильтров вида, видимости и переопределений графики, аннотаций, листов, видовых экранов и таблиц. Каждое изменение подтверждается карточкой.",
-            ["Families and types: load, duplicate, rename, audit"] = "Семейства и типы: загрузка, дублирование, переименование, аудит",
-            ["Load families from folders the user allowed to the chat, manage family types in the project, audit unused and in-place families. Loading and changes are confirmed with a card."] =
-                "Загрузка семейств из папок, разрешённых чату, управление типами семейств в проекте, поиск неиспользуемых и встроенных семейств. Загрузка и изменения подтверждаются карточкой.",
+            ["Families and types: load, author, duplicate, rename, audit"] = "Семейства и типы: загрузка, создание, дублирование, переименование, аудит",
+            ["Load families from allowed folders, create and edit family documents, manage family types in the project, audit unused and in-place families. Loading and changes are confirmed with a card."] =
+                "Загрузка семейств из разрешённых папок, создание и редактирование документов семейств, управление типами семейств в проекте, аудит неиспользуемых и встроенных семейств. Загрузка и изменения подтверждаются карточкой.",
             ["Model checks: statistics, health, warnings, quantities, clashes, duplicates"] = "Проверки модели: статистика, здоровье, предупреждения, объёмы, коллизии, дубликаты",
             ["Counts, material quantities, warnings, parameter completeness, duplicate marks, naming checks, clash detection and geometry measurements. Read only; large results go to result sets."] =
                 "Подсчёты, объёмы материалов, предупреждения, заполненность параметров, дубликаты марок, проверка именования, поиск пересечений и измерения геометрии. Только чтение; большие результаты попадают в наборы.",

@@ -392,6 +392,39 @@ namespace RevitIntelligentChat.Core.Tests
         }
 
         [Fact]
+        public async Task EngineCodeMode_AddsTheToolsOfOtherAddins_ExternalClientsDoNotGetThem()
+        {
+            var (tools, _, confirmations, mode) = Create();
+            var modules = new ToolSet(mode, confirmations)
+                .Read("walls_count", "Number of walls", ToolArgs.Schema(new JObject()), (_, _) => Task.FromResult<object>(new { count = 7 }))
+                .Read("list_levels", "Takes the name of a chat tool", ToolArgs.Schema(new JObject()), (_, _) => Task.FromResult<object>("module"));
+            var external = new RevitCodeModeToolProvider(tools);
+            var engines = external.With(modules);
+            var script = new JObject { ["code"] = "return typeof tools.walls_count === 'function' ? (await tools.walls_count({})).count : 'none';" };
+
+            for (var i = 0; i < 2; i++) // the tools outlive the session of one call
+            {
+                var result = await engines.CallAsync("execute", script, CancellationToken.None);
+                Assert.False(result.IsError, result.Text);
+                Assert.Equal("7", result.Text);
+            }
+            Assert.Equal("none", (await external.CallAsync("execute", script, CancellationToken.None)).Text);
+            var own = await engines.CallAsync("execute", new JObject { ["code"] = "return (await tools.list_levels({})).tool;" }, CancellationToken.None);
+            Assert.Equal("list_levels", own.Text);
+
+            var changes = 0;
+            EventHandler onChanged = (_, _) => changes++;
+            engines.ToolsChanged += onChanged;
+            modules.Read("walls_more", "One more", ToolArgs.Schema(new JObject()), (_, _) => Task.FromResult<object>("x"));
+            mode.Set(WriteMode.ReadOnly);
+            Assert.True(changes >= 2, "Both sources have to tell about a change: " + changes);
+            engines.ToolsChanged -= onChanged;
+            var seen = changes;
+            mode.Set(WriteMode.ReadWrite);
+            Assert.Equal(seen, changes);
+        }
+
+        [Fact]
         public void Parquet_UsesCompleteGroupsAndKeepsAmbiguousHeadingsPositional()
         {
             var rows = Enumerable.Range(0, 1024).Select(i => new object[] { (long)i, i % 2 == 0 ? "a" : null }).ToList();

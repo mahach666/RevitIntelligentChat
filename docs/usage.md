@@ -18,14 +18,14 @@ Download the MSI for the required Revit version from [GitHub Releases](https://g
 
 ```powershell
 dotnet build src\RevitIntelligentChat.Plugin\RevitIntelligentChat.Plugin.csproj -c "Release R22"
-dotnet build installer\RevitIntelligentChat.Installer.wixproj -c Release -p:RevitYear=2022 -p:ProductVersion=0.5.0
-msiexec /i installer\bin\x64\Release\RevitIntelligentChat-0.5.0-R22.msi
+dotnet build installer\RevitIntelligentChat.Installer.wixproj -c Release -p:RevitYear=2022 -p:ProductVersion=0.6.1
+msiexec /i installer\bin\x64\Release\RevitIntelligentChat-0.6.1-R22.msi
 ```
 
 There are two packages for each Revit version:
 
-- `RevitIntelligentChat-0.5.0-R22.msi` installs for the current user without administrator rights into `%APPDATA%\Autodesk\Revit\Addins\<year>`.
-- `RevitIntelligentChat-0.5.0-R22-AllUsers.msi` installs for all users and needs administrator rights. It uses `%ProgramData%\Autodesk\Revit\Addins\<year>`, and `%ProgramFiles%\Autodesk\Revit\Addins\2027` for Revit 2027, which no longer reads the ProgramData folder. To build it, add `-p:InstallScope=machine`.
+- `RevitIntelligentChat-0.6.1-R22.msi` installs for the current user without administrator rights into `%APPDATA%\Autodesk\Revit\Addins\<year>`.
+- `RevitIntelligentChat-0.6.1-R22-AllUsers.msi` installs for all users and needs administrator rights. It uses `%ProgramData%\Autodesk\Revit\Addins\<year>`, and `%ProgramFiles%\Autodesk\Revit\Addins\2027` for Revit 2027, which no longer reads the ProgramData folder. To build it, add `-p:InstallScope=machine`.
 
 Install one of them. If both are installed, Revit loads the copy of the current user, so remove that copy in **Apps & features** when you switch to the all-users package. The all-users package has "(all users)" in its name there. Each package can also be removed with `msiexec /x` and its file name. Packages for different Revit years have separate UpgradeCodes and can be installed side by side.
 
@@ -44,7 +44,7 @@ The `.addin` manifest references `RevitIntelligentChat\RevitIntelligentChat.dll`
 3. In chat settings (gear icon), select a provider and model:
    - OpenAI-compatible API (OpenAI, OpenRouter, OpenCode Go/Zen, custom gateway, local model) — key and, if needed, base URL;
    - or browser sign-in via OpenRouter;
-   - or an external CLI agent in the external engines module (if configured).
+   - or an agent program installed on this computer. The chat finds the installed ones and offers them on the first screen and in the settings. **Claude** works through the installed `claude` program and the sign-in made in it: run `claude auth login` once, no API key is needed.
 4. Keys and history are stored in `%LOCALAPPDATA%\RevitIntelligentChat\` and encrypted with the current user's DPAPI.
 
 On first launch, chat opens in **With confirmation** mode: write tools are visible to the model, but each change shows a card.

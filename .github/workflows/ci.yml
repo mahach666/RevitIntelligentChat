@@ -33,6 +33,15 @@ jobs:
       - name: Run library isolation tests on .NET Framework
         run: dotnet test tests\RevitIntelligentChat.Isolation.Tests\RevitIntelligentChat.Isolation.Tests.csproj -c Release --nologo
 
+      - name: Pack the contracts for other add-ins and build the sample from them
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          dotnet pack src/RevitIntelligentChat.Contracts -c Release -o artifacts --nologo
+          foreach ($year in 2020, 2022, 2025, 2027) {
+            dotnet build samples/WallTools -c Release -p:RevitYear=$year -p:PackageFeed="$PWD/artifacts" --nologo
+          }
+
   build:
     name: Build Revit ${{ matrix.year }} and MSI
     needs: test

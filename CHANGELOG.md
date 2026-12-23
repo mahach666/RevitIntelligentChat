@@ -1,9 +1,30 @@
 # Changelog
+
 ## Unreleased
 
 - Added DGN, DWF, DWFx, SAT, FBX, NWC, STL, OBJ and STEP to `export_document`. Use `list_export_setups` to discover saved DWG, DXF and DGN setups in a project and `dryRun` to preview the export.
 - IFC, DWF and DWFx now roll back temporary model changes. Failed exports report any new or changed output files detected on disk.
 - Export preview rejects unprintable views for formats that require printing. IFC and gbXML reject view and sheet IDs. STL requires Revit 2021.1 or later.
+- Other Revit add-ins can give their tools to the chat. The new package `RevitIntelligentChat.Contracts` adds a few source files to the add-in: `ReadRevit` and `WriteRevit` declare a tool, `ChatToolSources.Register` offers it. The chat runs the tools in a valid Revit API context. A change is confirmed with a card and is one entry in the Undo list. See the [guide](docs/addin-tools.md) and `samples/WallTools`.
+- A new module is off until the user switches it on in **Settings → Access**. The chat says once that a new module offers its tools.
+- Dates in the arguments of a tool arrive as they were written. They used to be converted to the local time zone.
+- Updated NetIntelligentChat to 0.2.0.
+
+## 0.6.1 - 2026-12-23
+
+- The installer that an update from the chat downloaded is deleted at the next start of Revit after the installation. Installers left by earlier updates are deleted too.
+- The steps of an answer name the Revit tools a script calls (**Script: list_levels, create_levels**) or what the agent looks for (**Tool search: walls**). With Claude they showed only `execute` and `search`.
+- With Claude as the agent, a change you declined is shown as declined and not as an error.
+- Updated NetIntelligentChat to 0.1.20.
+
+## 0.6.0 - 2026-12-23
+
+- Added Claude as an agent: the chat works through the `claude` program installed on the computer and the sign-in made in it, without an API key. Claude gets only the Revit tools of the chat, with the same access mode and confirmation cards.
+- The chat finds the agent programs installed on the computer and offers them on the first screen and in the settings.
+- One button shows and hides the chat list. It keeps its icon and place.
+- Reworked the settings window: shorter texts, clearer layout, rare fields folded.
+- Fixed the template list in the settings, which stayed empty after a template was chosen.
+- Updated NetIntelligentChat to 0.1.19.
 
 ## 0.5.0 - 2026-12-22
 

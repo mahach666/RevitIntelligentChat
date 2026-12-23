@@ -27,6 +27,7 @@ namespace RevitIntelligentChat.Plugin.Hosting
         private static readonly Version Running = Plugin.GetName().Version;
         private static DateTime _nextCheck;
         private static bool _pending;
+        private static int _cleaned;
 
         internal RevitUpdates(string year) => int.TryParse(year, out _year);
 
@@ -69,6 +70,23 @@ namespace RevitIntelligentChat.Plugin.Hosting
                 ct => StageAsync(release, allUsers, ct));
         }
 
+        /// <summary>Once per Revit session: deletes the installers of updates that have ended.</summary>
+        internal void RemoveFinishedDownloads(Action<string> failed)
+        {
+            if (Interlocked.Exchange(ref _cleaned, 1) != 0) return;
+            Task.Run(() =>
+            {
+                try
+                {
+                    RevitUpdateFiles.RemoveFinished(_year);
+                }
+                catch (Exception ex)
+                {
+                    failed(ex.Message);
+                }
+            });
+        }
+
         private static ChatUpdate Pending() => new ChatUpdate(Text(
             "Update staged. Save your work, close all instances of this Revit version and follow Windows Installer.",
             "Обновление подготовлено. Сохраните работу, закройте все окна Revit этого года и следуйте указаниям установщика."));
@@ -78,9 +96,14 @@ namespace RevitIntelligentChat.Plugin.Hosting
             var bytes = await release.DownloadAsync(Client.Value, token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             if (_pending || Disabled || InstalledForAllUsers() != allUsers) throw new InvalidOperationException("Check the installed version again.");
-            const string helper = "RevitIntelligentChat.Updater.exe";
-            var directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "RevitIntelligentChat", "Updates", _year.ToString(), Guid.NewGuid().ToString("N"));
+            RevitUpdateFiles.Stage(_year, () => StartUpdater(release, allUsers, bytes, token));
+            return Pending().Message;
+        }
+
+        private void StartUpdater(RevitRelease release, bool allUsers, byte[] bytes, CancellationToken token)
+        {
+            const string helper = RevitUpdateFiles.Updater;
+            var directory = Path.Combine(RevitUpdateFiles.Root(_year), Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(directory);
             var msi = Path.Combine(directory, release.Name);
             var program = Path.Combine(directory, helper);
@@ -105,7 +128,6 @@ namespace RevitIntelligentChat.Plugin.Hosting
                 if (updater == null) throw new InvalidOperationException("Updater did not start.");
                 _pending = true;
             }
-            return Pending().Message;
         }
     }
 }

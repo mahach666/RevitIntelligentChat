@@ -548,6 +548,20 @@ namespace RevitIntelligentChat.Core.Revit
                     ["dryRun"] = Bool("Show the plan without changing the model"),
                 }, "placements"));
 
+            yield return GatewayWrite(g, "arrange_annotations",
+                "Always confirmed with a card. Reduce overlaps of existing tags and adjustable dimension text with annotations, projected leaders and supported view geometry, including ducts, walls, model/detail lines and linked walls on supported plan/drafting views. Checks leader crossings with each other, labels and model geometry. Moves only tag heads and adjustable linear dimension text, never dimensions' references or witness lines; elementIds limits what may move. Clearances and movement limits are paper millimetres. Label bounds, attached leader ends and some model/linked graphics are approximate; review skipped geometry and remaining conflicts on the drawing.",
+                ToolArgs.Schema(new JObject
+                {
+                    ["viewId"] = Int("View id; defaults to active view"),
+                    ["elementIds"] = Ids("Optional tag/dimension ids to move; all others are fixed obstacles"),
+                    ["moveTags"] = Bool("Move eligible tag heads (default true)"),
+                    ["moveDimensions"] = Bool("Move adjustable dimension text (default true)"),
+                    ["addLeaders"] = Bool("Add a leader when moving a tag that has none (default true)"),
+                    ["clearanceMm"] = Num("Clearance on paper in mm (default 1)"),
+                    ["maxMoveMm"] = Num("Maximum text movement on paper in mm (default 30)"),
+                    ["dryRun"] = Bool("Show planned moves and remaining overlaps without changing the model"),
+                }));
+
             yield return GatewayWrite(g, "align_viewports",
                 "Align viewports on sheet sheetId relative to source viewport sourceViewportId: align=left|right|top|bottom|centerHorizontal|centerVertical|center — align targetViewportIds by the corresponding coordinate or center of the source.",
                 ToolArgs.Schema(new JObject

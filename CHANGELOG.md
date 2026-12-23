@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Added always-confirmed `arrange_annotations` to reposition existing tag heads and adjustable linear dimension text in supported views. Preview estimates conflicts with labels, leaders and model geometry; dimension references and defining lines are checked before commit. Results require visual inspection.
+
 ## 0.7.0 - 2026-12-23
 
 - Added DGN, DWF, DWFx, SAT, FBX, NWC, STL, OBJ and STEP to `export_document`. Use `list_export_setups` to discover saved DWG, DXF and DGN setups in a project and `dryRun` to preview the export.

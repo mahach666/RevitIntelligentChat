@@ -1182,10 +1182,32 @@ namespace RevitIntelligentChat.Core.Tests
         }
 
         [Fact]
+        public async Task ArrangeAnnotations_RequiresConfirmationAndPreservesSelection()
+        {
+            var (tools, gateway, confirmations, _) = Create();
+            Assert.True(RevitTools.AlwaysAsksConfirmation("arrange_annotations"));
+            var provider = new RevitCodeModeToolProvider(tools);
+            var preview = await provider.CallAsync("execute", new JObject
+            {
+                ["code"] = "async () => tools.arrange_annotations({viewId:101,elementIds:[201],dryRun:true})",
+            }, CancellationToken.None);
+            Assert.False(preview.IsError, preview.Text);
+            Assert.Empty(gateway.ApplyCalls);
+            confirmations.Decision = ConfirmationDecision.Rejected;
+            var denied = await provider.CallAsync("execute", new JObject
+            {
+                ["code"] = "async () => tools.arrange_annotations({viewId:101,elementIds:[201]})",
+            }, CancellationToken.None);
+            Assert.True(denied.IsDeclined, denied.Text);
+            Assert.Equal(new[] { "arrange_annotations", "arrange_annotations" }, gateway.PrepareCalls);
+            Assert.Single(confirmations.Requests);
+            Assert.Empty(gateway.ApplyCalls);
+        }
+        [Fact]
         public void Catalog_AllToolSchemasAreWellFormed()
         {
             var (tools, _, _, _) = Create();
-            Assert.Equal(176, tools.AllTools.Count);
+            Assert.Equal(177, tools.AllTools.Count);
             Assert.Equal(tools.AllTools.Count, tools.AllTools.Select(t => t.Name).Distinct(StringComparer.Ordinal).Count());
             foreach (var tool in tools.AllTools)
             {

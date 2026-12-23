@@ -152,13 +152,13 @@ namespace RevitIntelligentChat.Plugin.Revit
         private readonly ConditionalWeakTable<RevitWritePlan, WriteTarget> _writeTargets =
             new ConditionalWeakTable<RevitWritePlan, WriteTarget>();
 
-        private RevitWritePlan PrepareWriteOnUiThread(UIApplication app, string tool, JObject args)
+        private RevitWritePlan PrepareWriteOnUiThread(UIApplication app, string tool, JObject args, CancellationToken ct)
         {
             args = args ?? new JObject();
             var target = tool == "close_document"
                 ? FindDocument(app, Str(args, "document"))
                 : app.ActiveUIDocument?.Document;
-            var plan = PrepareWriteOnUiThreadCore(app, tool, args, target);
+            var plan = PrepareWriteOnUiThreadCore(app, tool, args, target, ct);
             if (plan != null)
                 _writeTargets.Add(plan, new WriteTarget(tool, target));
             return plan;
@@ -177,7 +177,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             return target;
         }
 
-        private RevitWritePlan PrepareWriteOnUiThreadCore(UIApplication app, string tool, JObject args, Document target)
+        private RevitWritePlan PrepareWriteOnUiThreadCore(UIApplication app, string tool, JObject args, Document target, CancellationToken ct)
         {
             switch (tool)
             {
@@ -249,6 +249,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 case "duplicate_sheets": return PrepareDuplicateSheets(app, args);
                 case "place_views_on_sheet": return PreparePlaceViewsOnSheet(app, args);
                 case "place_schedules_on_sheet": return PreparePlaceSchedulesOnSheet(app, args);
+                case "arrange_annotations": return PrepareArrangeAnnotations(app, args, ct);
                 case "align_viewports": return PrepareAlignViewports(app, args);
                 case "create_schedule": return PrepareCreateSchedule(app, args);
                 case "modify_schedule": return PrepareModifySchedule(app, args);
@@ -376,6 +377,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 case "duplicate_sheets": return ApplyDuplicateSheets(app, payload);
                 case "place_views_on_sheet": return ApplyPlaceViewsOnSheet(app, payload);
                 case "place_schedules_on_sheet": return ApplyPlaceSchedulesOnSheet(app, payload);
+                case "arrange_annotations": return ApplyArrangeAnnotations(app, payload, ct);
                 case "align_viewports": return ApplyAlignViewports(app, payload);
                 case "create_schedule": return ApplyCreateSchedule(app, payload);
                 case "modify_schedule": return ApplyModifySchedule(app, payload);

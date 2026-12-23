@@ -1,6 +1,6 @@
 # RevitIntelligentChat Tools
 
-Catalog of 176 tools in 8 groups. Source: `RevitTools.AllTools`. In the chat and over External MCP these tools are exposed through Code Mode: only `search` and `execute` are visible; the entries below are the underlying tools called as `await tools.<name>(args)` inside `execute`.
+Catalog of 177 tools in 8 groups. Source: `RevitTools.AllTools`. In the chat and over External MCP these tools are exposed through Code Mode: only `search` and `execute` are visible; the entries below are the underlying tools called as `await tools.<name>(args)` inside `execute`.
 
 ## Group Summary
 
@@ -8,7 +8,7 @@ Catalog of 176 tools in 8 groups. Source: `RevitTools.AllTools`. In the chat and
 |---|---:|---:|---:|
 | Model Reading | 33 | 33 | 0 |
 | Model Editing | 45 | 1 | 44 |
-| Documentation and Drawings | 39 | 3 | 36 |
+| Documentation and Drawings | 40 | 3 | 37 |
 | Families and Types | 10 | 4 | 6 |
 | Model Checks and Analysis | 12 | 11 | 1 |
 | MEP | 19 | 6 | 13 |
@@ -122,6 +122,7 @@ General tool rules:
 
 | Tool | Type | Parameters | Description |
 |---|---|---|---|
+| `arrange_annotations` | write | viewId, elementIds, moveTags, moveDimensions, addLeaders, clearanceMm, maxMoveMm, dryRun | Always confirmed with a card. Spread existing tag heads and adjustable linear dimension text in supported plan/drafting views around supported annotations, leaders and model geometry including ducts, walls, model/detail lines and linked walls. Checks leader crossings against one another, labels and model geometry. Values are paper mm; pinned/unselected annotations stay fixed. Adds leaders to moved tags by default. Returns unresolved pairs and skipped items. Label outlines, attached leader ends, curved leaders and some model/linked graphics are approximate; inspect the drawing. |
 | `align_viewports` | write | sheetId*, sourceViewportId*, targetViewportIds*, align*, dryRun | Align viewports on sheet sheetId relative to source viewport sourceViewportId: align=left\|right\|top\|bottom\|centerHorizontal\|centerVertical\|center — align targetViewportIds by the corresponding coordinate or center of the source. |
 | `apply_view_template` | write | viewIds*, action, templateId, templateName, dryRun | Apply a view template (templateId or templateName) to views viewIds; action=remove removes the template from views (templateId not needed). |
 | `color_by_parameter` | write | viewId, categories*, parameter*, palette, dryRun | Color elements of categories on the view (viewId; default active) by values of parameter parameter: each value gets its own color from palette (list of #RRGGBB) or an automatic palette. Returns value → color mapping. Elements without a value are not changed. |

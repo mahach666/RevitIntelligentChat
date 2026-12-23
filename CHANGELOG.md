@@ -2,11 +2,14 @@
 
 ## Unreleased
 
+- Added opt-in `autoLayout` to `tag_elements` for previewing and placing horizontal tags with free leaders on one view.
+- With an external engine such as Claude, the model and the reasoning effort are chosen under the input field. The choice applies to the next answer and is remembered for each engine.
+- The usage limits of the account are shown under the input field: the one that ends first on the button, all of them in its panel. This works with Claude under a subscription and with engines that report their quota.
+- **Settings → Updates** also checks the program of the selected engine. After a confirmation it updates `claude` and the programs the chat installed itself; for other programs it only tells about a new version. Automatic checks stay off by default.
 - Other Revit add-ins can give their tools to the chat. The new package `RevitIntelligentChat.Contracts` adds a few source files to the add-in: `ReadRevit` and `WriteRevit` declare a tool, `ChatToolSources.Register` offers it. The chat runs the tools in a valid Revit API context. A change is confirmed with a card and is one entry in the Undo list. See the [guide](docs/addin-tools.md) and `samples/WallTools`.
 - A new module is off until the user switches it on in **Settings → Access**. The chat says once that a new module offers its tools.
 - Dates in the arguments of a tool arrive as they were written. They used to be converted to the local time zone.
-- Updated NetIntelligentChat to 0.2.0.
-- Added opt-in `autoLayout` to `tag_elements` for previewing and placing horizontal tags with free leaders on one view.
+- Updated NetIntelligentChat to 0.3.0.
 
 ## 0.6.1 - 2026-12-23
 

@@ -2,7 +2,7 @@
 
 An AI agent for Autodesk Revit as a dockable panel: it sees the active model, searches and reads elements, changes parameters, and creates views, sheets, schedules, and engineering elements. Every change is shown in a confirmation card and executed in a single Revit transaction with result verification.
 
-The shared chat comes from `NetIntelligentChat.Sources` `0.2.0`, while the Revit layer (tools, Revit API gateway, profile, and localization) is implemented in this repository. Knowledge base integration is supported through NetIntelligentChat MCP extensions (EzRag).
+The shared chat comes from `NetIntelligentChat.Sources` `0.3.0`, while the Revit layer (tools, Revit API gateway, profile, and localization) is implemented in this repository. Knowledge base integration is supported through NetIntelligentChat MCP extensions (EzRag).
 
 [![CI](https://github.com/mahach666/RevitIntelligentChat/actions/workflows/ci.yml/badge.svg)](https://github.com/mahach666/RevitIntelligentChat/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/mahach666/RevitIntelligentChat)](https://github.com/mahach666/RevitIntelligentChat/releases)
@@ -29,7 +29,9 @@ Documentation: https://mahach666.github.io/RevitIntelligentChat/
 
 ## Updating the add-in
 
-Open **Settings → Updates** in the chat. Choose **Check for updates** or enable checks when opening the chat. Automatic checks are off by default. Set `REVITINTELLIGENTCHAT_UPDATE=off` before starting Revit to disable both options.
+Open **Settings → Updates** in the chat. Choose **Check for updates** or enable checks when opening the chat. Automatic checks are off by default. Set `REVITINTELLIGENTCHAT_UPDATE=off` before starting Revit to disable both options for the add-in.
+
+With an external engine selected, the same tab also checks the program of that engine, for example `claude`. After a confirmation it updates `claude` and the programs the chat installed itself; for other programs it only tells about a new version. The variable does not affect this check.
 
 The updater requires an MSI installation. It selects the stable GitHub release for the running Revit year and the installed package, such as `RevitIntelligentChat-X.Y.Z-R22.msi` for Revit 2022, or `RevitIntelligentChat-X.Y.Z-R22-AllUsers.msi` when the add-in is installed for all users. Windows then asks for administrator rights. Each installed year is updated separately. Version 0.4.0 and earlier do not contain the updater, so install 0.5.0 or later manually once.
 

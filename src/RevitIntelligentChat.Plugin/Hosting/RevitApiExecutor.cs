@@ -21,8 +21,9 @@ namespace RevitIntelligentChat.Plugin.Hosting
         /// <summary>Created on the Revit main thread in a valid Revit API context.</summary>
         public static RevitApiExecutor CreateOnUiThread() => new RevitApiExecutor(Dispatcher.CurrentDispatcher);
 
-        public Task<T> InvokeAsync<T>(Func<UIApplication, CancellationToken, T> work, CancellationToken cancellation) =>
-            _queue.InvokeAsync(work, cancellation);
+        /// <param name="endsPass">Nothing else runs in the same external event after this work.</param>
+        public Task<T> InvokeAsync<T>(Func<UIApplication, CancellationToken, T> work, CancellationToken cancellation, bool endsPass = false) =>
+            _queue.InvokeAsync(work, cancellation, endsPass);
 
         private void Raise()
         {

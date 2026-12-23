@@ -9,7 +9,7 @@ on:
       version:
         description: 'Release version, for example 0.1.0'
         required: true
-        default: '0.6.0'
+        default: '0.6.1'
 
 permissions:
   contents: read
@@ -44,6 +44,7 @@ jobs:
 
   test:
     name: Core tests
+    needs: meta
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
@@ -60,6 +61,22 @@ jobs:
 
       - name: Run library isolation tests on .NET Framework
         run: dotnet test tests\RevitIntelligentChat.Isolation.Tests\RevitIntelligentChat.Isolation.Tests.csproj -c Release --nologo
+
+      - name: Pack the contracts for other add-ins and build the sample from them
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          dotnet pack src/RevitIntelligentChat.Contracts -c Release -o artifacts -p:Version=${{ needs.meta.outputs.version }} --nologo
+          foreach ($year in 2020, 2022, 2025, 2027) {
+            dotnet build samples/WallTools -c Release -p:RevitYear=$year -p:PackageFeed="$PWD/artifacts" -p:Version=${{ needs.meta.outputs.version }} --nologo
+          }
+
+      - name: Upload the contracts package
+        uses: actions/upload-artifact@v7
+        with:
+          name: contracts
+          path: artifacts/*.nupkg
+          if-no-files-found: error
 
   build:
     name: Build Revit ${{ matrix.year }} and MSI
@@ -135,6 +152,12 @@ jobs:
           pattern: msi-*
           merge-multiple: true
 
+      - name: Download the contracts package
+        uses: actions/download-artifact@v8
+        with:
+          path: dist
+          name: contracts
+
       - name: Create or update release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -162,11 +185,38 @@ jobs:
           Install one of them. If both are installed, Revit loads the one of the current user.
           EOF
           if gh release view "${TAG}" >/dev/null 2>&1; then
-            gh release upload "${TAG}" dist/*.msi --clobber
+            gh release upload "${TAG}" dist/*.msi dist/*.nupkg --clobber
           else
             if [[ "${REF_TYPE}" == "tag" ]]; then
-              gh release create "${TAG}" dist/*.msi --title "RevitIntelligentChat ${VERSION}" --notes-file notes.md --generate-notes
+              gh release create "${TAG}" dist/*.msi dist/*.nupkg --title "RevitIntelligentChat ${VERSION}" --notes-file notes.md --generate-notes
             else
-              gh release create "${TAG}" dist/*.msi --title "RevitIntelligentChat ${VERSION}" --notes-file notes.md --generate-notes --target "${SHA}"
+              gh release create "${TAG}" dist/*.msi dist/*.nupkg --title "RevitIntelligentChat ${VERSION}" --notes-file notes.md --generate-notes --target "${SHA}"
             fi
           fi
+
+  # Trusted Publishing: nuget.org has a policy for this repository, this workflow file and the environment "nuget"; no key is stored here.
+  nuget:
+    name: Publish the contracts package
+    permissions:
+      id-token: write
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: nuget
+    steps:
+      - name: Download the contracts package
+        uses: actions/download-artifact@v8
+        with:
+          path: dist
+          name: contracts
+
+      - name: NuGet login
+        id: nuget-login
+        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1
+        with:
+          user: mahach
+
+      - name: Push to nuget.org
+        env:
+          NUGET_API_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
+        run: dotnet nuget push dist/*.nupkg --source https://api.nuget.org/v3/index.json --api-key "$NUGET_API_KEY" --skip-duplicate

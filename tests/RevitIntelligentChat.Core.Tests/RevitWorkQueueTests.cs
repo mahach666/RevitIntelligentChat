@@ -99,6 +99,32 @@ namespace RevitIntelligentChat.Core.Tests
         }
 
         [Fact]
+        public async Task WorkThatEndsThePassLeavesTheRestToTheNextEvent()
+        {
+            var raised = 0;
+            var executed = new List<int>();
+            using var queue = new RevitWorkQueue<int>(callback => { callback(); return Task.CompletedTask; }, () => raised++);
+            var first = queue.InvokeAsync((context, ct) => { executed.Add(1); return 1; }, CancellationToken.None, endsPass: true);
+            var second = queue.InvokeAsync((context, ct) => { executed.Add(2); return 2; }, CancellationToken.None);
+            Assert.Equal(1, raised);
+            queue.Execute(0);
+            Assert.Equal(1, await first.WaitAsync(TimeSpan.FromSeconds(5)));
+            Assert.Equal(new[] { 1 }, executed);
+            Assert.Equal(2, raised);
+            queue.Execute(0);
+            Assert.Equal(2, await second.WaitAsync(TimeSpan.FromSeconds(5)));
+
+            // The last one of a pass: the next work has to raise the event itself.
+            var third = queue.InvokeAsync<int>((context, ct) => throw new InvalidOperationException("failed"), CancellationToken.None, endsPass: true);
+            queue.Execute(0);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => third.WaitAsync(TimeSpan.FromSeconds(5)));
+            var fourth = queue.InvokeAsync((context, ct) => 4, CancellationToken.None);
+            Assert.Equal(4, raised);
+            queue.Execute(0);
+            Assert.Equal(4, await fourth.WaitAsync(TimeSpan.FromSeconds(5)));
+        }
+
+        [Fact]
         public async Task ShutdownFailsQueuedAndNewCalls()
         {
             var queue = new RevitWorkQueue<int>(callback => { callback(); return Task.CompletedTask; }, () => { });

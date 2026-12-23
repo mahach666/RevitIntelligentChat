@@ -200,6 +200,8 @@ namespace RevitIntelligentChat.Plugin.Revit
                 case "configure_railing_type": return PrepareConfigureRailingType(app, args);
                 case "create_ceilings": return PrepareCreateFloors(app, args, true);
                 case "create_rooms": return PrepareCreateRooms(app, args);
+                case "create_mep_fittings": return PrepareCreateMepFittings(app, args);
+                case "create_spaces_from_linked_rooms": return PrepareSpacesFromLinkedRooms(app, args);
                 case "create_spaces": return PrepareCreateSpaces(app, args);
                 case "create_family_instances": return PrepareCreateFamilyInstances(app, args);
                 case "align_mep_geometry": return PrepareAlignMepGeometry(app, args);
@@ -327,6 +329,8 @@ namespace RevitIntelligentChat.Plugin.Revit
                 case "configure_railing_type": return ApplyConfigureRailingType(app, payload);
                 case "create_ceilings": return ApplyCreateFloors(app, payload);
                 case "create_rooms": return ApplyCreateRooms(app, payload);
+                case "create_mep_fittings": return ApplyCreateMepFittings(app, payload);
+                case "create_spaces_from_linked_rooms": return ApplySpacesFromLinkedRooms(app, payload);
                 case "create_spaces": return ApplyCreateSpaces(app, payload);
                 case "create_family_instances": return ApplyCreateFamilyInstances(app, payload);
                 case "align_mep_geometry": return ApplyAlignMepGeometry(app, payload);

@@ -18,6 +18,15 @@ Use a clean copy of a saved project and an empty, allowed output folder. These c
 4. On Revit 2021.0, verify that STL is refused and other formats still run. On 2021.1 or newer, check STL with one printable 3D view.
 5. In a family document, check that `list_export_setups` explains that it requires a project. For a partially failed PDF, DWF, DWFx or FBX export, compare the paths in the error with the files written to disk.
 
+## Manual MEP regression checks
+
+Use disposable copies in Revit (no production model). Automated tests cover the catalog and geometry-only checks, not the Autodesk model API.
+
+- Read MEP types and audit a duct and piping network with tees, taps, reducers, open ends and equipment; compare warning candidates to the actual topology and sizes. Confirm cancellation and coverage limits, and note that results are not engineering calculations.
+- Preview fittings using explicit free connectors; reject the confirmation and verify no changes. Move a connector or the takeoff main after preview and confirm the changed item is refused. Verify elbow, transition, union, tee and takeoff with compatible routing and loaded families; a failed item must leave no partial fitting.
+- Preview spaces from linked rooms in a room-bounding link with translated/rotated coordinates and matching levels. Select rooms of the intended linked phase and verify host phase, workset, space names and areas manually. Duplicate spaces, stale inputs, unplaced rooms and area mismatch must fail without partial creation.
+- Test Read-only mode; the two writers must be unavailable. Even in automatic write mode, both must ask for a confirmation card.
+
 ## Core Automated Tests
 
 `tests/RevitIntelligentChat.Core.Tests` (xUnit, `net10.0`), run:

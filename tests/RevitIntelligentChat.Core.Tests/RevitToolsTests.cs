@@ -1182,10 +1182,40 @@ namespace RevitIntelligentChat.Core.Tests
         }
 
         [Fact]
+        public async Task MepPort_ReadsAndWritesRespectCodeModeConfirmationAndReadOnly()
+        {
+            var (tools, gateway, confirmations, mode) = Create(WriteMode.ReadOnly);
+            var codeMode = new RevitCodeModeToolProvider(tools);
+            Task<McpToolResult> Execute(string script) => codeMode.CallAsync("execute",
+                new JObject { ["code"] = "async () => await tools." + script }, CancellationToken.None);
+            Assert.False((await Execute("list_mep_types({})")).IsError);
+            Assert.False((await Execute("check_mep_network_sizes({elementId:1})")).IsError);
+            Assert.Equal(new[] { "list_mep_types", "check_mep_network_sizes" }, gateway.ReadCalls);
+            var fitting = "create_mep_fittings({fittings:[{kind:'elbow',connectors:[{elementId:1,connectorId:0},{elementId:2,connectorId:0}]}]";
+            var spaces = "create_spaces_from_linked_rooms({linkInstanceId:1,roomIds:[2],level:'L1',phaseId:3";
+            Assert.True((await Execute(fitting + "})")).IsError);
+            Assert.True((await Execute(spaces + "})")).IsError);
+            Assert.Empty(gateway.PrepareCalls);
+            mode.Set(AccessLevel.Auto);
+            foreach (var script in new[] { fitting, spaces })
+            {
+                Assert.False((await Execute(script + ",dryRun:true})")).IsError);
+                confirmations.Decision = ConfirmationDecision.Rejected;
+                Assert.True((await Execute(script + "})")).IsError);
+                Assert.Empty(gateway.ApplyCalls);
+            }
+            Assert.Equal(2, confirmations.Requests.Count);
+            confirmations.Decision = ConfirmationDecision.Approved;
+            Assert.False((await Execute(fitting + "})")).IsError);
+            Assert.False((await Execute(spaces + "})")).IsError);
+            Assert.Equal(new[] { "create_mep_fittings", "create_spaces_from_linked_rooms" }, gateway.ApplyCalls);
+        }
+
+        [Fact]
         public void Catalog_AllToolSchemasAreWellFormed()
         {
             var (tools, _, _, _) = Create();
-            Assert.Equal(176, tools.AllTools.Count);
+            Assert.Equal(180, tools.AllTools.Count);
             Assert.Equal(tools.AllTools.Count, tools.AllTools.Select(t => t.Name).Distinct(StringComparer.Ordinal).Count());
             foreach (var tool in tools.AllTools)
             {

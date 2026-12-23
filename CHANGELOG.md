@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Added `list_paintable_faces` and `paint_faces` to inspect, apply and remove paint on explicit element faces.
+
 ## 0.7.0 - 2026-12-23
 
 - Added DGN, DWF, DWFx, SAT, FBX, NWC, STL, OBJ and STEP to `export_document`. Use `list_export_setups` to discover saved DWG, DXF and DGN setups in a project and `dryRun` to preview the export.

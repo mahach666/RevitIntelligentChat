@@ -11,6 +11,7 @@ namespace RevitIntelligentChat.Plugin.Hosting
         {
             public Func<TContext, CancellationToken, object> Work;
             public CancellationToken Cancellation;
+            public bool EndsPass;
             public LinkedListNode<WorkItem> Node;
             public readonly TaskCompletionSource<object> Completion =
                 new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -29,13 +30,14 @@ namespace RevitIntelligentChat.Plugin.Hosting
             _raise = raise ?? throw new ArgumentNullException(nameof(raise));
         }
 
-        public async Task<T> InvokeAsync<T>(Func<TContext, CancellationToken, T> work, CancellationToken cancellation)
+        /// <param name="endsPass">Nothing else runs in the same event after this work: Revit gets the chance to clean up what the work left open.</param>
+        public async Task<T> InvokeAsync<T>(Func<TContext, CancellationToken, T> work, CancellationToken cancellation, bool endsPass = false)
         {
             if (work == null)
                 throw new ArgumentNullException(nameof(work));
             cancellation.ThrowIfCancellationRequested();
 
-            var item = new WorkItem { Work = (context, token) => work(context, token), Cancellation = cancellation };
+            var item = new WorkItem { Work = (context, token) => work(context, token), Cancellation = cancellation, EndsPass = endsPass };
             bool schedule;
             lock (_gate)
             {
@@ -121,6 +123,19 @@ namespace RevitIntelligentChat.Plugin.Hosting
                 {
                     item.Completion.TrySetException(ex);
                 }
+
+                if (!item.EndsPass)
+                    continue;
+                lock (_gate)
+                {
+                    if (_pending.Count == 0)
+                    {
+                        _scheduled = false;
+                        return;
+                    }
+                }
+                _ = ScheduleAsync();
+                return;
             }
         }
 

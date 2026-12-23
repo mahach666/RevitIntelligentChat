@@ -6,6 +6,8 @@
   href: usage.md
 - name: Tool catalog
   href: tools.md
+- name: Tools of your add-in
+  href: addin-tools.md
 - name: MCP research
   href: mcp-research.md
 - name: Security

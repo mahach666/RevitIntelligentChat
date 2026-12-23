@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- A Revit add-in that gives its tools to the chat. Build it for one Revit version: dotnet build -p:RevitYear=2022
+       To install it, copy what is in bin\<year> to %APPDATA%\Autodesk\Revit\Addins\<year>.
+       CI builds it against the package it has just packed (-p:PackageFeed=<folder>). -->
+  <PropertyGroup>
+    <RevitYear Condition="'$(RevitYear)' == ''">2022</RevitYear>
+    <TargetFramework>net48</TargetFramework>
+    <TargetFramework Condition="'$(RevitYear)' == '2025' Or '$(RevitYear)' == '2026'">net8.0-windows</TargetFramework>
+    <TargetFramework Condition="'$(RevitYear)' == '2027'">net10.0-windows</TargetFramework>
+    <LangVersion>7.3</LangVersion>
+    <PlatformTarget>x64</PlatformTarget>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <OutputPath>bin\$(RevitYear)\WallTools\</OutputPath>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <RestoreAdditionalProjectSources>$(PackageFeed)</RestoreAdditionalProjectSources>
+    <RestorePackagesPath Condition="'$(PackageFeed)' != ''">$(MSBuildProjectDirectory)\obj\packages</RestorePackagesPath>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="RevitIntelligentChat.Contracts" Version="$(Version)" PrivateAssets="all" />
+    <!-- Revit brings its own copies of these libraries. -->
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" ExcludeAssets="runtime" />
+    <PackageReference Include="Nice3point.Revit.Api.RevitAPI" Version="$(RevitYear).*" ExcludeAssets="runtime" />
+    <PackageReference Include="Nice3point.Revit.Api.RevitAPIUI" Version="$(RevitYear).*" ExcludeAssets="runtime" />
+    <None Include="WallTools.addin" Link="..\WallTools.addin" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

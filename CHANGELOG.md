@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Other Revit add-ins can give their tools to the chat. The new package `RevitIntelligentChat.Contracts` adds a few source files to the add-in: `ReadRevit` and `WriteRevit` declare a tool, `ChatToolSources.Register` offers it. The chat runs the tools in a valid Revit API context. A change is confirmed with a card and is one entry in the Undo list. See the [guide](docs/addin-tools.md) and `samples/WallTools`.
+- A new module is off until the user switches it on in **Settings → Access**. The chat says once that a new module offers its tools.
+- Dates in the arguments of a tool arrive as they were written. They used to be converted to the local time zone.
+- Updated NetIntelligentChat to 0.2.0.
+
 ## 0.6.1 - 2026-12-23
 
 - The installer that an update from the chat downloaded is deleted at the next start of Revit after the installation. Installers left by earlier updates are deleted too.

@@ -124,7 +124,9 @@ namespace RevitIntelligentChat.Plugin.Hosting
                 .Defaults(RevitDefaults.FirstRun)
                 .StandardModules()
                 .Module(new RevitCodeModeModule())
-                .UseCodeMode(RevitCodeModeToolProvider.Options());
+                .UseCodeMode(RevitCodeModeToolProvider.Options())
+                .ModuleCalls(new RevitModuleCalls(_executor, document, (name, data) => Chat?.Log.Write(name, data)))
+                .EngineTools((application, modules) => ((RevitCodeModeToolProvider)application).With(modules));
 #if NIC_ENGINES
             builder.Module(new ExternalEnginesModule());
 #endif

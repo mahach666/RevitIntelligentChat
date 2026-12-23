@@ -25,7 +25,7 @@
 
 - What the agent reads (parameters, names, paths, schedule contents, view images) and what the tools write is sent to the selected model provider. Do not connect the chat to models with secret data if that is unacceptable for the provider.
 - `capture_view` and `get_image` (EzRag) pass images to the model; models without image support receive a text note.
-- External engines (`ExternalEnginesModule`, `nic-bridge.exe` in `bridge\`) launch local CLI agents; they run with the Windows user's permissions. Connect only trusted programs and models.
+- External engines (`ExternalEnginesModule`, `nic-bridge.exe` in `bridge\`) launch local CLI agents; they run with the Windows user's permissions. Connect only trusted programs and models. The installed `claude` program is started without its own tools and settings and gets only the Revit tools of the chat; the chat does not read its sign-in token.
 - Temporary export files are created only in folders allowed by the file policy.
 - While External MCP is on, data returned by the tools goes to the connected local MCP client and its model. Enable it only for trusted agents and models.
 

@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Added Claude as an agent: the chat works through the `claude` program installed on the computer and the sign-in made in it, without an API key. Claude gets only the Revit tools of the chat, with the same access mode and confirmation cards.
+- The chat finds the agent programs installed on the computer and offers them on the first screen and in the settings.
+- One button shows and hides the chat list. It keeps its icon and place.
+- Reworked the settings window: shorter texts, clearer layout, rare fields folded.
+- Fixed the template list in the settings, which stayed empty after a template was chosen.
+- Updated NetIntelligentChat to 0.1.19.
+
 ## 0.5.0 - 2026-12-22
 
 - Fixed `MissingMethodException: Unsafe.IsNullRef` on Revit 2020–2024 when another add-in supplies an older `System.Runtime.CompilerServices.Unsafe`: every Code Mode call failed. The embedded libraries now have their own assembly names and cannot be replaced by versions from Revit or other add-ins.

@@ -63,7 +63,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 new JObject
                 {
                     ["path"] = path, ["template"] = template, ["sourceFamily"] = source,
-                    ["projectPath"] = projectPath, ["projectTitle"] = projectTitle, ["familyUniqueId"] = familyUniqueId, ["activate"] = Bool(args, "activate", true),
+                    ["projectPath"] = projectPath, ["projectTitle"] = projectTitle, ["familyUniqueId"] = familyUniqueId, ["revision"] = source == null ? (JToken)JValue.CreateNull() : Entry.RevitApp.FamilyRevision.Capture(), ["activate"] = Bool(args, "activate", true),
                 });
         }
 
@@ -80,6 +80,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 var project = RequireDoc(app);
                 if (project.Title != (string)args["projectTitle"] || project.PathName != (string)args["projectPath"])
                     throw new ToolFailure("The source project changed after the plan was prepared.");
+                Entry.RevitApp.FamilyRevision.RequireUnchanged((long)args["revision"]);
                 var sourceFamily = LoadedFamily(project, RequiredStr(args, "sourceFamily"));
                 if (sourceFamily.UniqueId != (string)args["familyUniqueId"])
                     throw new ToolFailure("The source family changed after the plan was prepared.");
@@ -139,6 +140,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 lines = lines.Append("Removal may also remove dependent constraints, sketches and connectors.");
             var payload = (JObject)args.DeepClone();
             payload["document"] = string.IsNullOrEmpty(doc.PathName) ? doc.Title : doc.PathName;
+            payload["revision"] = Entry.RevitApp.FamilyRevision.Capture();
             return Plan("Edit family " + doc.Title, lines, payload);
         }
 
@@ -147,6 +149,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             var doc = FamilyDocument(app, RequiredStr(args, "document"));
             if (doc.IsReadOnly)
                 throw new ToolFailure("The family document changed after the plan was prepared.");
+            Entry.RevitApp.FamilyRevision.RequireUnchanged((long)args["revision"]);
             var result = InTransaction(doc, "Edit family", () => FamilyAuthoring.Apply(doc, args), out var warnings);
             result["applied"] = true;
             result["warnings"] = new JArray(warnings);

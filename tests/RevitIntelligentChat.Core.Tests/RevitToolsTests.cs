@@ -1182,6 +1182,35 @@ namespace RevitIntelligentChat.Core.Tests
         }
 
         [Fact]
+        public void FamilyEditRevision_RejectsStaleAndDisabledPlans()
+        {
+            var revision = new FamilyEditRevision();
+            Assert.Throws<ToolFailure>(() => revision.Capture());
+            revision.Start();
+            var prepared = revision.Capture();
+            revision.RequireUnchanged(prepared);
+            revision.MarkChanged();
+            Assert.Throws<ToolFailure>(() => revision.RequireUnchanged(prepared));
+            revision.RequireUnchanged(revision.Capture());
+            revision.Stop();
+            Assert.Throws<ToolFailure>(() => revision.Capture());
+            revision.Start();
+            Assert.Throws<ToolFailure>(() => revision.RequireUnchanged(prepared));
+        }
+
+        [Theory]
+        [InlineData("{'operations':[{'op':'type','name':'A','values':42}]}")]
+        [InlineData("{'operations':[{'op':'extrusion','loops':[{'diameterMm':20,'points':[]}],'startMm':0,'endMm':5}]}")]
+        [InlineData("{'operations':[{'op':'duct_connector','host':42,'system':'supply','bindings':{'radii':'diameter'}}]}")]
+        [InlineData("{'operations':[{'op':'remove_elements','ids':['42']}]}")]
+        [InlineData("{'operations':[{'op':'material','name':'M','rgb':[256,0,0]}]}")]
+        [InlineData("{'operations':[{'op':'type','name':'A','bogus':true}]}")]
+        public void FamilyOperationBatch_RejectsInvalidPayloads(string json)
+        {
+            Assert.Throws<ToolFailure>(() => FamilyOperationBatch.Validate(Parse(json)));
+        }
+
+        [Fact]
         public void FamilyOperationBatch_ValidatesSourcesAndOrderedOperations()
         {
             Assert.Throws<ToolFailure>(() => FamilyOperationBatch.Validate(new JObject()));

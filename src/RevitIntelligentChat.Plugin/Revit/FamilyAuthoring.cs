@@ -145,7 +145,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                     switch (action)
                     {
                         case "category": SetCategory(doc, RequiredStr(row, "name")); break;
-                        case "remove_elements": RemoveElements(doc, row); break;
+                        case "remove_elements": result["deletedIds"] = new JArray(RemoveElements(doc, row).Select(IdValue)); break;
                         case "remove_types": RemoveTypes(manager, row); break;
                         case "parameter": AddParameter(manager, row); break;
                         case "formula": manager.SetFormula(Parameter(manager, RequiredStr(row, "name")), RequiredStr(row, "value")); break;
@@ -192,7 +192,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 ["currentType"] = manager.CurrentType?.Name,
                 ["parameters"] = new JArray(parameters.Select(p => new JObject
                 {
-                    ["name"] = p.Definition.Name,
+                    ["name"] = p.Definition.Name, ["id"] = IdValue(p.Id),
                     ["storage"] = p.StorageType.ToString(),
                     ["instance"] = p.IsInstance,
                     ["guid"] = p.IsShared ? p.GUID.ToString() : null,
@@ -201,7 +201,14 @@ namespace RevitIntelligentChat.Plugin.Revit
                 ["types"] = new JArray(types.Select(t => new JObject
                 {
                     ["name"] = t.Name,
-                    ["values"] = new JObject(parameters.Where(t.HasValue).Select(p => new JProperty(p.Definition.Name, ReadValue(t, p)))),
+                    ["values"] = new JObject(parameters.GroupBy(p => p.Definition.Name, StringComparer.Ordinal)
+                        .Where(g => g.Count() == 1 && t.HasValue(g.First())).Select(g => new JProperty(g.Key, ReadValue(t, g.First())))),
+                    ["ambiguousValues"] = new JArray(parameters.GroupBy(p => p.Definition.Name, StringComparer.Ordinal)
+                        .Where(g => g.Count() > 1).SelectMany(g => g.Where(t.HasValue)).Select(p => new JObject
+                        {
+                            ["name"] = p.Definition.Name, ["id"] = IdValue(p.Id),
+                            ["guid"] = p.IsShared ? p.GUID.ToString() : null, ["value"] = ReadValue(t, p),
+                        })),
                 })),
                 ["elements"] = new JArray(geometry.Select(e =>
                 {
@@ -243,7 +250,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             doc.OwnerFamily.FamilyCategory = doc.Settings.Categories.get_Item(category);
         }
 
-        private static void RemoveElements(Document doc, JObject row)
+        private static ICollection<ElementId> RemoveElements(Document doc, JObject row)
         {
             var ids = (row["ids"] as JArray ?? throw new ToolFailure("Pass element ids."))
                 .Select(id => MakeId((long)id)).Distinct().ToList();
@@ -254,7 +261,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                     throw new ToolFailure("ID " + id + " is not a family form, nested instance or connector.");
             }
             // Revit also removes dependencies such as a connector's host references and sketch constraints.
-            doc.Delete(ids);
+            return doc.Delete(ids);
         }
 
         private static void RemoveTypes(FamilyManager manager, JObject row)
@@ -272,7 +279,8 @@ namespace RevitIntelligentChat.Plugin.Revit
         }
 
         private static FamilyParameter Parameter(FamilyManager manager, string name) =>
-            manager.get_Parameter(name) ?? throw new ToolFailure("No family parameter named " + name + ".");
+            manager.Parameters.Cast<FamilyParameter>().Where(p => p.Definition.Name == name)
+                .SingleOrDefault() ?? throw new ToolFailure("No uniquely named family parameter " + name + ".");
 
         private static void AddParameter(FamilyManager manager, JObject row)
         {
@@ -483,17 +491,39 @@ namespace RevitIntelligentChat.Plugin.Revit
             if (face == null) throw new ToolFailure("No horizontal connector face found on the extrusion.");
             var connector = ConnectorElement.CreateDuctConnector(doc, system, ConnectorProfileType.Round, face.Reference);
             doc.Regenerate();
-            connector.get_Parameter(BuiltInParameter.RBS_DUCT_FLOW_DIRECTION_PARAM).Set((int)direction);
+            Set(connector, BuiltInParameter.RBS_DUCT_FLOW_DIRECTION_PARAM, (int)direction);
             if (Bool(row, "presetFlow", false))
-                connector.get_Parameter(BuiltInParameter.RBS_DUCT_FLOW_CONFIGURATION_PARAM).Set(1); // Preset
+                Set(connector, BuiltInParameter.RBS_DUCT_FLOW_CONFIGURATION_PARAM, 1); // Preset
             if (Str(bindings, "pressureDrop") != null)
-                connector.get_Parameter(BuiltInParameter.RBS_DUCT_FITTING_LOSS_METHOD_PARAM).Set(4); // Specific loss
+                Set(connector, BuiltInParameter.RBS_DUCT_FITTING_LOSS_METHOD_PARAM, 4); // Specific loss
             if (OptNum(row, "radiusMm") is double radius)
-                connector.get_Parameter(BuiltInParameter.CONNECTOR_RADIUS).Set(radius / 304.8);
+                Set(connector, BuiltInParameter.CONNECTOR_RADIUS, radius / 304.8);
             Bind(manager, connector, bindings, "radius", BuiltInParameter.CONNECTOR_RADIUS);
             Bind(manager, connector, bindings, "flow", BuiltInParameter.RBS_DUCT_FLOW_PARAM);
             Bind(manager, connector, bindings, "pressureDrop", BuiltInParameter.RBS_PRESSURE_DROP);
             return connector;
+        }
+
+        private static void Set(Element element, BuiltInParameter id, int value)
+        {
+            var parameter = element.get_Parameter(id);
+            if (parameter == null || parameter.IsReadOnly)
+                throw new ToolFailure("Connector parameter is missing or read-only: " + id);
+            if (parameter.AsInteger() == value) return;
+            if (!parameter.Set(value))
+                throw new ToolFailure("Could not set connector parameter " + id + ".");
+            if (parameter.AsInteger() != value) throw new ToolFailure("Connector parameter was not applied: " + id);
+        }
+
+        private static void Set(Element element, BuiltInParameter id, double value)
+        {
+            var parameter = element.get_Parameter(id);
+            if (parameter == null || parameter.IsReadOnly)
+                throw new ToolFailure("Connector parameter is missing or read-only: " + id);
+            if (Math.Abs(parameter.AsDouble() - value) <= 1e-9) return;
+            if (!parameter.Set(value))
+                throw new ToolFailure("Could not set connector parameter " + id + ".");
+            if (Math.Abs(parameter.AsDouble() - value) > 1e-9) throw new ToolFailure("Connector parameter was not applied: " + id);
         }
 
         private static void Bind(FamilyManager manager, Element element, JObject bindings, string key, BuiltInParameter id)
@@ -503,7 +533,10 @@ namespace RevitIntelligentChat.Plugin.Revit
             var parameter = element.get_Parameter(id);
             if (parameter == null || !manager.CanElementParameterBeAssociated(parameter))
                 throw new ToolFailure("Could not bind " + key + " on element " + element.Id + ".");
-            manager.AssociateElementParameterToFamilyParameter(parameter, Parameter(manager, name));
+            var familyParameter = Parameter(manager, name);
+            manager.AssociateElementParameterToFamilyParameter(parameter, familyParameter);
+            if (manager.GetAssociatedFamilyParameter(parameter)?.Id != familyParameter.Id)
+                throw new ToolFailure("Revit did not bind " + key + " to " + name + ".");
         }
     }
 }

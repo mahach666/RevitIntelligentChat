@@ -18,6 +18,11 @@ namespace RevitIntelligentChat.Plugin.Entry
     /// </summary>
     public sealed class RevitApp : IExternalApplication
     {
+        internal static readonly FamilyEditRevision FamilyRevision = new FamilyEditRevision();
+
+        private static void OnFamilyRevisionChanged(object sender, Autodesk.Revit.DB.Events.DocumentChangedEventArgs args) =>
+            FamilyRevision.MarkChanged();
+
         public Result OnStartup(UIControlledApplication application)
         {
             EmbeddedLibraries.Install();
@@ -38,6 +43,8 @@ namespace RevitIntelligentChat.Plugin.Entry
             {
                 WriteFailure("ribbon", ex);
             }
+            application.ControlledApplication.DocumentChanged += OnFamilyRevisionChanged;
+            FamilyRevision.Start();
             application.Idling += RefreshChatContext;
             StartExternalMcpIfConfigured(application);
             return Result.Succeeded;
@@ -47,6 +54,8 @@ namespace RevitIntelligentChat.Plugin.Entry
         {
             try
             {
+                FamilyRevision.Stop();
+                application.ControlledApplication.DocumentChanged -= OnFamilyRevisionChanged;
                 application.Idling -= RefreshChatContext;
                 RevitChatHost.Shutdown();
             }

@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- A sign-in in the browser that an agent program such as Gemini CLI opens on the first message waits five minutes. Before, it was ended after 60 seconds.
+- **Stop** and Esc work while an agent program is starting or waiting for its sign-in.
+- GitHub Copilot CLI is no longer listed as installed when only the `copilot` launcher of VS Code is on the computer.
+- When an agent program or an MCP server crashes, the message shows the reason and not only the technical lines below it.
+- Updated NetIntelligentChat to 0.4.1.
+
 ## 0.10.0 - 2026-12-24
 
 - Create or copy an RFA without reloading it into a project with `create_family_document`. Inspect the active family with `inspect_family_document` and apply ordered, confirmed changes in one transaction with `edit_family_document`; save separately. Supports types, parameters, formulas, materials, extrusions and round duct connectors.

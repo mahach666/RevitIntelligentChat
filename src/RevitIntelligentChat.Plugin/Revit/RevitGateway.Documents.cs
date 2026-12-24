@@ -514,14 +514,16 @@ namespace RevitIntelligentChat.Plugin.Revit
             else if (format == "gbxml")
             {
                 var options = new GBXMLExportOptions();
-                succeeded = doc.Export(folder, fileName, options);
+                // Revit 2027 needs an open transaction here and cuts a name without the extension at its last dot.
+                succeeded = ExportWithRollback(doc, "RevitIntelligentChat: gbXML export", () => doc.Export(folder, fileName + ".xml", options));
             }
             else if (format == "image")
             {
                 var options = new ImageExportOptions
                 {
                     ExportRange = ExportRange.SetOfViews,
-                    FilePath = Path.Combine(folder, fileName),
+                    // Without the extension Revit cuts the name at its last dot.
+                    FilePath = Path.Combine(folder, fileName + ".png"),
                     HLRandWFViewsFileType = ImageFileType.PNG,
                     ShadowViewsFileType = ImageFileType.PNG,
                     ImageResolution = ImageResolution.DPI_72,

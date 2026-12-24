@@ -38,7 +38,8 @@ namespace RevitIntelligentChat.Core.Revit
             _format = format;
             _extension = format == "image" ? ".png" : format == "gbxml" ? ".xml" : "." + format;
             _imageView = imageView;
-            _multiple = viewCount > 1 && format is ("dwg" or "dxf" or "dgn" or "dwf" or "dwfx" or "sat" or "fbx");
+            // One sheet exported to DWG or DGN also writes separate drawings of its views.
+            _multiple = format is "dwg" or "dgn" || viewCount > 1 && format is ("dxf" or "dwf" or "dwfx" or "sat" or "fbx");
             _before = Snapshot();
         }
 
@@ -59,8 +60,10 @@ namespace RevitIntelligentChat.Core.Revit
 
             // Revit 2023 uses "A1-Sheet..." for drawings and "A1 - 3D View..." for SAT.
             // Include DWGs of views written alongside their sheets, but never match A10 for A1.
-            return _multiple && (stem.StartsWith(_name + "-", StringComparison.OrdinalIgnoreCase) ||
-                                 stem.StartsWith(_name + " ", StringComparison.OrdinalIgnoreCase));
+            // Before the view name Revit also replaces dots of the base name: "A.1" gives "A-1-Sheet...".
+            return _multiple && new[] { _name, _name.Replace('.', '-') }.Any(name =>
+                stem.StartsWith(name + "-", StringComparison.OrdinalIgnoreCase) ||
+                stem.StartsWith(name + " ", StringComparison.OrdinalIgnoreCase));
         }
 
         private Dictionary<string, (long Size, DateTime Modified)> Snapshot()

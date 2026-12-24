@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Added always-confirmed `arrange_annotations` to reposition existing tag heads and adjustable linear dimension text in supported views. Preview estimates conflicts with labels, leaders and model geometry; dimension references and defining lines are checked before commit. Results require visual inspection.
+
 ## 0.10.0 - 2026-12-24
 
 - Create or copy an RFA without reloading it into a project with `create_family_document`. Inspect the active family with `inspect_family_document` and apply ordered, confirmed changes in one transaction with `edit_family_document`; save separately. Supports types, parameters, formulas, materials, extrusions and round duct connectors.

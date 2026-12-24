@@ -69,11 +69,11 @@ The analysis showed that popular MCP servers are strong in different areas but o
 
 ## Final Catalog
 
-187 tools in 8 groups (full list - [tools.md](tools.md)):
+188 tools in 8 groups (full list - [tools.md](tools.md)):
 
 - `read` - context, model, elements, parameters, categories, levels, grids, views, templates, sheets, schedules, materials, rooms/areas/spaces, warnings, worksets, phases, project, keynotes, revisions, view capture, element selection, compound structure layers.
 - `edit` - parameters, modification, transformations, deletion, type change, creation of levels/grids/walls/floors/ceilings/roofs/rooms/families/materials/groups/joins, material assignment, phases.
-- `documentation` - views, duplication, templates, view properties and crop boxes, visibility, filters, graphics inspection, filter copying, overrides, coloring, temporary isolation, tags, notes, lines, regions, dimensions, room views, revisions, sheets, viewports, view and schedule placement, schedules and schedule formatting.
+- `documentation` - views, duplication, templates, view properties and crop boxes, visibility, filters, graphics inspection, filter copying, overrides, coloring, temporary isolation, tags, annotation layout, notes, lines, regions, dimensions, room views, revisions, sheets, viewports, view and schedule placement, schedules and schedule formatting.
 - `families` - list, card, load, create family, types, audit.
 - `analysis` - statistics, health, parameter fill, duplicates, naming, untagged elements, quantities, clashes, geometry, distances, sheet analysis.
 - `mep` - systems, run and system types, connectors, network analysis and size audit, issues, run creation, explicit fittings and takeoffs, connection, routing preferences view/edit (rules, criteria, preferred junction, type duplication), spaces and spaces from linked rooms.

@@ -343,8 +343,8 @@ namespace RevitIntelligentChat.Plugin.Revit
                         : new FilteredElementCollector(doc).OfClass(typeof(MechanicalSystemType)).Cast<ElementType>().FirstOrDefault();
                     if (systemType == null) throw new ToolFailure("The project has no mechanical system type.");
                     entry["systemTypeId"] = IdValue(systemType.Id);
-                    if (OptNum(item, "width").HasValue) entry["width"] = OptNum(item, "width").Value;
-                    if (OptNum(item, "height").HasValue) entry["height"] = OptNum(item, "height").Value;
+                    foreach (var size in DuctRunRules.Dimensions(item, ((DuctType)type).Shape == ConnectorProfileType.Round).Properties())
+                        entry[size.Name] = size.Value.DeepClone();
                 }
                 else if (kind == "flexpipe")
                 {
@@ -409,9 +409,50 @@ namespace RevitIntelligentChat.Plugin.Revit
                 }
                 payloadItems.Add(entry);
                 var shownType = type != null ? (type.Name ?? "") : ((string)entry["createTypeName"] ?? "");
-                lines.Add(kind + ": " + shownType + " on level " + level.Name + ", " + PointJson(start).ToString(Newtonsoft.Json.Formatting.None) + " -> " + PointJson(end).ToString(Newtonsoft.Json.Formatting.None) + " mm");
+                lines.Add(kind + ": " + shownType + " on level " + level.Name + ", " + PointJson(start).ToString(Newtonsoft.Json.Formatting.None) + " -> " + PointJson(end).ToString(Newtonsoft.Json.Formatting.None) + " mm" + (kind == "duct" ? string.Concat(new[] { "diameter", "width", "height" }.Where(key => entry[key] != null).Select(key => ", " + key + " " + entry[key].ToString(Newtonsoft.Json.Formatting.None) + " mm")) : ""));
             }
             return Plan("Create MEP runs: " + payloadItems.Count, lines.Take(20), new JObject { ["runs"] = payloadItems });
+        }
+
+        private static JObject CreateVerifiedDuct(Document doc, JObject item)
+        {
+            var typeId = MakeId((long)item["typeId"]);
+            var type = doc.GetElement(typeId) as DuctType;
+            if (type == null) throw new ToolFailure("Duct type no longer exists.");
+            var sizes = DuctRunRules.Dimensions(item, type.Shape == ConnectorProfileType.Round);
+            var duct = Duct.Create(doc, MakeId((long)item["systemTypeId"]), typeId,
+                MakeId((long)item["levelId"]), ToXyz(item["start"]), ToXyz(item["end"]));
+            if (duct == null) throw new ToolFailure("Revit did not create the duct.");
+            var parameters = new Dictionary<string, BuiltInParameter>
+            {
+                ["diameter"] = BuiltInParameter.RBS_CURVE_DIAMETER_PARAM,
+                ["width"] = BuiltInParameter.RBS_CURVE_WIDTH_PARAM,
+                ["height"] = BuiltInParameter.RBS_CURVE_HEIGHT_PARAM
+            };
+            foreach (var size in sizes.Properties())
+            {
+                var p = duct.get_Parameter(parameters[size.Name]);
+                var expected = (double)size.Value;
+                if (p == null || p.StorageType != StorageType.Double || p.IsReadOnly)
+                    throw new ToolFailure("Could not set duct " + size.Name + ": parameter is unavailable or read-only.");
+                if (!DuctRunRules.Matches(expected, ToMm(p.AsDouble())) && !p.Set(FromMm(expected)))
+                    throw new ToolFailure("Revit refused duct " + size.Name + ".");
+            }
+            var result = new JObject { ["id"] = IdValue(duct.Id), ["kind"] = "duct" };
+            if (sizes.Count > 0)
+            {
+                doc.Regenerate();
+                foreach (var size in sizes.Properties())
+                {
+                    var p = duct.get_Parameter(parameters[size.Name]);
+                    var requested = (double)size.Value;
+                    if (p == null || p.StorageType != StorageType.Double ||
+                        !DuctRunRules.Matches(requested, ToMm(p.AsDouble())))
+                        throw new ToolFailure("Revit did not retain requested duct " + size.Name + ".");
+                    result[size.Name] = Round(ToMm(p.AsDouble()), 6);
+                }
+            }
+            return result;
         }
 
         private JObject ApplyCreateMepRuns(UIApplication app, JObject payload)
@@ -426,6 +467,29 @@ namespace RevitIntelligentChat.Plugin.Revit
             {
                 foreach (JObject item in items)
                 {
+                    if ((string)item["kind"] == "duct")
+                    {
+                        using (var sub = new SubTransaction(doc))
+                        {
+                            if (sub.Start() != TransactionStatus.Started)
+                                throw new ToolFailure("Revit could not start the duct subtransaction.");
+                            JObject actual;
+                            try { actual = CreateVerifiedDuct(doc, item); }
+                            catch (Exception ex) when (!(ex is Autodesk.Revit.Exceptions.RegenerationFailedException) &&
+                                (ex is ToolFailure || ex.GetType() == typeof(Autodesk.Revit.Exceptions.ArgumentException) ||
+                                 ex.GetType() == typeof(Autodesk.Revit.Exceptions.InvalidOperationException)))
+                            {
+                                if (sub.GetStatus() != TransactionStatus.Started || sub.RollBack() != TransactionStatus.RolledBack)
+                                    throw new ToolFailure("Revit could not roll back the failed duct.");
+                                problems.Add(new JObject { ["kind"] = "duct", ["reason"] = ex.Message });
+                                continue;
+                            }
+                            if (sub.Commit() != TransactionStatus.Committed)
+                                throw new ToolFailure("Revit did not commit the duct subtransaction.");
+                            created.Add(actual);
+                        }
+                        continue;
+                    }
                     try
                     {
                         var kind = (string)item["kind"];
@@ -434,9 +498,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                         var levelId = MakeId((long)item["levelId"]);
                         ElementId typeId = item["typeId"] != null ? MakeId((long)item["typeId"]) : ElementId.InvalidElementId;
                         Element element;
-                        if (kind == "duct")
-                            element = Duct.Create(doc, MakeId((long)item["systemTypeId"]), typeId, levelId, start, end);
-                        else if (kind == "flexpipe")
+                        if (kind == "flexpipe")
                         {
                             if (item["createTypeName"] != null && typeId == ElementId.InvalidElementId)
                             {

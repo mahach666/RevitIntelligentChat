@@ -27,6 +27,8 @@ Use a clean copy of a saved project and an empty, allowed output folder. These c
 
 ## Manual MEP regression checks
 
+- Create a round duct at a non-default diameter from an available duct size and read back its actual diameter. Try an unavailable size the API refuses or changes; check no default-sized duct remains. Refuse round/rectangular dimension mismatch at preview. Inspect a horizontal and vertical connector: direction components must be dimensionless (axis components ±1), while origin remains in mm.
+
 Use disposable copies in Revit (no production model). Automated tests cover the catalog and geometry-only checks, not the Autodesk model API.
 
 - Read MEP types and audit a duct and piping network with tees, taps, reducers, open ends and equipment; compare warning candidates to the actual topology and sizes. Start at multi-port equipment and verify the ambiguous circuit is refused. Confirm cancellation and coverage limits, and note that results are not engineering calculations.

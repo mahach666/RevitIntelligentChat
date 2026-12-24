@@ -10,7 +10,7 @@ Revit (UI thread)
         │                    │
         │                    ├─ ChatHostBuilder(RevitProfile.Create(), Dispatcher)
         │                    ├─ RevitChatSurface (panel / window)
-        │                    ├─ RevitCodeModeToolProvider(RevitTools, 187 tools)
+        │                    ├─ RevitCodeModeToolProvider(RevitTools, 188 tools)
         │                    ├─ StandardModules + ExternalEnginesModule
         │                    └─ RevitGateway ──► RevitApiExecutor (ExternalEvent)
         │
@@ -30,7 +30,7 @@ Revit (UI thread)
 
 Does not reference the Revit API or WPF. Tests use the Core and Parquet 0.4.1 packages. The add-in compiles the matching Sources package.
 
-- `Revit/RevitTools*.cs` — definition and handling of 187 tools (`IMcpToolProvider`, `IToolCatalog`), split across partial files: `Read`, `Edit`, `Stairs`, `Parameters`, `Documentation`, `Families`, `Analysis`, `Mep`, `Links`, `Documents`, `Project`.
+- `Revit/RevitTools*.cs` — definition and handling of 188 tools (`IMcpToolProvider`, `IToolCatalog`), split across partial files: `Read`, `Edit`, `Stairs`, `Parameters`, `Documentation`, `Families`, `Analysis`, `Mep`, `Links`, `Documents`, `Project`.
 - `RevitCodeModeToolProvider` opens a separate Code Mode session per external call. For the built-in agent, `RevitCodeModeModule` contributes the underlying Revit tools and configures conversation storage. `ChatHostBuilder.UseCodeMode()` then wraps the full catalog once. Both channels expose `search` and `execute`. Jint serializes calls through `RevitTools.CallAsync` with the usual access mode, confirmation cards, file policy, result sets and logging. Whole tool results up to 2 million characters can enter a script, and oversized results produce explicit errors. JSON integers outside JavaScript's safe number range arrive as decimal strings. An uncaught declined tool call reports the original refusal.
 - `Revit/RevitModels.cs` — `RevitReadResult`, `RevitWritePlan`, `RevitTable`, `RevitImage`, `RevitToolException`, `ToolFailure`.
 - `Revit/IRevitGateway.cs` — contract with the add-in: `ReadAsync`, `PrepareWriteAsync`, `ApplyWriteAsync`.

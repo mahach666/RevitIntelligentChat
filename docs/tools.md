@@ -1,6 +1,6 @@
 # RevitIntelligentChat Tools
 
-Catalog of 187 tools in 8 groups. Source: `RevitTools.AllTools`. In the chat and over External MCP these tools are exposed through Code Mode: only `search` and `execute` are visible; the entries below are the underlying tools called as `await tools.<name>(args)` inside `execute`.
+Catalog of 188 tools in 8 groups. Source: `RevitTools.AllTools`. In the chat and over External MCP these tools are exposed through Code Mode: only `search` and `execute` are visible; the entries below are the underlying tools called as `await tools.<name>(args)` inside `execute`.
 
 ## Group Summary
 
@@ -8,7 +8,7 @@ Catalog of 187 tools in 8 groups. Source: `RevitTools.AllTools`. In the chat and
 |---|---:|---:|---:|
 | Model Reading | 33 | 33 | 0 |
 | Model Editing | 47 | 2 | 45 |
-| Documentation and Drawings | 41 | 4 | 37 |
+| Documentation and Drawings | 42 | 4 | 38 |
 | Families and Types | 13 | 5 | 8 |
 | Model Checks and Analysis | 12 | 11 | 1 |
 | MEP | 23 | 8 | 15 |
@@ -124,6 +124,7 @@ General tool rules:
 
 | Tool | Type | Parameters | Description |
 |---|---|---|---|
+| `arrange_annotations` | write | viewId, elementIds, moveTags, moveDimensions, addLeaders, clearanceMm, maxMoveMm, dryRun | Always confirmed with a card. Spread existing tag heads and adjustable linear dimension text in supported plan/drafting views around supported annotations, leaders and model geometry including ducts, walls, model/detail lines and linked walls. Checks leader crossings against one another, labels and model geometry. Values are paper mm; pinned/unselected annotations stay fixed. Adds leaders to moved tags by default. Search has an independent candidate limit per annotation, and unsafe actual moves are rolled back individually after regeneration. Returns estimated and actual conflict counts, unresolved pairs and skipped items. Actual readback and its conflict count allow rounding of at most 0.001 paper mm of requested clearance without shrinking geometry. Label outlines, attached leader ends, curved leaders and some model/linked graphics are approximate; inspect the drawing. |
 | `get_plan_view_range` | read | viewId, viewName | Read the reference levels and offsets of plan top, cut, bottom and depth planes. |
 | `move_sheet_items` | write | items*, dryRun | Move viewport centers or schedule insertion points to explicit sheet coordinates in mm; inspect layout afterwards. |
 | `align_viewports` | write | sheetId*, sourceViewportId*, targetViewportIds*, align*, dryRun | Align viewports on sheet sheetId relative to source viewport sourceViewportId: align=left\|right\|top\|bottom\|centerHorizontal\|centerVertical\|center — align targetViewportIds by the corresponding coordinate or center of the source. |

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added always-confirmed `arrange_annotations` to reposition existing tag heads and adjustable linear dimension text in supported views. Preview estimates conflicts with labels, leaders and model geometry; dimension references and defining lines are checked before commit. Results require visual inspection.
 - A sign-in in the browser that an agent program such as Gemini CLI opens on the first message waits five minutes. Before, it was ended after 60 seconds.
 - **Stop** and Esc work while an agent program is starting or waiting for its sign-in.
 - GitHub Copilot CLI is no longer listed as installed when only the `copilot` launcher of VS Code is on the computer.

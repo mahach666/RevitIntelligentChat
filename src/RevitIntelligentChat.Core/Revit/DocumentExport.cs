@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using NetIntelligentChat.Core.Tools;
 
 namespace RevitIntelligentChat.Core.Revit
@@ -18,6 +20,25 @@ namespace RevitIntelligentChat.Core.Revit
 
         internal static bool RequiresPrintableView(string format) =>
             format is "pdf" or "dwg" or "dxf" or "dgn" or "dwf" or "dwfx" or "sat" or "stl" or "obj" or "step";
+
+        /// <summary>
+        /// Revit refuses exports while it calculates in the background, for example color fills after a view was drawn for the first time.
+        /// IFC and images are not refused.
+        /// </summary>
+        internal static bool WaitsForCalculation(string format) => !(format is "ifc" or "image");
+
+        /// <summary>Repeats an attempt until the document is not busy. Between attempts Revit is free to finish its calculation.</summary>
+        internal static async Task<T> WhenCalculatedAsync<T>(Func<Task<(bool Busy, T Result)>> attempt, int attempts, TimeSpan pause, CancellationToken cancellation)
+        {
+            for (var i = 1; ; i++)
+            {
+                var (busy, result) = await attempt().ConfigureAwait(false);
+                if (!busy) return result;
+                if (i >= attempts)
+                    throw new ToolFailure("Revit is still calculating in the background (for example, color fills) and refuses to export until it finishes. Nothing was exported. Repeat the export later.");
+                await Task.Delay(pause, cancellation).ConfigureAwait(false);
+            }
+        }
     }
 
     /// <summary>Track primary outputs only. Exporters may also create logs, materials or other sidecars.</summary>

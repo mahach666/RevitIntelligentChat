@@ -20,7 +20,7 @@ namespace RevitIntelligentChat.Core.Revit
                 (args, ct) => ReadFromGateway("list_mep_systems", args, ct));
 
             yield return ReadTool(g, "get_mep_connectors",
-                "Connectors of MEP elements (elementIds, up to 50): elementId, connectorId, domain (HVAC/Piping/Electrical), shape, dimensions in mm, origin and direction in mm, flow, system, connected element and connector. Returns a JSON array per element.",
+                "Connectors of MEP elements (elementIds, up to 50): elementId, connectorId, domain (HVAC/Piping/Electrical), shape, dimensions in mm, origin in mm and direction as a dimensionless unit vector {x,y,z} (previously scaled to mm), flow, system, connected element and connector. Returns a JSON array per element.",
                 ToolArgs.Schema(new JObject
                 {
                     ["elementIds"] = Ids("ElementId of MEP elements (up to 50)"),
@@ -46,7 +46,7 @@ namespace RevitIntelligentChat.Core.Revit
                 (args, ct) => ReadFromGateway("find_mep_issues", args, ct));
 
             yield return GatewayWrite(g, "create_mep_runs",
-                "Create MEP runs: kind=duct|pipe|flexpipe|conduit|cableTray, start and end in mm, level (name or id), typeName/typeId - run type (duct/pipe/flexpipe/cable tray/conduit), systemTypeName/systemTypeId - system type (if omitted, the first available). kind=flexpipe creates a flexible pipe from the optional points array (path including end point, mm; defaults to start and end) using typeId as FlexPipeType; when typeName is not found, a new FlexPipeType is duplicated from the first available FlexPipeType with that name. Optional diameter (mm, for pipe/flexpipe/conduit), width/height (mm, for duct/cableTray) are set via a parameter if the type has it. Returns ids of created elements and warnings.",
+                "Create MEP runs: kind=duct|pipe|flexpipe|conduit|cableTray, start and end in mm, level (name or id), typeName/typeId - run type (duct/pipe/flexpipe/cable tray/conduit), systemTypeName/systemTypeId - system type (if omitted, the first available). kind=flexpipe creates a flexible pipe from the optional points array (path including end point, mm; defaults to start and end) using typeId as FlexPipeType; when typeName is not found, a new FlexPipeType is duplicated from the first available FlexPipeType with that name. Optional diameter (mm, for round duct/pipe/flexpipe/conduit), width/height (mm, for non-round duct/cableTray) are set via parameters. Duct dimensions must be finite positive numbers, matching the selected type shape; a failed duct size is rolled back and reported. Returns ids of created elements and warnings.",
                 ToolArgs.Schema(new JObject
                 {
                     ["runs"] = Array(Object(new[]
@@ -60,7 +60,7 @@ namespace RevitIntelligentChat.Core.Revit
                         P("typeId", Int("ElementId of the run type")),
                         P("systemTypeName", Str("System type name")),
                         P("systemTypeId", Int("ElementId of the system type")),
-                        P("diameter", Num("Diameter, mm (pipe, conduit)")),
+                        P("diameter", Num("Diameter, mm (round duct, pipe, flexpipe, conduit)")),
                         P("width", Num("Width, mm (duct, cableTray)")),
                         P("height", Num("Height, mm (duct, cableTray)")),
                     }, "kind", "start", "end", "level"), "Runs to create"),

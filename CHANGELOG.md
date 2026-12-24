@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Added `get_plan_view_range` to inspect plan range references and offsets, and `move_sheet_items` to move existing viewports and schedules to explicit sheet coordinates with preview and read-back.
+- `override_graphics` preserves unspecified direct overrides; use `reset=true` to clear direct overrides on selected targets.
+- `analyze_sheet_layout` detects schedule overlaps and outside-sheet placement and reports missing bounds instead of assuming an A3 sheet.
+
 ## 0.9.0 - 2026-12-24
 
 - One button under the input field opens a window with the provider, the model and the reasoning effort: the providers and the agent programs found on the computer on the left, the models on the right, the effort below, a search over all models above. Nothing changes until a model is picked. Another provider goes on with the conversation, another agent program starts a new chat, and the window says so before the choice.

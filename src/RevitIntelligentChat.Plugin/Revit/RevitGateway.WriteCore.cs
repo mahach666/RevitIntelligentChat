@@ -251,6 +251,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 case "duplicate_sheets": return PrepareDuplicateSheets(app, args);
                 case "place_views_on_sheet": return PreparePlaceViewsOnSheet(app, args);
                 case "place_schedules_on_sheet": return PreparePlaceSchedulesOnSheet(app, args);
+                case "move_sheet_items": return PrepareMoveSheetItems(app, args);
                 case "align_viewports": return PrepareAlignViewports(app, args);
                 case "create_schedule": return PrepareCreateSchedule(app, args);
                 case "modify_schedule": return PrepareModifySchedule(app, args);
@@ -381,6 +382,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 case "duplicate_sheets": return ApplyDuplicateSheets(app, payload);
                 case "place_views_on_sheet": return ApplyPlaceViewsOnSheet(app, payload);
                 case "place_schedules_on_sheet": return ApplyPlaceSchedulesOnSheet(app, payload);
+                case "move_sheet_items": return ApplyMoveSheetItems(app, payload);
                 case "align_viewports": return ApplyAlignViewports(app, payload);
                 case "create_schedule": return ApplyCreateSchedule(app, payload);
                 case "modify_schedule": return ApplyModifySchedule(app, payload);

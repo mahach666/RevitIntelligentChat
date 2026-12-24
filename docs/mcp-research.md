@@ -69,7 +69,7 @@ The analysis showed that popular MCP servers are strong in different areas but o
 
 ## Final Catalog
 
-182 tools in 8 groups (full list - [tools.md](tools.md)):
+184 tools in 8 groups (full list - [tools.md](tools.md)):
 
 - `read` - context, model, elements, parameters, categories, levels, grids, views, templates, sheets, schedules, materials, rooms/areas/spaces, warnings, worksets, phases, project, keynotes, revisions, view capture, element selection, compound structure layers.
 - `edit` - parameters, modification, transformations, deletion, type change, creation of levels/grids/walls/floors/ceilings/roofs/rooms/families/materials/groups/joins, material assignment, phases.

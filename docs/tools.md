@@ -7,7 +7,7 @@ Catalog of 178 tools in 8 groups. Source: `RevitTools.AllTools`. In the chat and
 | Group | Tools | Read | Write |
 |---|---:|---:|---:|
 | Model Reading | 33 | 33 | 0 |
-| Model Editing | 45 | 1 | 44 |
+| Model Editing | 47 | 2 | 45 |
 | Documentation and Drawings | 39 | 3 | 36 |
 | Families and Types | 10 | 4 | 6 |
 | Model Checks and Analysis | 12 | 11 | 1 |

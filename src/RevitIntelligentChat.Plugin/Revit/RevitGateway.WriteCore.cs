@@ -281,6 +281,8 @@ namespace RevitIntelligentChat.Plugin.Revit
                 case "save_document_as": return PrepareSaveDocumentAs(app, args);
                 case "close_document": return PrepareCloseDocument(target, args);
                 case "sync_with_central": return PrepareSyncWithCentral(app, args);
+                case "create_family_document": return PrepareCreateFamilyDocument(app, args);
+                case "edit_family_document": return PrepareEditFamilyDocument(app, args);
                 case "paint_faces": return PreparePaintFaces(app, args);
                 case "export_document": return PrepareExportDocument(app, args);
                 case "purge_unused": return PreparePurgeUnused(app, args);
@@ -412,6 +414,8 @@ namespace RevitIntelligentChat.Plugin.Revit
                 case "save_document_as": return ApplySaveDocumentAs(app, payload);
                 case "close_document": return ApplyCloseDocument(app, payload, target);
                 case "sync_with_central": return ApplySyncWithCentral(app, payload);
+                case "create_family_document": return ApplyCreateFamilyDocument(app, payload);
+                case "edit_family_document": return ApplyEditFamilyDocument(app, payload);
                 case "paint_faces": return ApplyPaintFaces(app, payload);
                 case "export_document": return ApplyExportDocument(app, payload);
                 case "purge_unused": return ApplyPurgeUnused(app, payload);

@@ -1260,6 +1260,129 @@ namespace RevitIntelligentChat.Core.Tests
         }
 
         [Fact]
+        public void FamilyEditRevision_RejectsStaleAndDisabledPlans()
+        {
+            var revision = new FamilyEditRevision();
+            Assert.Throws<ToolFailure>(() => revision.Capture());
+            revision.Start();
+            var prepared = revision.Capture();
+            revision.RequireUnchanged(prepared);
+            revision.MarkChanged();
+            Assert.Throws<ToolFailure>(() => revision.RequireUnchanged(prepared));
+            revision.RequireUnchanged(revision.Capture());
+            revision.Stop();
+            Assert.Throws<ToolFailure>(() => revision.Capture());
+            revision.Start();
+            Assert.Throws<ToolFailure>(() => revision.RequireUnchanged(prepared));
+        }
+
+        [Theory]
+        [InlineData("{'operations':[{'op':'type','name':'A','values':42}]}")]
+        [InlineData("{'operations':[{'op':'extrusion','loops':[{'diameterMm':20,'points':[]}],'startMm':0,'endMm':5}]}")]
+        [InlineData("{'operations':[{'op':'duct_connector','host':42,'system':'supply','bindings':{'radii':'diameter'}}]}")]
+        [InlineData("{'operations':[{'op':'remove_elements','ids':['42']}]}")]
+        [InlineData("{'operations':[{'op':'material','name':'M','rgb':[256,0,0]}]}")]
+        [InlineData("{'operations':[{'op':'type','name':'A','bogus':true}]}")]
+        public void FamilyOperationBatch_RejectsInvalidPayloads(string json)
+        {
+            Assert.Throws<ToolFailure>(() => FamilyOperationBatch.Validate(Parse(json)));
+        }
+
+        [Theory]
+        [InlineData("{'op':'duct_connector','host':1,'system':'supply','radiusMm':20,'diameterMm':40}", false)]
+        [InlineData("{'op':'duct_connector','host':1,'system':'supply','bindings':{'radius':'R','diameter':'D'}}", false)]
+        [InlineData("{'op':'duct_connector','host':1,'system':'supply','diameterMm':0}", false)]
+        [InlineData("{'op':'duct_connector','host':1,'system':'supply','diameterMm':40,'bindings':{'diameter':'D'}}", false)]
+        [InlineData("{'op':'duct_connector','host':1,'system':'supply','radiusMm':20,'bindings':{'radius':'R'}}", false)]
+        [InlineData("{'op':'duct_connector','host':1,'system':'supply','radiusMm':20,'bindings':{'diameter':'D'}}", false)]
+        [InlineData("{'op':'duct_connector','host':1,'system':'supply','diameterMm':40,'bindings':{'radius':'R'}}", false)]
+        [InlineData("{'op':'duct_connector','host':1,'system':'supply','bindings':{'diameter':'D'}}", true)]
+        [InlineData("{'op':'duct_connector','host':1,'system':'supply','bindings':{'radius':'R'}}", true)]
+        [InlineData("{'op':'duct_connector','host':1,'system':'supply','diameterMm':40,'bindings':{'flow':'F'}}", true)]
+        [InlineData("{'op':'duct_connector','host':1,'system':'supply','radiusMm':20}", true)]
+        public void FamilyOperationBatch_RoundConnectorDimension(string operation, bool valid)
+        {
+            var args = new JObject { ["operations"] = new JArray(Parse(operation)) };
+            if (valid) Assert.Single(FamilyOperationBatch.Validate(args));
+            else Assert.Throws<ToolFailure>(() => FamilyOperationBatch.Validate(args));
+        }
+
+        [Fact]
+        public void FamilyOperationBatch_ValidatesSourcesAndOrderedOperations()
+        {
+            Assert.Throws<ToolFailure>(() => FamilyOperationBatch.Validate(new JObject()));
+            Assert.Throws<ToolFailure>(() => FamilyOperationBatch.Validate(Parse("{'operations':[{'op':'bad'}]}")));
+            Assert.Throws<ToolFailure>(() => FamilyOperationBatch.Validate(Parse("{'operations':[42]}")));
+            var batch = FamilyOperationBatch.Validate(Parse("{'operations':[{'op':'type','name':'A'},{'op':'remove_types','names':['Old']}]}"));
+            Assert.Equal(new[] { "type", "remove_types" }, batch.Select(row => (string)row["op"]));
+            var output = Path.Combine(Path.GetTempPath(), "new.rfa");
+            var input = Path.Combine(Path.GetTempPath(), "source.rft");
+            FamilyOperationBatch.ValidateCreate(new JObject { ["path"] = output, ["template"] = input });
+            FamilyOperationBatch.ValidateCreate(new JObject { ["path"] = output, ["sourceFamily"] = "Existing" });
+            Assert.Throws<ToolFailure>(() => FamilyOperationBatch.ValidateCreate(new JObject { ["path"] = output }));
+            Assert.Throws<ToolFailure>(() => FamilyOperationBatch.ValidateCreate(new JObject { ["path"] = output, ["template"] = input, ["sourceFamily"] = "Existing" }));
+            Assert.Throws<ToolFailure>(() => FamilyOperationBatch.ValidateCreate(new JObject { ["path"] = output, ["template"] = "relative.rft" }));
+            Assert.Throws<ToolFailure>(() => FamilyOperationBatch.ValidateCreate(new JObject { ["path"] = input, ["sourceFamily"] = "Existing" }));
+        }
+
+        [Fact]
+        public async Task FamilyDocumentTools_UseCodeModeAndRequireConfirmation()
+        {
+            var (tools, gateway, confirmations, mode) = Create();
+            var provider = new RevitCodeModeToolProvider(tools);
+            var result = await provider.CallAsync("execute", new JObject
+            {
+                ["code"] = "async () => tools.inspect_family_document({})",
+            }, CancellationToken.None);
+            Assert.False(result.IsError, result.Text);
+            Assert.Equal(new[] { "inspect_family_document" }, gateway.ReadCalls);
+            Assert.True(RevitTools.AlwaysAsksConfirmation("create_family_document"));
+            Assert.True(RevitTools.AlwaysAsksConfirmation("edit_family_document"));
+            confirmations.Decision = ConfirmationDecision.Rejected;
+            var denied = await provider.CallAsync("execute", new JObject
+            {
+                ["code"] = "async () => tools.edit_family_document({operations:[{op:'remove_types',names:['Old']}]})",
+            }, CancellationToken.None);
+            Assert.True(denied.IsDeclined, denied.Text);
+            Assert.Equal(new[] { "edit_family_document" }, gateway.PrepareCalls);
+            Assert.Single(confirmations.Requests);
+            Assert.Empty(gateway.ApplyCalls);
+        }
+
+        [Fact]
+        public async Task FamilyDocumentTools_AuthorizeBothPathsBeforePrepare()
+        {
+            var dir = Path.Combine(Path.GetTempPath(), "ric-family-" + Guid.NewGuid().ToString("N"));
+            var output = Path.Combine(dir, "new.rfa");
+            var template = Path.Combine(dir, "template.rft");
+            var args = new JObject { ["path"] = output, ["template"] = template, ["dryRun"] = true };
+            var (disabled, blockedGateway, _, _) = Create();
+            var denied = await disabled.CallAsync("create_family_document", args, CancellationToken.None);
+            Assert.True(denied.IsError);
+            Assert.Empty(blockedGateway.PrepareCalls);
+            Directory.CreateDirectory(dir);
+            try
+            {
+                File.WriteAllText(template, "test");
+                var policy = new FolderPolicy(new[] { new FolderGrant { Path = dir, Write = true } });
+                var (tools, gateway, confirmations, _) = Create(filePolicy: () => policy);
+                var preview = await tools.CallAsync("create_family_document", args, CancellationToken.None);
+                Assert.False(preview.IsError, preview.Text);
+                var prepared = Assert.Single(gateway.PrepareArguments);
+                Assert.Equal(Path.GetFullPath(output), (string)prepared["path"]);
+                Assert.Equal(Path.GetFullPath(template), (string)prepared["template"]);
+                Assert.Empty(gateway.ApplyCalls);
+                Assert.Empty(confirmations.Requests);
+                Assert.False(File.Exists(output));
+            }
+            finally
+            {
+                File.Delete(template);
+                Directory.Delete(dir);
+            }
+        }
+
+        [Fact]
         public async Task MepPort_ReadsAndWritesRespectCodeModeConfirmationAndReadOnly()
         {
             var (tools, gateway, confirmations, mode) = Create(WriteMode.ReadOnly);
@@ -1293,7 +1416,7 @@ namespace RevitIntelligentChat.Core.Tests
         public void Catalog_AllToolSchemasAreWellFormed()
         {
             var (tools, _, _, _) = Create();
-            Assert.Equal(184, tools.AllTools.Count);
+            Assert.Equal(187, tools.AllTools.Count);
             Assert.Equal(tools.AllTools.Count, tools.AllTools.Select(t => t.Name).Distinct(StringComparer.Ordinal).Count());
             foreach (var tool in tools.AllTools)
             {

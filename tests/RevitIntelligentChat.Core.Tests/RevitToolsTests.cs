@@ -1227,6 +1227,19 @@ namespace RevitIntelligentChat.Core.Tests
             Assert.Throws<ToolFailure>(() => FamilyOperationBatch.Validate(Parse(json)));
         }
 
+        [Theory]
+        [InlineData("{'op':'duct_connector','host':1,'system':'supply','radiusMm':20,'diameterMm':40}", false)]
+        [InlineData("{'op':'duct_connector','host':1,'system':'supply','bindings':{'radius':'R','diameter':'D'}}", false)]
+        [InlineData("{'op':'duct_connector','host':1,'system':'supply','diameterMm':0}", false)]
+        [InlineData("{'op':'duct_connector','host':1,'system':'supply','diameterMm':40,'bindings':{'diameter':'D'}}", true)]
+        [InlineData("{'op':'duct_connector','host':1,'system':'supply','radiusMm':20,'bindings':{'radius':'R'}}", true)]
+        public void FamilyOperationBatch_RoundConnectorDimension(string operation, bool valid)
+        {
+            var args = new JObject { ["operations"] = new JArray(Parse(operation)) };
+            if (valid) Assert.Single(FamilyOperationBatch.Validate(args));
+            else Assert.Throws<ToolFailure>(() => FamilyOperationBatch.Validate(args));
+        }
+
         [Fact]
         public void FamilyOperationBatch_ValidatesSourcesAndOrderedOperations()
         {

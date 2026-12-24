@@ -138,6 +138,8 @@ namespace RevitIntelligentChat.Plugin.Revit
                 .Prepend("Family: " + (string.IsNullOrEmpty(doc.PathName) ? doc.Title : doc.PathName));
             if (rows.Any(row => (string)row["op"] == "remove_elements"))
                 lines = lines.Append("Removal may also remove dependent constraints, sketches and connectors.");
+            if (rows.Any(row => (string)row["op"] == "formula"))
+                lines = lines.Append("Revit validates formula syntax and dependencies during the confirmed transaction; invalid formulas roll back the entire batch.");
             var payload = (JObject)args.DeepClone();
             payload["document"] = string.IsNullOrEmpty(doc.PathName) ? doc.Title : doc.PathName;
             payload["revision"] = Entry.RevitApp.FamilyRevision.Capture();

@@ -262,10 +262,13 @@ namespace RevitIntelligentChat.Core.Revit
             Optional(connector, "face", Enum("Planar extrusion face; defaults to top", "top", "bottom"));
             Optional(connector, "direction", Enum("Flow direction; defaults to bidirectional", "in", "out", "bidirectional"));
             Optional(connector, "presetFlow", Bool("Use preset flow (default false)"));
-            Optional(connector, "radiusMm", Num("Fixed radius if no radius parameter is bound"));
+            Optional(connector, "radiusMm", Num("Fixed geometric radius in mm; exclusive with diameterMm"));
+            Optional(connector, "diameterMm", Num("Fixed geometric diameter in mm; exclusive with radiusMm"));
             Optional(connector, "bindings", Object(new[]
             {
-                P("radius", Str("Length parameter for radius")), P("flow", Str("Air flow parameter")),
+                P("radius", Str("Length parameter for radius when Round Connector Dimension is Use Radius")),
+                P("diameter", Str("Length parameter for diameter when Round Connector Dimension is Use Diameter; exclusive with radius")),
+                P("flow", Str("Air flow parameter")),
                 P("pressureDrop", Str("Pressure parameter; sets specific loss method")),
             }));
             return Array(new JObject

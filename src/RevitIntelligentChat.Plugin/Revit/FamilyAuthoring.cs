@@ -44,6 +44,9 @@ namespace RevitIntelligentChat.Plugin.Revit
                             throw new ToolFailure("Family parameter already exists: " + name);
                         added.Add(name, kind);
                         break;
+                    case "category":
+                        ResolveCategory(doc, RequiredStr(row, "name"));
+                        break;
                     case "formula":
                         RequireParameter(RequiredStr(row, "name"));
                         RequiredStr(row, "value");
@@ -189,6 +192,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 ["title"] = doc.Title,
                 ["path"] = doc.PathName,
                 ["category"] = doc.OwnerFamily.FamilyCategory?.Name,
+                ["roundConnectorDimension"] = doc.OwnerFamily.get_Parameter(BuiltInParameter.FAMILY_ROUNDCONNECTOR_DIMENSIONTYPE)?.AsValueString(),
                 ["currentType"] = manager.CurrentType?.Name,
                 ["parameters"] = new JArray(parameters.Select(p => new JObject
                 {
@@ -225,6 +229,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                         item["systemClassification"] = connector.SystemClassification.ToString();
                         item["heightMm"] = connector.CoordinateSystem.Origin.Z * 304.8;
                         item["radiusMm"] = connector.get_Parameter(BuiltInParameter.CONNECTOR_RADIUS)?.AsDouble() * 304.8;
+                        item["diameterMm"] = connector.get_Parameter(BuiltInParameter.CONNECTOR_DIAMETER)?.AsDouble() * 304.8;
                     }
                     return item;
                 })),
@@ -243,11 +248,16 @@ namespace RevitIntelligentChat.Plugin.Revit
             }
         }
 
-        private static void SetCategory(Document doc, string name)
+        private static Category ResolveCategory(Document doc, string name)
         {
             if (!Enum.TryParse(name, true, out BuiltInCategory category) || !Enum.IsDefined(typeof(BuiltInCategory), category))
                 throw new ToolFailure("Expected a BuiltInCategory name, for example OST_DuctTerminal.");
-            doc.OwnerFamily.FamilyCategory = doc.Settings.Categories.get_Item(category);
+            return doc.Settings.Categories.get_Item(category) ?? throw new ToolFailure("Unknown family category: " + name + ".");
+        }
+
+        private static void SetCategory(Document doc, string name)
+        {
+            doc.OwnerFamily.FamilyCategory = ResolveCategory(doc, name);
         }
 
         private static ICollection<ElementId> RemoveElements(Document doc, JObject row)
@@ -496,12 +506,39 @@ namespace RevitIntelligentChat.Plugin.Revit
                 Set(connector, BuiltInParameter.RBS_DUCT_FLOW_CONFIGURATION_PARAM, 1); // Preset
             if (Str(bindings, "pressureDrop") != null)
                 Set(connector, BuiltInParameter.RBS_DUCT_FITTING_LOSS_METHOD_PARAM, 4); // Specific loss
-            if (OptNum(row, "radiusMm") is double radius)
-                Set(connector, BuiltInParameter.CONNECTOR_RADIUS, radius / 304.8);
+            var radiusParameter = connector.get_Parameter(BuiltInParameter.CONNECTOR_RADIUS);
+            var diameterParameter = connector.get_Parameter(BuiltInParameter.CONNECTOR_DIAMETER);
+            var radiusAssociable = radiusParameter != null && manager.CanElementParameterBeAssociated(radiusParameter);
+            var diameterAssociable = diameterParameter != null && manager.CanElementParameterBeAssociated(diameterParameter);
+            if (Str(bindings, "radius") != null && !radiusAssociable)
+                throw RoundDimensionFailure(doc, "radius", "diameter", "Use Radius");
+            if (Str(bindings, "diameter") != null && !diameterAssociable)
+                throw RoundDimensionFailure(doc, "diameter", "radius", "Use Diameter");
+            // Fixed sizes retain their geometric meaning even if the family uses the other dimension.
+            var radius = OptNum(row, "radiusMm") ?? (OptNum(row, "diameterMm") / 2);
+            if (radius.HasValue)
+            {
+                if (radiusAssociable && !radiusParameter.IsReadOnly)
+                    Set(connector, BuiltInParameter.CONNECTOR_RADIUS, radius.Value / 304.8);
+                else if (diameterAssociable && !diameterParameter.IsReadOnly)
+                    Set(connector, BuiltInParameter.CONNECTOR_DIAMETER, radius.Value / 152.4);
+                else
+                    throw new ToolFailure("Cannot set a round connector size. Check Family Category and Parameters > Round Connector Dimension.");
+            }
             Bind(manager, connector, bindings, "radius", BuiltInParameter.CONNECTOR_RADIUS);
+            Bind(manager, connector, bindings, "diameter", BuiltInParameter.CONNECTOR_DIAMETER);
             Bind(manager, connector, bindings, "flow", BuiltInParameter.RBS_DUCT_FLOW_PARAM);
             Bind(manager, connector, bindings, "pressureDrop", BuiltInParameter.RBS_PRESSURE_DROP);
             return connector;
+        }
+
+        private static ToolFailure RoundDimensionFailure(Document doc, string requested, string alternative, string setting)
+        {
+            var current = doc.OwnerFamily.get_Parameter(BuiltInParameter.FAMILY_ROUNDCONNECTOR_DIMENSIONTYPE)?.AsValueString();
+            return new ToolFailure("Cannot bind " + requested + ". Check Family Category and Parameters > Round Connector Dimension"
+                + (string.IsNullOrEmpty(current) ? "" : " (current: " + current + ")")
+                + ". Choose " + setting + " or pass bindings." + alternative
+                + " with a family parameter representing the " + alternative + ". The setting is not changed automatically.");
         }
 
         private static void Set(Element element, BuiltInParameter id, int value)

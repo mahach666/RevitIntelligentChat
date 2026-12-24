@@ -1,10 +1,8 @@
-﻿# Changelog
+# Changelog
 
 ## Unreleased
 
 - Create or copy an RFA without reloading it into a project with `create_family_document`. Inspect the active family with `inspect_family_document` and apply ordered, confirmed changes in one transaction with `edit_family_document`; save separately. Supports types, parameters, formulas, materials, extrusions and round duct connectors.
-
-## Unreleased
 
 - In Revit 2020-2023, IFC export is refused when the IFC category table was made for another Revit language, and the message says how to create a new one. Such an export used to report success for a file without walls and other building elements.
 

@@ -151,13 +151,22 @@ namespace RevitIntelligentChat.Core.Revit
                     }
                     Bindings(op, "start", "end", "visible", "material"); break;
                 case "duct_connector":
-                    Keys(op, "op", "host", "system", "face", "direction", "presetFlow", "radiusMm", "bindings");
+                    Keys(op, "op", "host", "system", "face", "direction", "presetFlow", "radiusMm", "diameterMm", "bindings");
                     if (op["host"]?.Type != JTokenType.Integer) Text(op, "host", true);
                     Choice(op, "system", true, "supply", "return", "exhaust");
                     Choice(op, "face", false, "top", "bottom");
                     Choice(op, "direction", false, "in", "out", "bidirectional");
                     Flag(op, "presetFlow"); Number(op, "radiusMm", false);
-                    Bindings(op, "radius", "flow", "pressureDrop"); break;
+                    Number(op, "diameterMm", false);
+                    Bindings(op, "radius", "diameter", "flow", "pressureDrop");
+                    if (op["radiusMm"] != null && op["diameterMm"] != null)
+                        throw new ToolFailure("Specify only radiusMm or diameterMm.");
+                    if (op["bindings"]?["radius"] != null && op["bindings"]?["diameter"] != null)
+                        throw new ToolFailure("Bind either radius or diameter, not both.");
+                    foreach (var key in new[] { "radiusMm", "diameterMm" })
+                        if (op[key] != null && (double)op[key] <= 0)
+                            throw new ToolFailure(key + " must be positive.");
+                    break;
             }
         }
 

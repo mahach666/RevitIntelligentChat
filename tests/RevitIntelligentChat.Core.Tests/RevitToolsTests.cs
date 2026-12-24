@@ -1190,6 +1190,23 @@ namespace RevitIntelligentChat.Core.Tests
             Assert.Contains("compare_models", prompt);
         }
 
+        [Theory]
+        [InlineData("Walls", true)]
+        [InlineData("walls", true)]
+        [InlineData("Стены", false)]
+        [InlineData("Wall", false)]
+        [InlineData("Curtain Wall Grids", false)]
+        public void IfcCategoryTable_IsMatchedByTheCategoryNameOfTheCurrentLanguage(string category, bool listed)
+        {
+            var table = new[]
+            {
+                "# Revit Export Layers", "# Walls\t\tIfcWall", "", "Wall Tags\t\t\t\t\t",
+                "Walls\t\tIfcWall\t\t\t", "Walls\tCurtain Wall Grids\tIfcWall\t\t\t",
+            };
+            Assert.Equal(listed, RevitToolLogic.IfcTableListsCategory(table, category));
+            Assert.False(RevitToolLogic.IfcTableListsCategory(new[] { "# Walls\t\tIfcWall" }, category));
+        }
+
         [Fact]
         public void RevitToolLogic_EntryMergeAndRollbackDecisions()
         {

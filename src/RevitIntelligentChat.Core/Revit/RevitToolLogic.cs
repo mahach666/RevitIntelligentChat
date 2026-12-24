@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace RevitIntelligentChat.Core.Revit
 {
@@ -35,6 +37,12 @@ namespace RevitIntelligentChat.Core.Revit
         public static bool ShouldRollbackMullionReplacement(bool replaceExisting, int existingCount, int createdCount)
         {
             return replaceExisting && existingCount > 0 && createdCount < existingCount;
+        }
+
+        /// <summary>Whether a Revit IFC category table (category, subcategory, IFC class; tab-separated) has rows for the category.</summary>
+        public static bool IfcTableListsCategory(IEnumerable<string> lines, string category)
+        {
+            return lines.Any(line => string.Equals(line.Split('\t')[0].Trim(), category, StringComparison.OrdinalIgnoreCase));
         }
 
         /// <summary>A room replacement is rolled back whenever the new room is not placed.</summary>

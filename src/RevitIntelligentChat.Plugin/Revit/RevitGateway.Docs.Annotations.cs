@@ -1005,8 +1005,6 @@ namespace RevitIntelligentChat.Plugin.Revit
                     {
                         if (face.Reference == null)
                             continue;
-                        if (fallback == null)
-                            fallback = face.Reference;
                         double area = 0;
                         try { area = face.Area; } catch (Exception) { }
                         XYZ normal = null;
@@ -1019,6 +1017,11 @@ namespace RevitIntelligentChat.Plugin.Revit
                         catch (Exception)
                         {
                         }
+                        // Revit accepts a face that is not square to the dimension, but the value is then wrong.
+                        if (dimensionDirection != null && (normal == null || !DimensionRules.FaceIsSquare(normal.DotProduct(dimensionDirection))))
+                            continue;
+                        if (fallback == null)
+                            fallback = face.Reference;
                         // A plan view needs vertical faces (normal perpendicular to UpDirection): the long sides of walls.
                         var vertical = normal != null && Math.Abs(normal.DotProduct(up)) < 0.5;
                         var aligned = 0.0;
@@ -1035,7 +1038,8 @@ namespace RevitIntelligentChat.Plugin.Revit
                 else
                 {
                     var curve = obj as Curve;
-                    if (curve != null && curve.Reference != null && fallback == null)
+                    if (curve != null && curve.Reference != null && fallback == null &&
+                        (dimensionDirection == null || (curve is Line line && DimensionRules.LineIsSquare(line.Direction.DotProduct(dimensionDirection)))))
                         fallback = curve.Reference;
                     var instance = obj as GeometryInstance;
                     if (instance != null)
@@ -1071,6 +1075,8 @@ namespace RevitIntelligentChat.Plugin.Revit
                 var ax = Math.Abs(local.X);
                 var ay = Math.Abs(local.Y);
                 var az = Math.Abs(local.Z);
+                if (!DimensionRules.FaceIsSquare(Math.Max(ax, Math.Max(ay, az))))
+                    return null;
                 if (ax >= ay && ax >= az)
                 {
                     types.Add(FamilyInstanceReferenceType.CenterLeftRight);
@@ -1109,11 +1115,50 @@ namespace RevitIntelligentChat.Plugin.Revit
             return null;
         }
 
+        private static bool DatumIsSquare(Element datum, XYZ direction)
+        {
+            if (datum is Grid grid)
+                return !(grid.Curve is Line line) || DimensionRules.LineIsSquare(line.Direction.DotProduct(direction));
+            return DimensionRules.FaceIsSquare((datum is ReferencePlane plane ? plane.GetPlane().Normal : XYZ.BasisZ).DotProduct(direction));
+        }
+
+        private static bool IsRoundRun(MEPCurve run)
+        {
+            try { return run.ConnectorManager.Connectors.Cast<Connector>().Any(c => c.ConnectorType == ConnectorType.End && c.Shape == ConnectorProfileType.Round); }
+            catch (Exception) { return false; }
+        }
+
+        /// <summary>The centre line of a round duct, pipe or conduit: its only flat faces are the ends.</summary>
+        private static Reference RunAxisReference(MEPCurve run, View view, XYZ dimensionDirection)
+        {
+            var axis = (run.Location as LocationCurve)?.Curve as Line;
+            if (axis == null || (dimensionDirection != null && !DimensionRules.LineIsSquare(axis.Direction.DotProduct(dimensionDirection))))
+                return null;
+            var geometry = run.get_Geometry(new Options { View = view, ComputeReferences = true, IncludeNonVisibleObjects = true });
+            return geometry?.OfType<Line>().FirstOrDefault(l => l.Reference != null && l.Direction.CrossProduct(axis.Direction).GetLength() < 1e-6 &&
+                (l.Origin - axis.Origin).CrossProduct(axis.Direction).GetLength() < 1e-3)?.Reference;
+        }
+
+        /// <summary>Two runs seen end-on are only points: Revit turns their dimension to the shortest distance on the next edit.</summary>
+        private static bool RunsSeenEndOn(List<Element> elements, View view, XYZ direction)
+        {
+            var points = new List<XYZ>();
+            foreach (var element in elements)
+            {
+                if (!(element is MEPCurve run) || !IsRoundRun(run) || !((run.Location as LocationCurve)?.Curve is Line line) || !DimensionRules.FaceIsSquare(line.Direction.DotProduct(view.ViewDirection)))
+                    return false;
+                points.Add(line.Origin);
+            }
+            return points.Any(p => (p - points[0]).DotProduct(view.ViewDirection.CrossProduct(direction)) is double off && Math.Abs(off) > FromMm(0.1));
+        }
+
         private static Reference GetDimensionReference(Element element, View view, XYZ dimensionDirection = null)
         {
             // Datum elements (grids, levels, reference planes) are dimensioned via their element reference.
             if (element is Grid || element is Level || element is ReferencePlane)
             {
+                if (dimensionDirection != null && !DatumIsSquare(element, dimensionDirection))
+                    return null;
                 try
                 {
                     var datumReference = new Reference(element);
@@ -1124,6 +1169,9 @@ namespace RevitIntelligentChat.Plugin.Revit
                 {
                 }
             }
+            // Along the run its ends are measured, like any other face.
+            if (element is MEPCurve run && IsRoundRun(run) && RunAxisReference(run, view, dimensionDirection) is Reference axisReference)
+                return axisReference;
             // Family instances expose dimensionable center/side reference planes; raw face references from
             // nested symbol geometry point to the family symbol rather than the placed instance.
             var familyReference = FamilyInstanceDimensionReference(element, dimensionDirection);
@@ -1644,38 +1692,31 @@ namespace RevitIntelligentChat.Plugin.Revit
                                 direction = view.RightDirection.Normalize();
                             else if (axis == "y")
                                 direction = view.UpDirection.Normalize();
-                            else if (view is ViewPlan && dimElements.Count == 2)
-                            {
-                                // For two parallel walls dimension the distance across them, not the diagonal between wall centers.
-                                var wallA = dimElements[0] as Wall;
-                                var wallB = dimElements[1] as Wall;
-                                var lineA = wallA != null ? (wallA.Location as LocationCurve)?.Curve as Line : null;
-                                var lineB = wallB != null ? (wallB.Location as LocationCurve)?.Curve as Line : null;
-                                if (lineA != null && lineB != null)
-                                {
-                                    var dirA = (lineA.GetEndPoint(1) - lineA.GetEndPoint(0)).Normalize();
-                                    var dirB = (lineB.GetEndPoint(1) - lineB.GetEndPoint(0)).Normalize();
-                                    if (Math.Abs(dirA.DotProduct(dirB)) > 0.99)
-                                    {
-                                        var perp = dirA.CrossProduct(view.UpDirection);
-                                        if (perp.GetLength() > 1e-6)
-                                        {
-                                            perp = perp - view.ViewDirection * perp.DotProduct(view.ViewDirection);
-                                            if (perp.GetLength() > 1e-6)
-                                                direction = perp.Normalize();
-                                        }
-                                    }
-                                }
-                            }
                             if (direction == null)
                             {
+                                // The dimension line lies in the view plane, whatever the elevations of the elements are.
                                 var centerDelta = lastCenter - firstCenter;
-                                if (centerDelta.GetLength() < 1e-6)
+                                centerDelta -= view.ViewDirection * centerDelta.DotProduct(view.ViewDirection);
+                                // Parallel walls, grids, ducts and pipes are measured across, not along the diagonal between their centers.
+                                var lines = dimElements.Select(e => (e is Grid grid ? grid.Curve : e is Wall || e is MEPCurve ? (e.Location as LocationCurve)?.Curve : null) as Line).ToList();
+                                if (lines.All(l => l != null && DimensionRules.FaceIsSquare(l.Direction.DotProduct(lines[0]?.Direction ?? l.Direction))))
+                                {
+                                    var across = lines[0].Direction.CrossProduct(view.ViewDirection);
+                                    if (across.GetLength() > 1e-6 && Math.Abs(across.Normalize().DotProduct(centerDelta)) > 1e-6)
+                                        direction = across.Normalize();
+                                }
+                                if (direction == null && centerDelta.GetLength() >= 1e-6)
+                                    direction = centerDelta.Normalize();
+                                if (direction == null)
                                 {
                                     problems.Add(new JObject { ["reason"] = "elements are at the same point" });
                                     continue;
                                 }
-                                direction = centerDelta.Normalize();
+                            }
+                            if (RunsSeenEndOn(dimElements, view, direction))
+                            {
+                                problems.Add(new JObject { ["reason"] = "the round runs are seen end-on, so Revit would turn this dimension to the line between their centers; dimension two runs at a time without axis" });
+                                continue;
                             }
                             var refs = new ReferenceArray();
                             foreach (var element in dimElements)
@@ -1683,7 +1724,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                                 var reference = GetDimensionReference(element, view, direction);
                                 if (reference == null)
                                 {
-                                    problems.Add(new JObject { ["elementId"] = IdValue(element.Id), ["reason"] = "no geometry reference for the dimension" });
+                                    problems.Add(new JObject { ["elementId"] = IdValue(element.Id), ["reason"] = "no geometry reference square to the dimension; try another axis or omit it, or use references" });
                                     continue;
                                 }
                                 refs.Append(reference);

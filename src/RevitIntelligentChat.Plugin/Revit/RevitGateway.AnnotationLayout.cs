@@ -300,7 +300,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             {
                 budget.Check();
                 var current = boxes[i]; if (leaderSkipped.Cast<JObject>().Any(s => (long?)s["id"] == current.Id)) continue;
-                if (!current.Movable || !AnnotationItemHasIssue(current, boxes, model, leaders, clearance)) continue;
+                if (!current.Movable || !AnnotationItemHasIssue(current, boxes, model, leaders, clearance, false)) continue;
                 var ownLeaders = leaders.Where(l => AnnotationSameOwner(current, l)).ToList();
                 if ((current.Kind == "tag" || current.Kind == "spatialTag") && ownLeaders.Count == 0)
                 {
@@ -308,23 +308,19 @@ namespace RevitIntelligentChat.Plugin.Revit
                     continue;
                 }
                 var addLeader = Bool(args, "addLeaders", true) && (current.Kind == "tag" || current.Kind == "spatialTag");
-                var ownIndices = Enumerable.Range(0, leaders.Count).Where(index => AnnotationSameOwner(current, leaders[index])).ToList();
-                // Reuse the obstacle lists; only the candidate box and its own leaders differ.
+                // Only what the label can reach matters; checking the whole plan for each candidate exceeds the time limit.
+                var reach = AnnotationReach(current, ownLeaders, max, clearance);
+                var nearBoxes = boxes.Where(b => b != current && AnnotationBoxesNear(b, reach, 0)).ToList();
+                var nearModel = model.Where(o => AnnotationBoxesNear(o.Box ?? AnnotationExtent(new[] { o.A, o.B }, o.Radius), reach, 0)).ToList();
+                var nearLeaders = leaders.Where(l => !AnnotationSameOwner(current, l) && l.Visible &&
+                    AnnotationBoxesNear(AnnotationExtent(l.Segments().SelectMany(s => new[] { s.Item1, s.Item2 }), 0), reach, 0)).ToList();
                 var candidateOffset = AnnotationGeometry2D.FindCandidate(step, max, candidateLimitPerAnnotation, offset =>
                 {
                     budget.Check();
                     var candidate = current.Shift(offset.X, offset.Y);
                     if (crop != null && (candidate.X0 < crop.X0 || candidate.X1 > crop.X1 || candidate.Y0 < crop.Y0 || candidate.Y1 > crop.Y1)) return false;
-                    boxes[i] = candidate;
-                    for (var index = 0; index < ownIndices.Count; index++)
-                        leaders[ownIndices[index]] = ownLeaders[index].WithHead(offset.X, offset.Y, addLeader);
-                    try { return !AnnotationItemHasIssue(candidate, boxes, model, leaders, clearance); }
-                    finally
-                    {
-                        boxes[i] = current;
-                        for (var index = 0; index < ownIndices.Count; index++)
-                            leaders[ownIndices[index]] = ownLeaders[index];
-                    }
+                    return !AnnotationItemHasIssue(candidate, nearBoxes, nearModel,
+                        nearLeaders.Concat(ownLeaders.Select(l => l.WithHead(offset.X, offset.Y, addLeader))).ToList(), clearance, true);
                 }, out var limitReached);
                 if (!candidateOffset.HasValue)
                 {
@@ -334,12 +330,9 @@ namespace RevitIntelligentChat.Plugin.Revit
                     continue;
                 }
                 var dx = candidateOffset.Value.X; var dy = candidateOffset.Value.Y;
-                var chosen = new JObject { ["dx"] = dx, ["dy"] = dy,
-                    ["dxPaperMm"] = ToMm(dx) / Math.Max(1, view.Scale), ["dyPaperMm"] = ToMm(dy) / Math.Max(1, view.Scale) };
-                var candidates = new JArray(chosen);
                 moves.Add(new JObject { ["id"] = current.Id, ["kind"] = current.Kind, ["segment"] = current.Segment,
-                    ["dx"] = dx, ["dy"] = dy, ["dxPaperMm"] = chosen["dxPaperMm"].DeepClone(),
-                    ["dyPaperMm"] = chosen["dyPaperMm"].DeepClone(), ["candidates"] = candidates });
+                    ["dx"] = dx, ["dy"] = dy, ["dxPaperMm"] = ToMm(dx) / Math.Max(1, view.Scale),
+                    ["dyPaperMm"] = ToMm(dy) / Math.Max(1, view.Scale) });
                 boxes[i] = current.Shift(dx, dy);
                 leaders = leaders.Select(l => AnnotationSameOwner(current, l)
                     ? l.WithHead(dx, dy, Bool(args, "addLeaders", true) && (current.Kind == "tag" || current.Kind == "spatialTag")) : l).ToList();
@@ -349,9 +342,11 @@ namespace RevitIntelligentChat.Plugin.Revit
             var arguments = (JObject)args.DeepClone(); arguments.Remove("dryRun"); arguments["viewId"] = IdValue(view.Id);
             var lines = new List<string> { "View: " + view.Name, "Approximate annotation/model/leader conflicts: " + before + " → " + after,
                 "Planned text moves: " + moves.Count, "Model obstacles: " + model.Count,
-                "Skipped/unsupported annotations: " + skipped.Count + "; leaders: " + leaderSkipped.Count + "; model elements: " + modelSkipped.Count,
+                "Skipped/unsupported annotations: " + skipped.Count + "; leaders: " + leaderSkipped.Count + "; model elements: " + modelSkipped.Count(s => s["category"] == null),
                 "Text bounds and attached leader ends are estimated. After regeneration, unsafe moves are rolled back individually; the actual result can differ from this estimate.",
                 Bool(args, "addLeaders", true) ? "A leader will be added to moved tags that lack one." : "Moved tags without leaders can appear detached from their elements." };
+            var notChecked = modelSkipped.Where(s => s["category"] != null).Select(s => (string)s["category"]).ToList();
+            if (notChecked.Count > 0) lines.Add("Not checked, text may cover them: " + string.Join(", ", notChecked));
             if (limitedItems > 0) lines.Add(limitedItems + " annotations reached their individual search limit; search continued for the others.");
             lines.AddRange(afterIssues.Cast<JObject>().Take(10).Select(i => "Remaining " + i["kind"] + ": #" + i["firstId"] + " / #" + i["secondId"] +
                 ((long)i["secondLinkId"] > 0 ? " (link #" + i["secondLinkId"] + ")" : "")));
@@ -364,6 +359,20 @@ namespace RevitIntelligentChat.Plugin.Revit
                     ["beforeIssueDetails"] = new JArray(beforeIssues.Take(100).Select(i => i.DeepClone())),
                     ["afterIssueDetails"] = new JArray(afterIssues.Take(100).Select(i => i.DeepClone())),
                     ["leaderSkipped"] = leaderSkipped, ["modelSkipped"] = modelSkipped });
+        }
+
+        private static void MoveAnnotation(Document doc, View view, JObject move, bool addLeader)
+        {
+            var element = doc.GetElement(MakeId((long)move["id"])); var index = (int)move["segment"];
+            var delta = view.RightDirection.Multiply((double)move["dx"]) + view.UpDirection.Multiply((double)move["dy"]);
+            if (element is IndependentTag tag) { if (addLeader && !tag.HasLeader) tag.HasLeader = true; tag.TagHeadPosition = tag.TagHeadPosition + delta; }
+            else if (element is SpatialElementTag spatial) { if (addLeader && !spatial.HasLeader) spatial.HasLeader = true; spatial.TagHeadPosition = spatial.TagHeadPosition + delta; }
+            else if (element is Dimension dimension)
+            {
+                if (index < 0) dimension.TextPosition = dimension.TextPosition + delta;
+                else { var segment = dimension.Segments.get_Item(index); segment.TextPosition = segment.TextPosition + delta; }
+            }
+            else throw new ToolFailure("Unsupported annotation kind.");
         }
 
         private JObject ApplyArrangeAnnotations(UIApplication app, JObject payload, CancellationToken ct)
@@ -385,60 +394,62 @@ namespace RevitIntelligentChat.Plugin.Revit
             var budget = new AnnotationBudget(ct, TimeSpan.FromSeconds(60), "application");
             var outcome = InTransaction(doc, "RevitIntelligentChat: arrange annotations", () =>
             {
-                foreach (JObject move in (JArray)payload["moves"])
+                // Regeneration takes seconds on a large plan, so all moves share one. When some are unsafe,
+                // everything is rolled back and the others are applied again without them.
+                var pending = ((JArray)payload["moves"]).Cast<JObject>().ToList();
+                while (pending.Count > 0)
                 {
                     budget.Check();
-                    var success = false; var lastError = "No safe candidate.";
-                    foreach (JObject candidate in (JArray)move["candidates"])
+                    using (var sub = new SubTransaction(doc))
                     {
-                        budget.Check();
-                        using (var sub = new SubTransaction(doc))
+                        if (sub.Start() != TransactionStatus.Started) throw new ToolFailure("Cannot start annotation move subtransaction.");
+                        var failed = new Dictionary<JObject, string>();
+                        foreach (var move in pending)
                         {
-                            if (sub.Start() != TransactionStatus.Started) throw new ToolFailure("Cannot start annotation move subtransaction.");
-                            try
-                            {
-                                var e = doc.GetElement(MakeId((long)move["id"]));
-                                var delta = view.RightDirection.Multiply((double)candidate["dx"]) + view.UpDirection.Multiply((double)candidate["dy"]);
-                                var kind = (string)move["kind"]; var index = (int)move["segment"];
-                                if (kind == "tag") { var tag = (IndependentTag)e; if (Bool(args, "addLeaders", true) && !tag.HasLeader) tag.HasLeader = true; tag.TagHeadPosition = tag.TagHeadPosition + delta; }
-                                else if (kind == "spatialTag") { var tag = (SpatialElementTag)e; if (Bool(args, "addLeaders", true) && !tag.HasLeader) tag.HasLeader = true; tag.TagHeadPosition = tag.TagHeadPosition + delta; }
-                                else if (kind == "dimension")
-                                {
-                                    var d = (Dimension)e;
-                                    if (index < 0) d.TextPosition = d.TextPosition + delta;
-                                    else { var s = d.Segments.get_Item(index); s.TextPosition = s.TextPosition + delta; }
-                                }
-                                else throw new ToolFailure("Unsupported annotation kind.");
-                                doc.Regenerate();
-                                budget.Check();
-                                var current = CollectAnnotationBoxes(doc, view, selection, Bool(args, "moveTags", true), Bool(args, "moveDimensions", true), new JArray(), budget);
-                                var leaderSkipped = new JArray(); var currentLeaders = CollectAnnotationLeaders(doc, view, leaderSkipped, budget);
-                                var target = current.FirstOrDefault(b => b.Id == IdValue(e.Id) && b.Kind == kind && b.Segment == index);
-                                var crop = AnnotationCrop(view);
-                                if (kind == "dimension" && !JToken.DeepEquals(AnnotationDimensionIdentity((Dimension)e), payload["dimensionSnapshot"][(string)move["id"]])) throw new ToolFailure("Dimension reference or curve changed.");
-                                if (!JToken.DeepEquals(AnnotationTagReferences(currentLeaders), payload["tagReferences"])) throw new ToolFailure("Tagged references changed.");
-                                if (target == null || leaderSkipped.Cast<JObject>().Any(x => (long?)x["id"] == IdValue(e.Id)) ||
-                                    AnnotationItemHasIssue(target, current, model, currentLeaders, readbackClearance) ||
-                                    (crop != null && (target.X0 < crop.X0 || target.X1 > crop.X1 || target.Y0 < crop.Y0 || target.Y1 > crop.Y1)))
-                                    throw new ToolFailure("Actual text or leader still intersects an annotation or checked model obstacle, or is outside crop.");
-                            }
-                            catch (Exception ex) when (!(ex is OperationCanceledException) && !(ex is Autodesk.Revit.Exceptions.RegenerationFailedException))
-                            {
-                                if (sub.GetStatus() != TransactionStatus.Started || sub.RollBack() != TransactionStatus.RolledBack)
-                                    throw new ToolFailure("Annotation subtransaction rollback failed; aborting the entire operation.");
-                                lastError = ex.Message;
-                                continue;
-                            }
                             budget.Check();
-                            if (sub.Commit() != TransactionStatus.Committed) throw new ToolFailure("Annotation subtransaction commit failed; aborting the entire operation.");
-                            moved.Add(new JObject { ["id"] = move["id"].DeepClone(), ["kind"] = move["kind"].DeepClone(), ["segment"] = move["segment"].DeepClone(),
-                                ["dxPaperMm"] = candidate["dxPaperMm"].DeepClone(), ["dyPaperMm"] = candidate["dyPaperMm"].DeepClone() });
-                            success = true;
+                            try { MoveAnnotation(doc, view, move, Bool(args, "addLeaders", true)); }
+                            catch (Exception ex) when (!(ex is OperationCanceledException) && !(ex is Autodesk.Revit.Exceptions.RegenerationFailedException)) { failed[move] = ex.Message; }
                         }
-                        if (success) break;
+                        if (failed.Count == 0)
+                        {
+                            doc.Regenerate();
+                            var current = CollectAnnotationBoxes(doc, view, selection, Bool(args, "moveTags", true), Bool(args, "moveDimensions", true), new JArray(), budget);
+                            var leaderSkipped = new JArray(); var currentLeaders = CollectAnnotationLeaders(doc, view, leaderSkipped, budget);
+                            var references = AnnotationTagReferences(currentLeaders); var crop = AnnotationCrop(view);
+                            foreach (var move in pending)
+                            {
+                                budget.Check();
+                                try
+                                {
+                                    var id = (long)move["id"]; var kind = (string)move["kind"]; var index = (int)move["segment"];
+                                    var target = current.FirstOrDefault(b => b.Id == id && b.Kind == kind && b.Segment == index);
+                                    if (kind == "dimension" && !JToken.DeepEquals(AnnotationDimensionIdentity((Dimension)doc.GetElement(MakeId(id))), payload["dimensionSnapshot"][id.ToString(System.Globalization.CultureInfo.InvariantCulture)]))
+                                        failed[move] = "Dimension reference or curve changed.";
+                                    else if (!JToken.DeepEquals(new JArray(references.Where(r => (long)r["id"] == id)), new JArray(payload["tagReferences"].Where(r => (long)r["id"] == id))))
+                                        failed[move] = "Tagged references changed.";
+                                    else if (target == null || leaderSkipped.Cast<JObject>().Any(x => (long?)x["id"] == id) ||
+                                        AnnotationItemHasIssue(target, current, model, currentLeaders, readbackClearance, true) ||
+                                        (crop != null && (target.X0 < crop.X0 || target.X1 > crop.X1 || target.Y0 < crop.Y0 || target.Y1 > crop.Y1)))
+                                        failed[move] = "Actual text or leader still intersects an annotation or checked model obstacle, or is outside crop.";
+                                }
+                                catch (Exception ex) when (!(ex is OperationCanceledException)) { failed[move] = ex.Message; }
+                            }
+                        }
+                        budget.Check();
+                        if (failed.Count == 0)
+                        {
+                            if (sub.Commit() != TransactionStatus.Committed) throw new ToolFailure("Annotation subtransaction commit failed; aborting the entire operation.");
+                            break;
+                        }
+                        if (sub.RollBack() != TransactionStatus.RolledBack)
+                            throw new ToolFailure("Annotation subtransaction rollback failed; aborting the entire operation.");
+                        foreach (var item in failed) problems.Add(new JObject { ["id"] = item.Key["id"].DeepClone(), ["segment"] = item.Key["segment"].DeepClone(), ["reason"] = item.Value });
+                        pending.RemoveAll(failed.ContainsKey);
                     }
-                    if (!success) problems.Add(new JObject { ["id"] = move["id"].DeepClone(), ["segment"] = move["segment"].DeepClone(), ["reason"] = lastError });
                 }
+                foreach (var move in pending)
+                    moved.Add(new JObject { ["id"] = move["id"].DeepClone(), ["kind"] = move["kind"].DeepClone(), ["segment"] = move["segment"].DeepClone(),
+                        ["dxPaperMm"] = move["dxPaperMm"].DeepClone(), ["dyPaperMm"] = move["dyPaperMm"].DeepClone() });
                 budget.Check();
                 var skipped = new JArray(); var resultBoxes = CollectAnnotationBoxes(doc, view, selection, Bool(args, "moveTags", true), Bool(args, "moveDimensions", true), skipped, budget);
                 var leaderSkippedAfter = new JArray(); var resultLeaders = CollectAnnotationLeaders(doc, view, leaderSkippedAfter, budget);

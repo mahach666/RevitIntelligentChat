@@ -24,6 +24,28 @@ namespace RevitIntelligentChat.Core.Tests
         }
 
         [Fact]
+        public void CandidateSearch_ExhaustingOneAnnotationDoesNotLimitTheNext()
+        {
+            int attempts = 0;
+            var blocked = AnnotationGeometry2D.FindCandidate(1, 30, 2000, _ => { attempts++; return false; }, out var limitReached);
+            Assert.Null(blocked);
+            Assert.True(limitReached);
+            Assert.Equal(2000, attempts);
+            var free = AnnotationGeometry2D.FindCandidate(1, 30, 2000, point => point.X == 0 && point.Y == 1, out limitReached);
+            Assert.True(free.HasValue);
+            Assert.False(limitReached);
+            Assert.Equal(1, free.Value.Y);
+        }
+
+        [Fact]
+        public void CandidateSearch_AllOffsetsInRangeAreTriedWithinLimit()
+        {
+            var noMove = AnnotationGeometry2D.FindCandidate(1, 1, 100, _ => false, out var limitReached);
+            Assert.Null(noMove);
+            Assert.False(limitReached);
+        }
+
+        [Fact]
         public void SegmentRectangle_DetectsCrossingAndClearanceWithoutTreatingBoundingBoxAsGeometry()
         {
             var a = new AnnotationGeometry2D.Point(0, 0);

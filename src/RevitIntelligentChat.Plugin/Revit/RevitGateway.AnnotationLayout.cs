@@ -251,17 +251,22 @@ namespace RevitIntelligentChat.Plugin.Revit
         {
             private readonly Stopwatch _clock = Stopwatch.StartNew();
             private readonly CancellationToken _token;
-            public AnnotationBudget(CancellationToken token) { _token = token; }
+            private readonly TimeSpan _limit;
+            private readonly string _stage;
+            public AnnotationBudget(CancellationToken token, TimeSpan limit, string stage)
+            {
+                _token = token; _limit = limit; _stage = stage;
+            }
             public void Check()
             {
                 _token.ThrowIfCancellationRequested();
-                if (_clock.Elapsed > TimeSpan.FromSeconds(5))
-                    throw new ToolFailure("Annotation time limit reached. Try a smaller view or crop.");
+                if (_clock.Elapsed > _limit)
+                    throw new ToolFailure("Annotation " + _stage + " time limit reached. Try a smaller view or crop.");
             }
         }
 
         private RevitWritePlan PrepareArrangeAnnotations(UIApplication app, JObject args, CancellationToken ct) =>
-            PrepareArrangeAnnotations(app, args, new AnnotationBudget(ct));
+            PrepareArrangeAnnotations(app, args, new AnnotationBudget(ct, TimeSpan.FromSeconds(30), "preview"));
 
         private RevitWritePlan PrepareArrangeAnnotations(UIApplication app, JObject args, AnnotationBudget budget)
         {
@@ -290,11 +295,11 @@ namespace RevitIntelligentChat.Plugin.Revit
             var beforeIssues = AnnotationIssues(boxes, model, leaders, clearance, 10001, budget);
             if (beforeIssues.Count >= 10001) throw new ToolFailure("Too many annotation conflicts to evaluate safely.");
             var before = beforeIssues.Count; var crop = AnnotationCrop(view); var moves = new JArray();
-            var candidateBudget = 2000;
+            const int candidateLimitPerAnnotation = 2000;
+            var limitedItems = 0;
             for (var i = 0; i < boxes.Count; i++)
             {
                 budget.Check();
-                if (candidateBudget <= 0) break;
                 var current = boxes[i]; if (leaderSkipped.Cast<JObject>().Any(s => (long?)s["id"] == current.Id)) continue;
                 if (!current.Movable || !AnnotationItemHasIssue(current, boxes, model, leaders, clearance)) continue;
                 var ownLeaders = leaders.Where(l => AnnotationSameOwner(current, l)).ToList();
@@ -303,26 +308,36 @@ namespace RevitIntelligentChat.Plugin.Revit
                     skipped.Add(new JObject { ["id"] = current.Id, ["reason"] = "Cannot determine the tag leader or tagged element; no move planned." });
                     continue;
                 }
-                var candidates = new JArray();
-                for (var ring = 1; ring * step <= max + 1e-9 && candidates.Count < 1 && candidateBudget > 0; ring++)
+                var addLeader = Bool(args, "addLeaders", true) && (current.Kind == "tag" || current.Kind == "spatialTag");
+                var ownIndices = Enumerable.Range(0, leaders.Count).Where(index => AnnotationSameOwner(current, leaders[index])).ToList();
+                // Reuse the obstacle lists; only the candidate box and its own leaders differ.
+                var candidateOffset = AnnotationGeometry2D.FindCandidate(step, max, candidateLimitPerAnnotation, offset =>
                 {
-                    for (var x = -ring; x <= ring && candidates.Count < 1 && candidateBudget > 0; x++) for (var y = -ring; y <= ring && candidates.Count < 1 && candidateBudget > 0; y++)
+                    budget.Check();
+                    var candidate = current.Shift(offset.X, offset.Y);
+                    if (crop != null && (candidate.X0 < crop.X0 || candidate.X1 > crop.X1 || candidate.Y0 < crop.Y0 || candidate.Y1 > crop.Y1)) return false;
+                    boxes[i] = candidate;
+                    for (var index = 0; index < ownIndices.Count; index++)
+                        leaders[ownIndices[index]] = ownLeaders[index].WithHead(offset.X, offset.Y, addLeader);
+                    try { return !AnnotationItemHasIssue(candidate, boxes, model, leaders, clearance); }
+                    finally
                     {
-                        if (Math.Max(Math.Abs(x), Math.Abs(y)) != ring || Math.Sqrt(x * x + y * y) * step > max + 1e-9) continue;
-                        budget.Check();
-                        candidateBudget--;
-                        var candidate = current.Shift(x * step, y * step);
-                        if (crop != null && (candidate.X0 < crop.X0 || candidate.X1 > crop.X1 || candidate.Y0 < crop.Y0 || candidate.Y1 > crop.Y1)) continue;
-                        var nextBoxes = boxes.ToList(); nextBoxes[i] = candidate;
-                        var nextLeaders = leaders.Select(l => AnnotationSameOwner(current, l)
-                            ? l.WithHead(x * step, y * step, Bool(args, "addLeaders", true) && (current.Kind == "tag" || current.Kind == "spatialTag")) : l).ToList();
-                        if (AnnotationItemHasIssue(candidate, nextBoxes, model, nextLeaders, clearance)) continue;
-                        candidates.Add(new JObject { ["dx"] = x * step, ["dy"] = y * step,
-                            ["dxPaperMm"] = ToMm(x * step) / Math.Max(1, view.Scale), ["dyPaperMm"] = ToMm(y * step) / Math.Max(1, view.Scale) });
+                        boxes[i] = current;
+                        for (var index = 0; index < ownIndices.Count; index++)
+                            leaders[ownIndices[index]] = ownLeaders[index];
                     }
+                }, out var limitReached);
+                if (!candidateOffset.HasValue)
+                {
+                    if (limitReached) limitedItems++;
+                    skipped.Add(new JObject { ["id"] = current.Id, ["segment"] = current.Segment,
+                        ["reason"] = limitReached ? "Per-annotation search limit reached." : "No safe candidate found." });
+                    continue;
                 }
-                if (candidates.Count == 0) continue;
-                var chosen = (JObject)candidates[0]; var dx = (double)chosen["dx"]; var dy = (double)chosen["dy"];
+                var dx = candidateOffset.Value.X; var dy = candidateOffset.Value.Y;
+                var chosen = new JObject { ["dx"] = dx, ["dy"] = dy,
+                    ["dxPaperMm"] = ToMm(dx) / Math.Max(1, view.Scale), ["dyPaperMm"] = ToMm(dy) / Math.Max(1, view.Scale) };
+                var candidates = new JArray(chosen);
                 moves.Add(new JObject { ["id"] = current.Id, ["kind"] = current.Kind, ["segment"] = current.Segment,
                     ["dx"] = dx, ["dy"] = dy, ["dxPaperMm"] = chosen["dxPaperMm"].DeepClone(),
                     ["dyPaperMm"] = chosen["dyPaperMm"].DeepClone(), ["candidates"] = candidates });
@@ -336,9 +351,9 @@ namespace RevitIntelligentChat.Plugin.Revit
             var lines = new List<string> { "View: " + view.Name, "Approximate annotation/model/leader conflicts: " + before + " → " + after,
                 "Planned text moves: " + moves.Count, "Model obstacles: " + model.Count,
                 "Skipped/unsupported annotations: " + skipped.Count + "; leaders: " + leaderSkipped.Count + "; model elements: " + modelSkipped.Count,
-                "Text bounds and attached leader ends are estimated; inspect view, linked visibility and unhandled symbols.",
+                "Text bounds and attached leader ends are estimated. After regeneration, unsafe moves are rolled back individually; the actual result can differ from this estimate.",
                 Bool(args, "addLeaders", true) ? "A leader will be added to moved tags that lack one." : "Moved tags without leaders can appear detached from their elements." };
-            if (candidateBudget <= 0) lines.Add("Search limit reached; remaining overlaps require another pass or manual review.");
+            if (limitedItems > 0) lines.Add(limitedItems + " annotations reached their individual search limit; search continued for the others.");
             lines.AddRange(afterIssues.Cast<JObject>().Take(10).Select(i => "Remaining " + i["kind"] + ": #" + i["firstId"] + " / #" + i["secondId"] +
                 ((long)i["secondLinkId"] > 0 ? " (link #" + i["secondLinkId"] + ")" : "")));
             lines.AddRange(moves.Cast<JObject>().Take(20).Select(m => "#" + m["id"] + " " + m["kind"] +
@@ -355,8 +370,7 @@ namespace RevitIntelligentChat.Plugin.Revit
         private JObject ApplyArrangeAnnotations(UIApplication app, JObject payload, CancellationToken ct)
         {
             var doc = RequireDoc(app); var args = (JObject)payload["arguments"];
-            var budget = new AnnotationBudget(ct);
-            var fresh = PrepareArrangeAnnotations(app, args, budget);
+            var fresh = PrepareArrangeAnnotations(app, args, ct);
             if (!JToken.DeepEquals(fresh.Payload["dimensionSnapshot"], payload["dimensionSnapshot"]) || !JToken.DeepEquals(fresh.Payload["viewSnapshot"], payload["viewSnapshot"]) || !JToken.DeepEquals(fresh.Payload["snapshot"], payload["snapshot"]) || !JToken.DeepEquals(fresh.Payload["moves"], payload["moves"]) ||
                 !JToken.DeepEquals(fresh.Payload["modelSnapshot"], payload["modelSnapshot"]) || !JToken.DeepEquals(fresh.Payload["leaderSnapshot"], payload["leaderSnapshot"]))
                 throw new ToolFailure("Annotations or view geometry changed since preview; prepare again.");
@@ -365,6 +379,8 @@ namespace RevitIntelligentChat.Plugin.Revit
             if (((JArray)payload["moves"]).Count == 0) return new JObject { ["applied"] = false, ["message"] = "No safe moves planned." };
             var model = AnnotationObstaclesFromSnapshot((JArray)payload["modelSnapshot"]);
             var moved = new JArray(); var problems = new JArray(); List<string> warnings;
+            // Revalidation/search and regeneration have independent limits; keep cancellation and rollback.
+            var budget = new AnnotationBudget(ct, TimeSpan.FromSeconds(60), "application");
             var outcome = InTransaction(doc, "RevitIntelligentChat: arrange annotations", () =>
             {
                 foreach (JObject move in (JArray)payload["moves"])
@@ -430,7 +446,8 @@ namespace RevitIntelligentChat.Plugin.Revit
                 budget.Check();
                 var result = new JObject { ["applied"] = moved.Count > 0, ["moved"] = moved, ["problems"] = problems,
                     ["skipped"] = skipped, ["leaderSkipped"] = leaderSkippedAfter, ["modelSkipped"] = payload["modelSkipped"].DeepClone(),
-                    ["overlapsBefore"] = payload["before"].DeepClone(), ["overlapsAfter"] = issues.Count,
+                    ["overlapsBefore"] = payload["before"].DeepClone(), ["estimatedOverlapsAfter"] = payload["after"].DeepClone(),
+                    ["overlapsAfter"] = issues.Count,
                     ["remainingOverlaps"] = new JArray(issues.Take(100).Select(x => x.DeepClone())), ["overlapsTruncated"] = issues.Count > 100,
                     ["limitations"] = "Text extents and attached leader ends are estimated; linked-model visibility and unhandled symbols require visual review. Leader contact with its own tagged element is allowed." };
                 return result;

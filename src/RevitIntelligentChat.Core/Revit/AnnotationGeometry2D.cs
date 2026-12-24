@@ -23,6 +23,27 @@ namespace RevitIntelligentChat.Core.Revit
             return Tuple.Create(min, max);
         }
 
+        /// <summary>Find the first accepted offset with a fresh, deterministic limit for this annotation.</summary>
+        public static Point? FindCandidate(double step, double max, int limit, Func<Point, bool> accept, out bool limitReached)
+        {
+            limitReached = false;
+            var attempts = 0;
+            for (var ring = 1; ring * step <= max + 1e-9; ring++)
+            {
+                for (var x = -ring; x <= ring; x++)
+                for (var y = -ring; y <= ring; y++)
+                {
+                    if (Math.Max(Math.Abs(x), Math.Abs(y)) != ring ||
+                        Math.Sqrt(x * x + y * y) * step > max + 1e-9) continue;
+                    if (attempts == limit) { limitReached = true; return null; }
+                    attempts++;
+                    var point = new Point(x * step, y * step);
+                    if (accept(point)) return point;
+                }
+            }
+            return null;
+        }
+
         public static double DistanceSquared(Point a, Point b)
         {
             var x = a.X - b.X; var y = a.Y - b.Y; return x * x + y * y;

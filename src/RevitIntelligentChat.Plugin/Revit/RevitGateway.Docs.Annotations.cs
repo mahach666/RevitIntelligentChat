@@ -28,6 +28,7 @@ namespace RevitIntelligentChat.Plugin.Revit
         private RevitWritePlan PrepareTagElements(UIApplication app, JObject args)
         {
             var doc = RequireDoc(app);
+            if (Bool(args, "autoLayout")) return PrepareAutoTags(doc, args);
             var explicitTags = Objects(args, "tags").ToList();
             if (explicitTags.Count > 0)
             {
@@ -191,6 +192,7 @@ namespace RevitIntelligentChat.Plugin.Revit
         private JObject ApplyTagElements(UIApplication app, JObject payload)
         {
             var doc = RequireDoc(app);
+            if (Bool(payload, "autoLayout")) return ApplyAutoTags(doc, payload);
             var explicitItems = payload["tags"] as JArray;
             if (explicitItems != null)
             {

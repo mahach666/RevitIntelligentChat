@@ -10,6 +10,7 @@ namespace RevitIntelligentChat.Plugin.Revit
     {
         partial void RegisterReadHandlers()
         {
+            _readHandlers["list_paintable_faces"] = ListPaintableFaces;
             _readHandlers["query_elements"] = QueryElements;
             _readHandlers["get_element"] = GetElementCard;
             _readHandlers["get_parameters"] = GetParameters;

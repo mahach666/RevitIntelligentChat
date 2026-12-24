@@ -2,14 +2,24 @@
 
 ## Unreleased
 
+- In Revit 2020-2023, IFC export is refused when the IFC category table was made for another Revit language, and the message says how to create a new one. Such an export used to report success for a file without walls and other building elements.
+- Added `list_paintable_faces` and `paint_faces` to inspect, apply and remove paint on explicit element faces.
 - Added `list_mep_types` for run and system types and `check_mep_network_sizes` to review duct/pipe size changes, branches, connector mismatches and coverage limits.
 - Added `create_mep_fittings` for explicit free connectors (including takeoffs) and `create_spaces_from_linked_rooms` for selected linked rooms with explicit host level/phase. Both require confirmation and recheck inputs before writing.
 
-## 0.7.0 - 2026-12-23
+## 0.8.0 - 2026-12-24
 
 - Added DGN, DWF, DWFx, SAT, FBX, NWC, STL, OBJ and STEP to `export_document`. Use `list_export_setups` to discover saved DWG, DXF and DGN setups in a project and `dryRun` to preview the export.
-- IFC, DWF and DWFx now roll back temporary model changes. Failed exports report any new or changed output files detected on disk.
+- IFC, gbXML, DWF and DWFx now roll back temporary model changes. Failed exports report any new or changed output files detected on disk.
 - Export preview rejects unprintable views for formats that require printing. IFC and gbXML reject view and sheet IDs. STL requires Revit 2021.1 or later.
+- A PNG export keeps a base name with dots, such as `Plan 1.2`. Revit used to cut it at the last dot.
+- Fixed the gbXML export in Revit 2027. Revit refused it without an open transaction.
+- Codex and other agent programs installed by npm start when the `PATH` of the computer is longer than 8191 characters. Windows ignored such a `PATH`, and the program did not find Node.js. The chat now leaves missing and repeated folders out of a long `PATH` for the programs it starts; the `PATH` of the computer is not changed.
+- The error messages of Windows about an agent program are readable when Windows is not in English.
+- Updated NetIntelligentChat to 0.3.1.
+
+## 0.7.0 - 2026-12-23
+
 - With an external engine such as Claude, the model and the reasoning effort are chosen under the input field. The choice applies to the next answer and is remembered for each engine.
 - The usage limits of the account are shown under the input field: the one that ends first on the button, all of them in its panel. This works with Claude under a subscription and with engines that report their quota.
 - **Settings → Updates** also checks the program of the selected engine. After a confirmation it updates `claude` and the programs the chat installed itself; for other programs it only tells about a new version. Automatic checks stay off by default.

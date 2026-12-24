@@ -250,6 +250,38 @@ namespace RevitIntelligentChat.Core.Tests
         }
 
         [Fact]
+        public async Task CodeMode_FacePaintUsesExplicitReferencesAndConfirmation()
+        {
+            var (tools, gateway, confirmations, mode) = Create();
+            var codeMode = new RevitCodeModeToolProvider(tools);
+            Task<McpToolResult> Execute(string script) => codeMode.CallAsync("execute",
+                new JObject { ["code"] = "async () => await tools." + script }, CancellationToken.None);
+            Assert.False((await Execute("list_paintable_faces({elementId:123})")).IsError);
+            Assert.Equal("list_paintable_faces", Assert.Single(gateway.ReadCalls));
+            var paint = tools.AllTools.Single(t => t.Name == "paint_faces");
+            Assert.False(paint.ReadOnly);
+            Assert.Equal(RevitToolGroups.Edit, tools.GroupOf(paint.Name));
+            Assert.Contains("faceReferences", paint.InputSchema["required"].Values<string>());
+            var args = new JObject { ["elementId"] = 123, ["action"] = "paint",
+                ["faceReferences"] = new JArray("reference:surface"), ["materialId"] = 456, ["dryRun"] = true };
+            Task<McpToolResult> Paint() => Execute("paint_faces(" + args + ")");
+            var preview = await Paint();
+            Assert.False(preview.IsError, preview.Text);
+            Assert.Empty(gateway.ApplyCalls);
+            Assert.Empty(confirmations.Requests);
+            args.Remove("dryRun");
+            confirmations.Decision = ConfirmationDecision.Rejected;
+            Assert.True((await Paint()).IsError);
+            Assert.Empty(gateway.ApplyCalls);
+            confirmations.Decision = ConfirmationDecision.Approved;
+            var result = await Paint();
+            Assert.False(result.IsError, result.Text);
+            Assert.Equal("paint_faces", Assert.Single(gateway.ApplyCalls));
+            Assert.Equal("reference:surface", (string)gateway.PrepareArguments.Last()["faceReferences"][0]);
+            Assert.Equal(2, confirmations.Requests.Count);
+        }
+
+        [Fact]
         public async Task CodeMode_PreservesLargeStructuredResultsAndWideIdentifiers()
         {
             const long wideId = 9007199254740993;
@@ -1161,6 +1193,23 @@ namespace RevitIntelligentChat.Core.Tests
             Assert.Contains("compare_models", prompt);
         }
 
+        [Theory]
+        [InlineData("Walls", true)]
+        [InlineData("walls", true)]
+        [InlineData("Стены", false)]
+        [InlineData("Wall", false)]
+        [InlineData("Curtain Wall Grids", false)]
+        public void IfcCategoryTable_IsMatchedByTheCategoryNameOfTheCurrentLanguage(string category, bool listed)
+        {
+            var table = new[]
+            {
+                "# Revit Export Layers", "# Walls\t\tIfcWall", "", "Wall Tags\t\t\t\t\t",
+                "Walls\t\tIfcWall\t\t\t", "Walls\tCurtain Wall Grids\tIfcWall\t\t\t",
+            };
+            Assert.Equal(listed, RevitToolLogic.IfcTableListsCategory(table, category));
+            Assert.False(RevitToolLogic.IfcTableListsCategory(new[] { "# Walls\t\tIfcWall" }, category));
+        }
+
         [Fact]
         public void RevitToolLogic_EntryMergeAndRollbackDecisions()
         {
@@ -1215,7 +1264,7 @@ namespace RevitIntelligentChat.Core.Tests
         public void Catalog_AllToolSchemasAreWellFormed()
         {
             var (tools, _, _, _) = Create();
-            Assert.Equal(180, tools.AllTools.Count);
+            Assert.Equal(182, tools.AllTools.Count);
             Assert.Equal(tools.AllTools.Count, tools.AllTools.Select(t => t.Name).Distinct(StringComparer.Ordinal).Count());
             foreach (var tool in tools.AllTools)
             {

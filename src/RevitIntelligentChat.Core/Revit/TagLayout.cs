@@ -110,6 +110,30 @@ namespace RevitIntelligentChat.Core.Revit
             }
         }
 
+        // Curtain hosts may have no solids of their own. Read every panel and
+        // mullion, not just those appearing in the view collector. A complete
+        // model-space bounding box of each member is conservative even when its
+        // solid is nested or unsupported. Do not refine a partial assembly.
+        internal static GeometryStatus MeasureCurtainMembers(ModelObstacleBounds bounds, bool plan,
+            IEnumerable<long> panelIds, IEnumerable<long> mullionIds,
+            Func<long, IEnumerable<(double X, double Y)>> readCorners)
+        {
+            if (!plan || panelIds == null || mullionIds == null) return GeometryStatus.Unsupported;
+            var ids = panelIds.Concat(mullionIds).Distinct().Take(513).ToArray();
+            if (ids.Length == 0 || ids.Length > 512 || ids.Any(id => id <= 0))
+                return GeometryStatus.Unsupported;
+            foreach (long id in ids)
+            {
+                var points = readCorners(id)?.Take(9).ToArray();
+                if (points == null || points.Length != 8 ||
+                    points.Any(p => double.IsNaN(p.X) || double.IsInfinity(p.X) ||
+                                    double.IsNaN(p.Y) || double.IsInfinity(p.Y)))
+                    return GeometryStatus.Unsupported;
+                foreach (var p in points) bounds.Include(p.X, p.Y);
+            }
+            return GeometryStatus.Complete;
+        }
+
         // When a wall has no solid in view geometry (e.g. it is clipped or outside
         // the cut plane), its full model geometry can still provide a conservative
         // projected outline. Do not estimate width from the location curve or

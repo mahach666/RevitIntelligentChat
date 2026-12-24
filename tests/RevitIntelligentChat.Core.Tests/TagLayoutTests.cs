@@ -281,6 +281,86 @@ namespace RevitIntelligentChat.Core.Tests
             Assert.True(obstacle.Overlaps(new Box(50, 50, 55, 55)));
         }
 
+        [Theory]
+        [InlineData(30)]
+        [InlineData(45)]
+        public void EmptyCurtainHostUsesEveryMemberBoxToRecoverRotatedPlan(int angle)
+        {
+            double radians = angle * Math.PI / 180, c = Math.Cos(radians), s = Math.Sin(radians);
+            (double X, double Y) Project(double x, double y) => (x * c - y * s, x * s + y * c);
+            var obstacles = new List<Obstacle>();
+            var oldObstacles = new List<Obstacle>();
+            var labels = new List<Label>();
+            for (int n = 0; n < 24; n++)
+            {
+                double offset = (n - 11.5) * 42;
+                var target = Project(0, offset);
+                labels.Add(new Label(n + 1, target.X, target.Y, 12, 4));
+                if (n >= 22) continue;
+                double wall = offset + 21;
+                // Physical member boxes in 3D model axes: the host returns no
+                // solid in either view or full model. Panel and mullion IDs
+                // are traversed through the same adapter as the real grid.
+                var boxes = new Dictionary<long, (double X0, double X1, double Y0, double Y1, double Z0, double Z1)>
+                {
+                    [1] = (-110, 0, wall - 1, wall + 1, 0, 3),
+                    [2] = (0, 110, wall - 1, wall + 1, 0, 3),
+                    [3] = (-111, -109, wall - 2, wall + 2, 0, 3),
+                    [4] = (109, 111, wall - 2, wall + 2, 0, 3)
+                };
+                var read = new List<long>();
+                IEnumerable<(double X, double Y)> Read(long id)
+                {
+                    read.Add(id);
+                    if (!boxes.TryGetValue(id, out var box)) return null;
+                    // Eight points of each member's physical 3D bounding box,
+                    // projected onto the actual rotated plan (Z drops out).
+                    return Enumerable.Range(0, 8).Select(k =>
+                        Project((k & 1) == 0 ? box.X0 : box.X1, (k & 2) == 0 ? box.Y0 : box.Y1));
+                }
+                var hostPoints = new[] { Project(-111, wall - 2), Project(-111, wall + 2),
+                    Project(111, wall - 2), Project(111, wall + 2) };
+                var fallback = new Box(hostPoints.Min(p => p.X), hostPoints.Min(p => p.Y),
+                    hostPoints.Max(p => p.X), hostPoints.Max(p => p.Y));
+                var ob = TagLayout.BuildModelObstacle(fallback, 222 * c, 222 * s,
+                    _ => TagLayout.GeometryStatus.NoSolid,
+                    b => TagLayout.MeasureCurtainMembers(b, true, new long[] { 1, 2 },
+                        new long[] { 3, 4 }, Read), out bool refined, out bool model);
+                Assert.True(refined && model);
+                Assert.Equal(new long[] { 1, 2, 3, 4 }, read);
+                var end = Project(110, wall);
+                Assert.True(ob.Overlaps(new Box(end.X - 0.3, end.Y - 0.3, end.X + 0.3, end.Y + 0.3)));
+                obstacles.Add(ob);
+                oldObstacles.Add(new Obstacle(fallback));
+            }
+            var result = TagLayout.Plan(labels, null, obstacles, new List<Box>(), () => { });
+            Assert.Equal(24, result.Count);
+            Assert.True(TagLayout.Plan(labels, null, oldObstacles, new List<Box>(), () => { }).Count < 24);
+            Assert.All(result, p => Assert.DoesNotContain(obstacles, b => b.Overlaps(p.Bounds)));
+        }
+
+        [Theory]
+        [InlineData(true, 0)]
+        [InlineData(true, -1)]
+        [InlineData(true, 2)]
+        [InlineData(false, 1)]
+        public void IncompleteOr3DCurtainUsesHostFallback(bool plan, long member)
+        {
+            var fallback = new Box(-80, -80, 80, 80);
+            int calls = 0;
+            var obstacle = TagLayout.BuildModelObstacle(fallback, 100, 100,
+                _ => TagLayout.GeometryStatus.NoSolid,
+                b => TagLayout.MeasureCurtainMembers(b, plan, new[] { 1L, member },
+                    Array.Empty<long>(), id =>
+                    {
+                        calls++;
+                        return id == 1 ? Enumerable.Range(0, 8).Select(k => (X: (double)k, Y: (double)k)) : null;
+                    }), out bool refined, out bool model);
+            Assert.False(refined || model);
+            Assert.True(obstacle.Overlaps(new Box(50, 50, 55, 55)));
+            Assert.Equal(plan && member == 2 ? 2 : 0, calls);
+        }
+
         [Fact]
         public void ConservativeAlignedFallbackStillBlocksTheEnclosingRectangle()
         {

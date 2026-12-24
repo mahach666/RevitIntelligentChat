@@ -159,6 +159,10 @@ namespace RevitIntelligentChat.Plugin.Revit
 
                 try
                 {
+                    var curtain = (element as Wall)?.CurtainGrid;
+                    // In 3D the wall can project edge-on or have an uncertain
+                    // visible assembly extent. Keep the conservative host bound.
+                    if (curtain != null && !(view is ViewPlan)) return new Obstacle(fallback);
                     Func<TagLayout.ModelObstacleBounds, TagLayout.GeometryStatus> measureModel = null;
                     if (element is Wall)
                     {
@@ -169,11 +173,36 @@ namespace RevitIntelligentChat.Plugin.Revit
                         measureModel = bounds =>
                         {
                             using var options = new Options { DetailLevel = ViewDetailLevel.Fine };
-                            return Measure(bounds, options);
+                            var status = Measure(bounds, options);
+                            if (curtain == null || status == TagLayout.GeometryStatus.Unsupported) return status;
+                            // Curtain walls often report empty solids even with no
+                            // View. Resolve the actual members through the curtain
+                            // grid, including panels (possibly doors or nested
+                            // curtain walls) and mullions. Use each member's full
+                            // model bounding box, not just its visible solid.
+                            return TagLayout.MeasureCurtainMembers(bounds, view is ViewPlan,
+                                curtain.GetPanelIds().Select(IdValue), curtain.GetMullionIds().Select(IdValue),
+                                id =>
+                                {
+                                    var member = element.Document.GetElement(MakeId(id));
+                                    if (member == null || !member.IsValidObject || member is RevitLinkInstance) return null;
+                                    var box = member.get_BoundingBox(null);
+                                    if (box == null || !box.Enabled ||
+                                        box.Min.X > box.Max.X || box.Min.Y > box.Max.Y || box.Min.Z > box.Max.Z)
+                                        return null;
+                                    return Corners(box).Select(Project).ToArray();
+                                });
                         };
                     }
                     using var viewOptions = new Options { View = view };
-                    return TagLayout.BuildModelObstacle(fallback, dx, dy, bounds => Measure(bounds, viewOptions),
+                    return TagLayout.BuildModelObstacle(fallback, dx, dy, bounds =>
+                    {
+                        var status = Measure(bounds, viewOptions);
+                        // Even if a curtain host has some geometry, its member
+                        // set must be measured before refining the enclosure.
+                        return curtain != null && status == TagLayout.GeometryStatus.Complete
+                            ? TagLayout.GeometryStatus.NoSolid : status;
+                    },
                         measureModel, out refined, out fromModel);
                 }
                 catch (Exception ex) when (IsTagError(ex))

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.10.0 - 2026-12-24
 
 - Create or copy an RFA without reloading it into a project with `create_family_document`. Inspect the active family with `inspect_family_document` and apply ordered, confirmed changes in one transaction with `edit_family_document`; save separately. Supports types, parameters, formulas, materials, extrusions and round duct connectors.
 - Added `get_plan_view_range` to inspect plan range references and offsets, and `move_sheet_items` to move existing viewports and schedules to explicit sheet coordinates with preview and read-back.

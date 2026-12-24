@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Codex and other agent programs installed by npm start when the `PATH` of the computer is longer than 8191 characters. Windows ignored such a `PATH`, and the program did not find Node.js. The chat now leaves missing and repeated folders out of a long `PATH` for the programs it starts; the `PATH` of the computer is not changed.
+- The error messages of Windows about an agent program are readable when Windows is not in English.
+- Updated NetIntelligentChat to 0.3.1.
+
 ## 0.7.0 - 2026-12-23
 
 - Added DGN, DWF, DWFx, SAT, FBX, NWC, STL, OBJ and STEP to `export_document`. Use `list_export_setups` to discover saved DWG, DXF and DGN setups in a project and `dryRun` to preview the export.

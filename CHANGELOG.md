@@ -2,11 +2,8 @@
 
 ## Unreleased
 
-- Added opt-in `autoLayout` to `tag_elements` for previewing and placing horizontal tags with free leaders on one view.
-
-## Unreleased
-
 - In Revit 2020-2023, IFC export is refused when the IFC category table was made for another Revit language, and the message says how to create a new one. Such an export used to report success for a file without walls and other building elements.
+- Added opt-in `autoLayout` to `tag_elements` for previewing and placing horizontal tags with free leaders on one view.
 
 ## 0.8.0 - 2026-12-24
 
@@ -23,9 +20,9 @@
 
 - With an external engine such as Claude, the model and the reasoning effort are chosen under the input field. The choice applies to the next answer and is remembered for each engine.
 - The usage limits of the account are shown under the input field: the one that ends first on the button, all of them in its panel. This works with Claude under a subscription and with engines that report their quota.
-- **Settings тЖТ Updates** also checks the program of the selected engine. After a confirmation it updates `claude` and the programs the chat installed itself; for other programs it only tells about a new version. Automatic checks stay off by default.
+- **Settings → Updates** also checks the program of the selected engine. After a confirmation it updates `claude` and the programs the chat installed itself; for other programs it only tells about a new version. Automatic checks stay off by default.
 - Other Revit add-ins can give their tools to the chat. The new package `RevitIntelligentChat.Contracts` adds a few source files to the add-in: `ReadRevit` and `WriteRevit` declare a tool, `ChatToolSources.Register` offers it. The chat runs the tools in a valid Revit API context. A change is confirmed with a card and is one entry in the Undo list. See the [guide](docs/addin-tools.md) and `samples/WallTools`.
-- A new module is off until the user switches it on in **Settings тЖТ Access**. The chat says once that a new module offers its tools.
+- A new module is off until the user switches it on in **Settings → Access**. The chat says once that a new module offers its tools.
 - Dates in the arguments of a tool arrive as they were written. They used to be converted to the local time zone.
 - Updated NetIntelligentChat to 0.3.0.
 
@@ -47,7 +44,7 @@
 
 ## 0.5.0 - 2026-12-22
 
-- Fixed `MissingMethodException: Unsafe.IsNullRef` on Revit 2020тАУ2024 when another add-in supplies an older `System.Runtime.CompilerServices.Unsafe`: every Code Mode call failed. The embedded libraries now have their own assembly names and cannot be replaced by versions from Revit or other add-ins.
+- Fixed `MissingMethodException: Unsafe.IsNullRef` on Revit 2020–2024 when another add-in supplies an older `System.Runtime.CompilerServices.Unsafe`: every Code Mode call failed. The embedded libraries now have their own assembly names and cannot be replaced by versions from Revit or other add-ins.
 - Fixed upgrades that could leave out nic-bridge.exe when the new add-in bundles an older bridge.
 - Added opt-in GitHub release checks for MSI installations. The add-in verifies the installer for the active Revit year and waits for Revit to exit before starting Windows Installer.
 - Added a second MSI for every Revit version, `-AllUsers`, which installs the add-in for all users of the computer and needs administrator rights. The MSI without this suffix still installs for the current user without them.
@@ -59,7 +56,7 @@
 
 ## 0.4.0 - 2026-12-22
 
-- Attach files to the built-in chat using the paperclip, drag and drop or Ctrl+V. Use **Paste file pathsтАж** for long paths and lists.
+- Attach files to the built-in chat using the paperclip, drag and drop or Ctrl+V. Use **Paste file paths…** for long paths and lists.
 - Select PDF pages, extract text and use Windows OCR for scans. Check recognized dimensions against the original drawing.
 - Set a goal with `/goal`, pause or resume it, and run up to five turns at a time.
 - Optionally connect DeskDive through MCP. Desktop access is off by default and each call requires confirmation.
@@ -88,7 +85,7 @@
   - `create_family`: tag categories without a dedicated family template (Planting Tags `OST_PlantingTags`, Property Line Segment Tags `OST_SitePropertyLineSegmentTags`, Property Line Tags `OST_SitePropertyTags`) now resolve to the generic tag template for `ViewBased` and basic mode applies the requested category to the family, so the loaded tag types work with `tag_elements`.
 
 - Issue #5 batch 3 review fixes (live-verified on Revit 2022, 39 Core tests pass):
-  - `compare_models`: section read failures are no longer swallowed тАФ they are recorded in `sectionStats[section].errors` and `extra.errors`, and the section is marked `compared=false` / `notComparedSections` instead of being reported as matching; duplicate snapshot keys no longer use ElementIds (views include `[ViewType]`, collisions get `name #2` suffixes); `families` now includes system element types (walls, floors, roofs, stairs, pipes, etc.) alongside family types, all with instance counts; source selection ignores linked and family documents (explicit `otherDocument` included); instance/category counts are collected in one pass; `maxRows` is capped (max 20000) and `maxRows` returned; material color reads check `Color.IsValid`; cancellation is checked throughout.
+  - `compare_models`: section read failures are no longer swallowed — they are recorded in `sectionStats[section].errors` and `extra.errors`, and the section is marked `compared=false` / `notComparedSections` instead of being reported as matching; duplicate snapshot keys no longer use ElementIds (views include `[ViewType]`, collisions get `name #2` suffixes); `families` now includes system element types (walls, floors, roofs, stairs, pipes, etc.) alongside family types, all with instance counts; source selection ignores linked and family documents (explicit `otherDocument` included); instance/category counts are collected in one pass; `maxRows` is capped (max 20000) and `maxRows` returned; material color reads check `Color.IsValid`; cancellation is checked throughout.
   - Extracted the pure diff engine to Core (`RevitFidelityDiff`) with unit tests for missing/extra/changed, zero-difference stats, maxRows clamping/counting, section resolution (`all`, case, unknown), `compared=false` errors and unique key suffixes (39 Core tests total).
   - `manage_family_types`: the confirmation card previews parameter values (truncated, up to 10 entries); `rename` to the current name with `values` applies the values; `newName` is rejected for `update`/`delete`; failed values are reported as `not applied`; when no value can be applied the change is rolled back, and `strict=true` rolls back on any value failure. Always-confirmed behavior now also covers `manage_family_types` in "No confirmations" mode.
   - `create_family`: category reassignment in basic mode is limited to the three tag-fallback categories (no arbitrary reassignment), also applies when an explicit template is given for those categories, and a failed category assignment is reported in warnings instead of failing the operation silently.
@@ -110,34 +107,34 @@
 - Issue #5 batch 2 follow-up review fixes (live-verified on Revit 2022, all 16 builds and 32 Core tests pass):
   - `repair_rooms` calls `doc.Regenerate()` inside the subtransaction before reading `Area`/boundaries for the placed check; `manage_curtain_mullions replaceExisting` rolls back when fewer replacements are created than existed (partial creation counts as failure and restores existing mullions).
   - `manage_patterns` refuses fill-pattern target changes when the pattern is referenced by materials, filled region types, color fill schemes, parameters or view filter/category/element overrides, reporting the references; unreferenced target changes recreate atomically with a card warning; `manage_patterns` is always confirmed.
-  - `purge_unused`: view override references for fill and line patterns are collected in one scan instead of separate passes; Revit 2024+ uses `Document.GetUnusedElements` directly per target; the plan card previews up to 25 names per target plus "тАж and N more" (full ids remain in payload/result).
+  - `purge_unused`: view override references for fill and line patterns are collected in one scan instead of separate passes; Revit 2024+ uses `Document.GetUnusedElements` directly per target; the plan card previews up to 25 names per target plus "… and N more" (full ids remain in payload/result).
   - `manage_graphics_styles`, `set_project_units` and `manage_appearance_assets` are always confirmed. Pure decision helpers (`RevitToolLogic`: entry preservation, mullion/room rollback decisions) are covered by Core tests (32 total).
 
 - Agent tool discipline and first defect batch: strengthened the system prompt and 12 tool descriptions (inspect before writes, no silent placeholders, explicit fidelity options, post-write verification; key guardrails tested); fixed `create_view` east/west Section/Detail view bases, `create_dimensions` for grid/level/reference-plane references, `tag_elements` global `onlyUntagged` duplicate prevention, size-aware auto placement with overlap/outside-sheet warnings for views and schedules, and `analyze_sheet_layout` `outsideSheet` reporting.
 - Updated the shared chat to `NetIntelligentChat.Sources` 0.1.13 and enabled **Code Mode** for the 156-tool catalog: `RevitChatHost` wraps `RevitTools` in `CodeModeToolProvider`, so the built-in agent and External MCP clients see only `search` and `execute`. `search` discovers tools, summaries, TypeScript-like signatures and input schemas; `execute` runs a JavaScript async arrow function in a Jint sandbox calling `await tools.<name>(args)` with serialized upstream calls, cancellation/awaiting of un-awaited calls, preserved access mode/confirmation cards/file policy/result sets/logging and compact JSON results. `NetIntelligentChat.Sources` 0.1.13 brings Jint 4.18.2 and Acornima; the plugin embeds `Jint.dll`, `Acornima.dll` and their `System.*` dependencies through `EmbedLibraries` so the deployed add-in stays a single `RevitIntelligentChat.dll`. Live-verified on Revit 2022 over External MCP (`tools/list` -> `search`/`execute`; `search` found `list_levels`; `execute` returned the model info and 6 levels, using the embedded Jint/Acornima).
 
-- Updated the shared chat to `NetIntelligentChat.Sources` 0.1.12: **External MCP** (**Settings тЖТ Extensions тЖТ External MCP**, loopback HTTP `http://127.0.0.1:37500/mcp` by default, off by default) exposes the same 156 tools to external MCP agents under the chat's access mode and confirmation cards. When the saved setting is enabled, the add-in creates the chat host at startup (resolving `UIApplication` from `UIControlledApplication`) so agents can connect before the chat panel is opened; live-verified on Revit 2022 with startup, handshake, tools/list and read calls (`get_model_info`, `list_views`).
+- Updated the shared chat to `NetIntelligentChat.Sources` 0.1.12: **External MCP** (**Settings → Extensions → External MCP**, loopback HTTP `http://127.0.0.1:37500/mcp` by default, off by default) exposes the same 156 tools to external MCP agents under the chat's access mode and confirmation cards. When the saved setting is enabled, the add-in creates the chat host at startup (resolving `UIApplication` from `UIControlledApplication`) so agents can connect before the chat panel is opened; live-verified on Revit 2022 with startup, handshake, tools/list and read calls (`get_model_info`, `list_views`).
 - Added `get_family_definition` (read-only `.rfa` to declarative JSON: parameters, types, reference planes, curves, forms, connectors, nested/profile families, filled regions, texts) and definition-driven recreation in `create_family` (`definition`/`definitionPath`), including template inference, nested/profile families, connectors and type values by name.
 - Family definition workflow hardening: bounded extraction with nested-family caching, per-request timeout/cancellation, section and serialized-size caps with truncation reasons/counts, inline definition validation (1.5 MB) and `.json` definition file validation (8 MB), `complete`/`status`/`problemCount`/`warningCount`/`strict` result reporting, locale-independent template lookup with fallback warnings, failure notes instead of silent catches, temporary file cleanup on all paths, and a version-independent sketch-curve filter for Revit 2020-2021. Verified against a 1191-family library on Revit 2022 (details and known family-API limits in `docs/testing.md`).
 - Added and extended Revit modeling, documentation, MEP and project-parameter tools: `create_dimensions` (element and reference linear/angular/spot modes), `create_dimension_types`, `create_model_lines`, `create_line_styles`, `create_filled_region_types`, `set_wall_joins`, `create_stairs`/`create_railings`/`configure_railing_type`/`create_stairs_paths`, `rebuild_curtain_grids`/`rebuild_roof_curtain_grids`, `manage_host_types`, `expose_family_parameters`, `manage_project_parameters`, `export_families`, `load_family`, `create_family`, `create_project`, `manage_groups`, `manage_assemblies`, `recreate_group_type_definitions`, `manage_pipe_segments`, `create_pipe_insulations`, `rebuild_piping_systems`, `assign_piping_system_members`, `assign_piping_system_networks`, `fix_legacy_takeoff_fittings`, `align_mep_geometry`, `manage_links` transforms, plus extensions to views, view templates/filters, schedules, sheets, annotations, dimensions, roofs/floors, families and MEP tools. Catalog now has 174 tools in 8 groups.
-- Confirmation policy: `AlwaysConfirmed` now also covers file-writing and destructive tools (`create_project`, `create_family`, `export_families`, `fix_legacy_takeoff_fittings`, `manage_project_parameters`, `rebuild_piping_systems`, `rebuild_curtain_grids`, `rebuild_roof_curtain_grids`, `recreate_group_type_definitions`); misleading тАЬalways confirmedтАЭ wording was removed from tools that can still be auto-approved in тАЬNo confirmationsтАЭ mode.
+- Confirmation policy: `AlwaysConfirmed` now also covers file-writing and destructive tools (`create_project`, `create_family`, `export_families`, `fix_legacy_takeoff_fittings`, `manage_project_parameters`, `rebuild_piping_systems`, `rebuild_curtain_grids`, `rebuild_roof_curtain_grids`, `recreate_group_type_definitions`); misleading “always confirmed” wording was removed from tools that can still be auto-approved in “No confirmations” mode.
 - Write plans are bound to the document they were prepared for; applying a plan after the active document changed is refused with a clear error (including `close_document`, which now targets the resolved document).
 - Safer transactions: body exceptions roll back instead of committing (`orient`/`mirror`/`connect_mep_by_proximity`); `create_stairs` no longer cancels a committed scope and reports the stairs id on late errors; `create_dimensions` reference-mode items use a `TransactionGroup`; `recreate_group_type_definitions` replaces definitions atomically in a `TransactionGroup`; `assign_piping_system_networks` returns skipped boundary components and deletes only empty/component-only stray systems, reporting deleted ids.
 - File policy and arguments: `create_family` supports `overwrite` and states overwrites in the plan; `fix_legacy_takeoff_fittings` supports `overwrite` (default false) and states existing-file overwrites; `load_family`/`fix_legacy_takeoff_fittings` expose `overwriteParameterValues` (default false); relative template traversal (`..`, directory separators) is rejected in Core and the plugin; `set_wall_joins` rejects invalid end indices, reports non-walls in `skipped` and supports `dryRun`; `manage_project_parameters` schema/messages match its bind/unbind behavior; `open_document` falls back to the already-open document/open-file path with combined errors.
 - Documentation: replaced live-run logs with an anonymized testing summary, smoke-test checklist and known Revit API limitations; updated tool catalog, security notes and transaction/confirmation wording.
 
-## 0.1.0 тАФ 2026-12-16
+## 0.1.0 — 2026-12-16
 
 Initial release of RevitIntelligentChat.
 
-- Revit 2020тАУ2027 add-in (multi-targeted build `net48` / `net8.0-windows` / `net10.0-windows`) based on `NetIntelligentChat.Sources` 0.1.10.
+- Revit 2020–2027 add-in (multi-targeted build `net48` / `net8.0-windows` / `net10.0-windows`) based on `NetIntelligentChat.Sources` 0.1.10.
 - Dockable chat panel on the right and a "Chat with AI" button on the RevitIntelligentChat tab; fallback separate window.
 - Core tool catalog in 8 groups: read, edit, documentation, families, analysis, MEP, links, document and files; Russian localization and system prompt.
 - Confirmation cards, "Read-only" / "With confirmation" / "No confirmations" modes, `AlwaysConfirmed` for deletion, cleanup, document operations, file writes and export.
 - `sN` datasets for large selections and working with them via `set_view`, `set_transform`, `set_export`.
 - All Revit API calls on the UI thread via `ExternalEvent`; write tools use Revit transactions with rollback on errors, warning collection, and result verification. Some tools use more than one transaction or a transaction group (for example multi-step family, MEP and group workflows), so undo may require more than one `Ctrl+Z`.
-- File policy for reading families, opening/saving, templates and export; integration with MCP extensions and the EzRag knowledge base ("Add a knowledge baseтАж" setting).
-- Compatibility with Newtonsoft.Json 13.0.1тАУ13.0.4 (including versions preloaded by Revit 2023тАУ2027 and third-party add-ins) and `System.Net.Http` 4.0.0.0 for Revit 2020тАУ2024.
-- Accounted for Revit 2020тАУ2021 API limitations (ceilings, PDF export), 2024/2025 (`ElementId`, sets, filters, worksets).
+- File policy for reading families, opening/saving, templates and export; integration with MCP extensions and the EzRag knowledge base ("Add a knowledge base…" setting).
+- Compatibility with Newtonsoft.Json 13.0.1–13.0.4 (including versions preloaded by Revit 2023–2027 and third-party add-ins) and `System.Net.Http` 4.0.0.0 for Revit 2020–2024.
+- Accounted for Revit 2020–2021 API limitations (ceilings, PDF export), 2024/2025 (`ElementId`, sets, filters, worksets).
 - Theme and chat language follow Revit by default ("Same as Revit"): ribbon button and panel title are localized and update when the language changes; the theme follows the Revit theme.
 - Live verification notes and known API limitations are in `docs/testing.md`.

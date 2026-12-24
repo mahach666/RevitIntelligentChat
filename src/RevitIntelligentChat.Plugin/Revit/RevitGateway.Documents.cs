@@ -403,6 +403,10 @@ namespace RevitIntelligentChat.Plugin.Revit
             if (format == "pdf")
                 throw new ToolFailure("PDF export via the Revit API is available starting with Revit 2022. In this version, use DWG/DXF export or printing.");
 #endif
+#if !REVIT2024_OR_LATER
+            if (format == "ifc")
+                RequireIfcCategoryTable(app);
+#endif
             var pixelSize = Math.Max(400, Math.Min(4000, Int(args, "pixelSize", 1600)));
             var lines = new List<string>
             {
@@ -427,6 +431,20 @@ namespace RevitIntelligentChat.Plugin.Revit
                 ["exportSetup"] = setup,
             });
         }
+
+#if !REVIT2024_OR_LATER
+        // Before 2024 Revit finds categories in this table by their names in its current language, not by ID. With a table made in another
+        // language the export succeeds, but the file has no building elements.
+        private static void RequireIfcCategoryTable(UIApplication app)
+        {
+            var table = app.Application.ExportIFCCategoryTable;
+            var walls = LabelUtils.GetLabelFor(BuiltInCategory.OST_Walls);
+            if (!File.Exists(table) || RevitToolLogic.IfcTableListsCategory(File.ReadLines(table), walls))
+                return;
+            throw new ToolFailure("The IFC file would have no walls or other building elements: the IFC category table \"" + table + "\" has no category \"" + walls +
+                "\", so it was made for another Revit language. Ask the user to rename this file, then open File > Export > Options > IFC Options in Revit, click Standard and OK: Revit creates a table in its current language. Then repeat the export.");
+        }
+#endif
 
         private JObject ApplyExportDocument(UIApplication app, JObject payload)
         {

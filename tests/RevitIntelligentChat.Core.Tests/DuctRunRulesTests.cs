@@ -46,6 +46,18 @@ namespace RevitIntelligentChat.Core.Tests
         }
 
         [Fact]
+        public void ReadbackMustRecheckCurrentValuesAfterCommit()
+        {
+            var sizes = DuctRunRules.Dimensions(JObject.Parse("{'diameter':125}"), true);
+            double? current = 125;
+            Assert.Equal(125d, (double)DuctRunRules.VerifyReadback(sizes, _ => current)["diameter"]);
+            current = 150;
+            Assert.Throws<ToolFailure>(() => DuctRunRules.VerifyReadback(sizes, _ => current));
+            current = null;
+            Assert.Throws<ToolFailure>(() => DuctRunRules.VerifyReadback(sizes, _ => current));
+        }
+
+        [Fact]
         public void ConnectorDirectionIsDimensionlessWithSignedComponents()
         {
             var direction = DuctRunRules.Direction(0.6, -0.8, 0);

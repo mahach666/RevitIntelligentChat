@@ -33,6 +33,19 @@ namespace RevitIntelligentChat.Core.Revit
             !double.IsNaN(actualMm) && !double.IsInfinity(actualMm) &&
             Math.Abs(expectedMm - actualMm) <= 0.0003048; // 1e-6 internal feet
 
+        public static JObject VerifyReadback(JObject sizes, Func<string, double?> read)
+        {
+            var result = new JObject();
+            foreach (var size in sizes.Properties())
+            {
+                var actual = read(size.Name);
+                if (!actual.HasValue || !Matches((double)size.Value, actual.Value))
+                    throw new ToolFailure("Revit did not retain requested duct " + size.Name + ".");
+                result[size.Name] = actual.Value;
+            }
+            return result;
+        }
+
         public static JObject Direction(double x, double y, double z) =>
             new JObject { ["x"] = Math.Round(x, 6), ["y"] = Math.Round(y, 6), ["z"] = Math.Round(z, 6) };
     }

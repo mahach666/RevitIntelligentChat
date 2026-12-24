@@ -414,7 +414,25 @@ namespace RevitIntelligentChat.Plugin.Revit
             return Plan("Create MEP runs: " + payloadItems.Count, lines.Take(20), new JObject { ["runs"] = payloadItems });
         }
 
-        private static JObject CreateVerifiedDuct(Document doc, JObject item)
+        private static readonly Dictionary<string, BuiltInParameter> DuctSizeParameters = new Dictionary<string, BuiltInParameter>
+        {
+            ["diameter"] = BuiltInParameter.RBS_CURVE_DIAMETER_PARAM,
+            ["width"] = BuiltInParameter.RBS_CURVE_WIDTH_PARAM,
+            ["height"] = BuiltInParameter.RBS_CURVE_HEIGHT_PARAM
+        };
+
+        private static void ReadVerifiedDuct(Duct duct, JObject sizes, JObject result)
+        {
+            var values = DuctRunRules.VerifyReadback(sizes, key =>
+            {
+                var p = duct.get_Parameter(DuctSizeParameters[key]);
+                return p != null && p.StorageType == StorageType.Double ? (double?)ToMm(p.AsDouble()) : null;
+            });
+            foreach (var value in values.Properties())
+                result[value.Name] = Round((double)value.Value, 6);
+        }
+
+        private static JObject CreateVerifiedDuct(Document doc, JObject item, out string uniqueId)
         {
             var typeId = MakeId((long)item["typeId"]);
             var type = doc.GetElement(typeId) as DuctType;
@@ -423,15 +441,10 @@ namespace RevitIntelligentChat.Plugin.Revit
             var duct = Duct.Create(doc, MakeId((long)item["systemTypeId"]), typeId,
                 MakeId((long)item["levelId"]), ToXyz(item["start"]), ToXyz(item["end"]));
             if (duct == null) throw new ToolFailure("Revit did not create the duct.");
-            var parameters = new Dictionary<string, BuiltInParameter>
-            {
-                ["diameter"] = BuiltInParameter.RBS_CURVE_DIAMETER_PARAM,
-                ["width"] = BuiltInParameter.RBS_CURVE_WIDTH_PARAM,
-                ["height"] = BuiltInParameter.RBS_CURVE_HEIGHT_PARAM
-            };
+            uniqueId = duct.UniqueId;
             foreach (var size in sizes.Properties())
             {
-                var p = duct.get_Parameter(parameters[size.Name]);
+                var p = duct.get_Parameter(DuctSizeParameters[size.Name]);
                 var expected = (double)size.Value;
                 if (p == null || p.StorageType != StorageType.Double || p.IsReadOnly)
                     throw new ToolFailure("Could not set duct " + size.Name + ": parameter is unavailable or read-only.");
@@ -442,15 +455,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             if (sizes.Count > 0)
             {
                 doc.Regenerate();
-                foreach (var size in sizes.Properties())
-                {
-                    var p = duct.get_Parameter(parameters[size.Name]);
-                    var requested = (double)size.Value;
-                    if (p == null || p.StorageType != StorageType.Double ||
-                        !DuctRunRules.Matches(requested, ToMm(p.AsDouble())))
-                        throw new ToolFailure("Revit did not retain requested duct " + size.Name + ".");
-                    result[size.Name] = Round(ToMm(p.AsDouble()), 6);
-                }
+                ReadVerifiedDuct(duct, sizes, result);
             }
             return result;
         }
@@ -462,115 +467,147 @@ namespace RevitIntelligentChat.Plugin.Revit
             var created = new JArray();
             var problems = new JArray();
             var createdTypeIds = new Dictionary<string, ElementId>(StringComparer.OrdinalIgnoreCase);
+            var ducts = new List<(JObject Result, JObject Request, string UniqueId)>();
             List<string> warnings;
-            InTransaction(doc, "RevitIntelligentChat: create MEP runs", () =>
+            // Revit updaters can change an item at outer transaction commit. Keep the
+            // group reversible until all created ducts have been read after that commit.
+            using var group = items.OfType<JObject>().Any(item => (string)item["kind"] == "duct")
+                ? new TransactionGroup(doc, "RevitIntelligentChat: create MEP runs") : null;
+            if (group != null && group.Start() != TransactionStatus.Started)
+                throw new ToolFailure("Revit could not start the MEP run transaction group.");
+            try
             {
-                foreach (JObject item in items)
+                InTransaction(doc, "RevitIntelligentChat: create MEP runs", () =>
                 {
-                    if ((string)item["kind"] == "duct")
+                    foreach (JObject item in items)
                     {
-                        using (var sub = new SubTransaction(doc))
+                        if ((string)item["kind"] == "duct")
                         {
-                            if (sub.Start() != TransactionStatus.Started)
-                                throw new ToolFailure("Revit could not start the duct subtransaction.");
-                            JObject actual;
-                            try { actual = CreateVerifiedDuct(doc, item); }
-                            catch (Exception ex) when (!(ex is Autodesk.Revit.Exceptions.RegenerationFailedException) &&
-                                (ex is ToolFailure || ex.GetType() == typeof(Autodesk.Revit.Exceptions.ArgumentException) ||
-                                 ex.GetType() == typeof(Autodesk.Revit.Exceptions.InvalidOperationException)))
+                            using (var sub = new SubTransaction(doc))
                             {
-                                if (sub.GetStatus() != TransactionStatus.Started || sub.RollBack() != TransactionStatus.RolledBack)
-                                    throw new ToolFailure("Revit could not roll back the failed duct.");
-                                problems.Add(new JObject { ["kind"] = "duct", ["reason"] = ex.Message });
-                                continue;
-                            }
-                            if (sub.Commit() != TransactionStatus.Committed)
-                                throw new ToolFailure("Revit did not commit the duct subtransaction.");
-                            created.Add(actual);
-                        }
-                        continue;
-                    }
-                    try
-                    {
-                        var kind = (string)item["kind"];
-                        var start = ToXyz(item["start"]);
-                        var end = ToXyz(item["end"]);
-                        var levelId = MakeId((long)item["levelId"]);
-                        ElementId typeId = item["typeId"] != null ? MakeId((long)item["typeId"]) : ElementId.InvalidElementId;
-                        Element element;
-                        if (kind == "flexpipe")
-                        {
-                            if (item["createTypeName"] != null && typeId == ElementId.InvalidElementId)
-                            {
-                                var createName = (string)item["createTypeName"];
-                                if (!createdTypeIds.TryGetValue(createName, out typeId))
+                                if (sub.Start() != TransactionStatus.Started)
+                                    throw new ToolFailure("Revit could not start the duct subtransaction.");
+                                JObject actual;
+                                string uniqueId;
+                                try { actual = CreateVerifiedDuct(doc, item, out uniqueId); }
+                                catch (Exception ex) when (!(ex is Autodesk.Revit.Exceptions.RegenerationFailedException) &&
+                                    (ex is ToolFailure || ex.GetType() == typeof(Autodesk.Revit.Exceptions.ArgumentException) ||
+                                     ex.GetType() == typeof(Autodesk.Revit.Exceptions.InvalidOperationException)))
                                 {
-                                    var existingType = new FilteredElementCollector(doc).OfClass(typeof(Autodesk.Revit.DB.Plumbing.FlexPipeType)).Cast<Autodesk.Revit.DB.Plumbing.FlexPipeType>()
-                                        .FirstOrDefault(t => string.Equals(t.Name ?? "", createName, StringComparison.OrdinalIgnoreCase));
-                                    if (existingType != null)
-                                    {
-                                        typeId = existingType.Id;
-                                    }
-                                    else
-                                    {
-                                        var baseType = new FilteredElementCollector(doc).OfClass(typeof(Autodesk.Revit.DB.Plumbing.FlexPipeType)).Cast<Autodesk.Revit.DB.Plumbing.FlexPipeType>().FirstOrDefault();
-                                        if (baseType == null) throw new ToolFailure("No FlexPipeType exists in the document to duplicate.");
-                                        var dup = baseType.Duplicate(createName) as Autodesk.Revit.DB.Plumbing.FlexPipeType;
-                                        if (dup == null) throw new ToolFailure("Revit did not create FlexPipeType \"" + createName + "\".");
-                                        typeId = dup.Id;
-                                    }
-                                    createdTypeIds[createName] = typeId;
+                                    if (sub.GetStatus() != TransactionStatus.Started || sub.RollBack() != TransactionStatus.RolledBack)
+                                        throw new ToolFailure("Revit could not roll back the failed duct.");
+                                    problems.Add(new JObject { ["kind"] = "duct", ["reason"] = ex.Message });
+                                    continue;
                                 }
+                                if (sub.Commit() != TransactionStatus.Committed)
+                                    throw new ToolFailure("Revit did not commit the duct subtransaction.");
+                                created.Add(actual);
+                                ducts.Add((actual, item, uniqueId));
                             }
-                            if (typeId == ElementId.InvalidElementId) throw new ToolFailure("Flex pipe type is not specified.");
-                            var pts = new List<XYZ>();
-                            foreach (var token in (JArray)item["points"]) pts.Add(ToXyz(token));
-                            element = Autodesk.Revit.DB.Plumbing.FlexPipe.Create(doc, MakeId((long)item["systemTypeId"]), typeId, levelId, pts);
-                        }
-                        else if (kind == "pipe")
-                            element = Pipe.Create(doc, MakeId((long)item["systemTypeId"]), typeId, levelId, start, end);
-                        else if (kind == "conduit")
-                            element = Conduit.Create(doc, typeId, start, end, levelId);
-                        else
-                            element = CableTray.Create(doc, typeId, start, end, levelId);
-                        if (element == null)
-                        {
-                            problems.Add(new JObject { ["kind"] = kind, ["reason"] = "Revit did not create the run" });
                             continue;
                         }
-                        if (item["diameter"] != null)
+                        try
                         {
-                            var bip = (kind == "pipe" || kind == "flexpipe") ? BuiltInParameter.RBS_PIPE_DIAMETER_PARAM : BuiltInParameter.RBS_CONDUIT_DIAMETER_PARAM;
-                            var p = element.get_Parameter(bip);
-                            if (p != null && !p.IsReadOnly)
-                                p.Set(FromMm((double)item["diameter"]));
+                            var kind = (string)item["kind"];
+                            var start = ToXyz(item["start"]);
+                            var end = ToXyz(item["end"]);
+                            var levelId = MakeId((long)item["levelId"]);
+                            ElementId typeId = item["typeId"] != null ? MakeId((long)item["typeId"]) : ElementId.InvalidElementId;
+                            Element element;
+                            if (kind == "flexpipe")
+                            {
+                                if (item["createTypeName"] != null && typeId == ElementId.InvalidElementId)
+                                {
+                                    var createName = (string)item["createTypeName"];
+                                    if (!createdTypeIds.TryGetValue(createName, out typeId))
+                                    {
+                                        var existingType = new FilteredElementCollector(doc).OfClass(typeof(Autodesk.Revit.DB.Plumbing.FlexPipeType)).Cast<Autodesk.Revit.DB.Plumbing.FlexPipeType>()
+                                            .FirstOrDefault(t => string.Equals(t.Name ?? "", createName, StringComparison.OrdinalIgnoreCase));
+                                        if (existingType != null)
+                                        {
+                                            typeId = existingType.Id;
+                                        }
+                                        else
+                                        {
+                                            var baseType = new FilteredElementCollector(doc).OfClass(typeof(Autodesk.Revit.DB.Plumbing.FlexPipeType)).Cast<Autodesk.Revit.DB.Plumbing.FlexPipeType>().FirstOrDefault();
+                                            if (baseType == null) throw new ToolFailure("No FlexPipeType exists in the document to duplicate.");
+                                            var dup = baseType.Duplicate(createName) as Autodesk.Revit.DB.Plumbing.FlexPipeType;
+                                            if (dup == null) throw new ToolFailure("Revit did not create FlexPipeType \"" + createName + "\".");
+                                            typeId = dup.Id;
+                                        }
+                                        createdTypeIds[createName] = typeId;
+                                    }
+                                }
+                                if (typeId == ElementId.InvalidElementId) throw new ToolFailure("Flex pipe type is not specified.");
+                                var pts = new List<XYZ>();
+                                foreach (var token in (JArray)item["points"]) pts.Add(ToXyz(token));
+                                element = Autodesk.Revit.DB.Plumbing.FlexPipe.Create(doc, MakeId((long)item["systemTypeId"]), typeId, levelId, pts);
+                            }
+                            else if (kind == "pipe")
+                                element = Pipe.Create(doc, MakeId((long)item["systemTypeId"]), typeId, levelId, start, end);
+                            else if (kind == "conduit")
+                                element = Conduit.Create(doc, typeId, start, end, levelId);
                             else
-                                problems.Add(new JObject { ["elementId"] = IdValue(element.Id), ["reason"] = "could not set diameter: parameter is unavailable" });
+                                element = CableTray.Create(doc, typeId, start, end, levelId);
+                            if (element == null)
+                            {
+                                problems.Add(new JObject { ["kind"] = kind, ["reason"] = "Revit did not create the run" });
+                                continue;
+                            }
+                            if (item["diameter"] != null)
+                            {
+                                var bip = (kind == "pipe" || kind == "flexpipe") ? BuiltInParameter.RBS_PIPE_DIAMETER_PARAM : BuiltInParameter.RBS_CONDUIT_DIAMETER_PARAM;
+                                var p = element.get_Parameter(bip);
+                                if (p != null && !p.IsReadOnly)
+                                    p.Set(FromMm((double)item["diameter"]));
+                                else
+                                    problems.Add(new JObject { ["elementId"] = IdValue(element.Id), ["reason"] = "could not set diameter: parameter is unavailable" });
+                            }
+                            if (item["width"] != null || item["height"] != null)
+                            {
+                                if (item["width"] != null)
+                                {
+                                    var bip = kind == "duct" ? BuiltInParameter.RBS_CURVE_WIDTH_PARAM : BuiltInParameter.RBS_CABLETRAY_WIDTH_PARAM;
+                                    var p = element.get_Parameter(bip);
+                                    if (p != null && !p.IsReadOnly) p.Set(FromMm((double)item["width"]));
+                                }
+                                if (item["height"] != null)
+                                {
+                                    var bip = kind == "duct" ? BuiltInParameter.RBS_CURVE_HEIGHT_PARAM : BuiltInParameter.RBS_CABLETRAY_HEIGHT_PARAM;
+                                    var p = element.get_Parameter(bip);
+                                    if (p != null && !p.IsReadOnly) p.Set(FromMm((double)item["height"]));
+                                }
+                            }
+                            created.Add(new JObject { ["id"] = IdValue(element.Id), ["kind"] = kind });
                         }
-                        if (item["width"] != null || item["height"] != null)
+                        catch (Exception ex) when (!(ex is Autodesk.Revit.Exceptions.RegenerationFailedException))
                         {
-                            if (item["width"] != null)
-                            {
-                                var bip = kind == "duct" ? BuiltInParameter.RBS_CURVE_WIDTH_PARAM : BuiltInParameter.RBS_CABLETRAY_WIDTH_PARAM;
-                                var p = element.get_Parameter(bip);
-                                if (p != null && !p.IsReadOnly) p.Set(FromMm((double)item["width"]));
-                            }
-                            if (item["height"] != null)
-                            {
-                                var bip = kind == "duct" ? BuiltInParameter.RBS_CURVE_HEIGHT_PARAM : BuiltInParameter.RBS_CABLETRAY_HEIGHT_PARAM;
-                                var p = element.get_Parameter(bip);
-                                if (p != null && !p.IsReadOnly) p.Set(FromMm((double)item["height"]));
-                            }
+                            problems.Add(new JObject { ["kind"] = item["kind"], ["reason"] = ex.Message });
                         }
-                        created.Add(new JObject { ["id"] = IdValue(element.Id), ["kind"] = kind });
                     }
-                    catch (Exception ex)
-                    {
-                        problems.Add(new JObject { ["kind"] = item["kind"], ["reason"] = ex.Message });
-                    }
+                    return 0;
+                }, out warnings);
+                foreach (var record in ducts)
+                {
+                    var duct = doc.GetElement(MakeId((long)record.Result["id"])) as Duct;
+                    if (duct == null || duct.UniqueId != record.UniqueId ||
+                        IdValue(duct.GetTypeId()) != (long)record.Request["typeId"])
+                        throw new ToolFailure("A created duct disappeared or changed type at commit; the batch must be rolled back.");
+                    var type = doc.GetElement(duct.GetTypeId()) as DuctType;
+                    if (type == null) throw new ToolFailure("A created duct type is unavailable at commit.");
+                    var sizes = DuctRunRules.Dimensions(record.Request, type.Shape == ConnectorProfileType.Round);
+                    ReadVerifiedDuct(duct, sizes, record.Result);
                 }
-                return 0;
-            }, out warnings);
+                if (group != null && group.Assimilate() != TransactionStatus.Committed)
+                    throw new ToolFailure("Revit did not commit the MEP run transaction group.");
+            }
+            catch
+            {
+                if (group != null && group.GetStatus() == TransactionStatus.Started &&
+                    group.RollBack() != TransactionStatus.RolledBack)
+                    throw new ToolFailure("Revit could not roll back the MEP run transaction group.");
+                throw;
+            }
             var result = new JObject { ["applied"] = created.Count > 0, ["created"] = created };
             if (problems.Count > 0) result["problems"] = new JArray(problems.Take(50));
             AddWarnings(result, warnings);

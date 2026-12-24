@@ -2,10 +2,15 @@
 
 ## Unreleased
 
-- Added DGN, DWF, DWFx, SAT, FBX, NWC, STL, OBJ and STEP to `export_document`. Use `list_export_setups` to discover saved DWG, DXF and DGN setups in a project and `dryRun` to preview the export.
-- IFC, DWF and DWFx now roll back temporary model changes. Failed exports report any new or changed output files detected on disk.
-- Export preview rejects unprintable views for formats that require printing. IFC and gbXML reject view and sheet IDs. STL requires Revit 2021.1 or later.
 - In Revit 2020-2023, IFC export is refused when the IFC category table was made for another Revit language, and the message says how to create a new one. Such an export used to report success for a file without walls and other building elements.
+
+## 0.8.0 - 2026-12-24
+
+- Added DGN, DWF, DWFx, SAT, FBX, NWC, STL, OBJ and STEP to `export_document`. Use `list_export_setups` to discover saved DWG, DXF and DGN setups in a project and `dryRun` to preview the export.
+- IFC, gbXML, DWF and DWFx now roll back temporary model changes. Failed exports report any new or changed output files detected on disk.
+- Export preview rejects unprintable views for formats that require printing. IFC and gbXML reject view and sheet IDs. STL requires Revit 2021.1 or later.
+- A PNG export keeps a base name with dots, such as `Plan 1.2`. Revit used to cut it at the last dot.
+- Fixed the gbXML export in Revit 2027. Revit refused it without an open transaction.
 - Codex and other agent programs installed by npm start when the `PATH` of the computer is longer than 8191 characters. Windows ignored such a `PATH`, and the program did not find Node.js. The chat now leaves missing and repeated folders out of a long `PATH` for the programs it starts; the `PATH` of the computer is not changed.
 - The error messages of Windows about an agent program are readable when Windows is not in English.
 - Updated NetIntelligentChat to 0.3.1.

@@ -69,9 +69,10 @@ namespace RevitIntelligentChat.Plugin.Revit
             // Recover an enclosing rectangle along a straight element's projected axis.
             // Use actual solid edges, not a second projection of the world-aligned box.
             // Unsupported, curved or incomplete geometry deliberately keeps the old bound.
-            internal Obstacle ModelObstacle(Element element, View view, Box fallback, out bool refined)
+            internal Obstacle ModelObstacle(Element element, View view, Box fallback, out bool refined, out bool fromModel)
             {
                 refined = false;
+                fromModel = false;
                 var axis = element.Location is LocationCurve location ? location.Curve as Line : null;
                 if (axis == null || !axis.IsBound) return new Obstacle(fallback);
                 var p0 = Project(axis.GetEndPoint(0));
@@ -86,50 +87,37 @@ namespace RevitIntelligentChat.Plugin.Revit
                 if (AxisAligned(_right) && AxisAligned(_up) && Math.Max(Math.Abs(u), Math.Abs(v)) > 0.999999)
                     return new Obstacle(fallback);
 
-                double left = double.PositiveInfinity, bottom = double.PositiveInfinity;
-                double right = double.NegativeInfinity, top = double.NegativeInfinity;
-                int edges = 0;
-                var along = _right * u + _up * v;
-                var across = _right * -v + _up * u;
-                (double X, double Y) Local(XYZ point)
+                TagLayout.GeometryStatus Measure(TagLayout.ModelObstacleBounds bounds, Options options)
                 {
-                    var p = Project(point);
-                    return (p.X * u + p.Y * v, -p.X * v + p.Y * u);
-                }
-                void Include(double x, double y, double rx = 0, double ry = 0)
-                {
-                    left = Math.Min(left, x - rx); right = Math.Max(right, x + rx);
-                    bottom = Math.Min(bottom, y - ry); top = Math.Max(top, y + ry);
-                }
-                void Point(XYZ point)
-                {
-                    var p = Local(point);
-                    Include(p.X, p.Y);
-                }
-                bool CurveBounds(Curve curve)
-                {
-                    if (++edges > 512) return false;
-                    if (curve is Line line && line.IsBound)
+                    int edges = 0;
+                    var along = _right * bounds.U + _up * bounds.V;
+                    var across = _right * -bounds.V + _up * bounds.U;
+                    void Include(XYZ point, double rx = 0, double ry = 0)
                     {
-                        Point(line.GetEndPoint(0)); Point(line.GetEndPoint(1));
-                        return true;
+                        var p = Project(point);
+                        bounds.Include(p.X, p.Y, rx, ry);
                     }
-                    if (curve is Arc arc)
+                    bool CurveBounds(Curve curve)
                     {
-                        // Full circle is an upper bound even if this is a trimmed arc.
-                        var c = Local(arc.Center);
-                        double Extent(XYZ dir) => arc.Radius * _mmPerFoot *
-                            Math.Sqrt(Math.Pow(arc.XDirection.DotProduct(dir), 2) + Math.Pow(arc.YDirection.DotProduct(dir), 2));
-                        Include(c.X, c.Y, Extent(along), Extent(across));
-                        return true;
+                        if (++edges > 512) return false;
+                        if (curve is Line line && line.IsBound)
+                        {
+                            Include(line.GetEndPoint(0)); Include(line.GetEndPoint(1));
+                            return true;
+                        }
+                        if (curve is Arc arc)
+                        {
+                            // Full circle is an upper bound even if this is a trimmed arc.
+                            double Extent(XYZ dir) => arc.Radius * _mmPerFoot *
+                                Math.Sqrt(Math.Pow(arc.XDirection.DotProduct(dir), 2) + Math.Pow(arc.YDirection.DotProduct(dir), 2));
+                            Include(arc.Center, Extent(along), Extent(across));
+                            return true;
+                        }
+                        return false;
                     }
-                    return false;
-                }
 
-                try
-                {
-                    var objects = element.get_Geometry(new Options { View = view });
-                    if (objects == null) return new Obstacle(fallback);
+                    var objects = element.get_Geometry(options);
+                    if (objects == null) return TagLayout.GeometryStatus.NoSolid;
                     BoundingBoxXYZ modelBox = null;
                     bool solidFound = false;
                     foreach (GeometryObject obj in objects)
@@ -141,11 +129,11 @@ namespace RevitIntelligentChat.Plugin.Revit
                             foreach (Face face in solid.Faces)
                             {
                                 if (face is PlanarFace) continue;
-                                if (!(face is CylindricalFace cylinder)) return new Obstacle(fallback);
+                                if (!(face is CylindricalFace cylinder)) return TagLayout.GeometryStatus.Unsupported;
                                 // Bound the complete cylinder using its radius and a conservative axial
                                 // interval from the full model box. This also covers trimmed side faces.
                                 modelBox = modelBox ?? element.get_BoundingBox(null);
-                                if (modelBox == null) return new Obstacle(fallback);
+                                if (modelBox == null) return TagLayout.GeometryStatus.Unsupported;
                                 var direction = cylinder.Axis.Normalize();
                                 var origin = cylinder.Origin;
                                 var limits = Corners(modelBox).Select(p => (p - origin).DotProduct(direction)).ToArray();
@@ -154,27 +142,39 @@ namespace RevitIntelligentChat.Plugin.Revit
                                 double Radial(XYZ dir) => _mmPerFoot *
                                     Math.Sqrt(Math.Pow(radius0.DotProduct(dir), 2) + Math.Pow(radius1.DotProduct(dir), 2));
                                 var rx = Radial(along); var ry = Radial(across);
-                                var first = Local(origin + direction * limits.Min());
-                                var last = Local(origin + direction * limits.Max());
-                                Include(first.X, first.Y, rx, ry);
-                                Include(last.X, last.Y, rx, ry);
+                                Include(origin + direction * limits.Min(), rx, ry);
+                                Include(origin + direction * limits.Max(), rx, ry);
                             }
                             foreach (Edge edge in solid.Edges)
-                                if (!CurveBounds(edge.AsCurve())) return new Obstacle(fallback);
+                                if (!CurveBounds(edge.AsCurve())) return TagLayout.GeometryStatus.Unsupported;
                         }
                         else if (obj is Curve curve)
                         {
-                            if (!CurveBounds(curve)) return new Obstacle(fallback);
+                            if (!CurveBounds(curve)) return TagLayout.GeometryStatus.Unsupported;
                         }
-                        else return new Obstacle(fallback); // instances/meshes/other shapes may extend beyond the measured solids
+                        else return TagLayout.GeometryStatus.Unsupported;
                     }
-                    if (!solidFound || !(left < right && bottom < top) ||
-                        double.IsInfinity(left) || double.IsInfinity(right) || double.IsInfinity(bottom) || double.IsInfinity(top))
-                        return new Obstacle(fallback);
-                    // Small paper-space allowance around analytic boundaries for numerical tolerances.
-                    const double margin = 0.1;
-                    refined = true;
-                    return new Obstacle(new Box(left - margin, bottom - margin, right + margin, top + margin), u, v);
+                    return solidFound ? TagLayout.GeometryStatus.Complete : TagLayout.GeometryStatus.NoSolid;
+                }
+
+                try
+                {
+                    Func<TagLayout.ModelObstacleBounds, TagLayout.GeometryStatus> measureModel = null;
+                    if (element is Wall)
+                    {
+                        // A clipped wall may return only empty solids for Options.View.
+                        // Query its complete solid before falling back to an inflated
+                        // world-aligned box. No transaction, visibility change or
+                        // guessed nominal width is needed, including at wall joins.
+                        measureModel = bounds =>
+                        {
+                            using var options = new Options { DetailLevel = ViewDetailLevel.Fine };
+                            return Measure(bounds, options);
+                        };
+                    }
+                    using var viewOptions = new Options { View = view };
+                    return TagLayout.BuildModelObstacle(fallback, dx, dy, bounds => Measure(bounds, viewOptions),
+                        measureModel, out refined, out fromModel);
                 }
                 catch (Exception ex) when (IsTagError(ex))
                 {
@@ -306,7 +306,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             }
 
             // Enumerate the view once. Never continue with a truncated obstacle list.
-            int scanned = 0, refinedObstacles = 0;
+            int scanned = 0, refinedObstacles = 0, fullModelObstacles = 0;
             foreach (var element in new FilteredElementCollector(doc, view.Id).WhereElementIsNotElementType())
             {
                 CheckPreparationBudget();
@@ -336,8 +336,9 @@ namespace RevitIntelligentChat.Plugin.Revit
                     if (annotation) annotations.Add(rect);
                     else
                     {
-                        geometry.Add(plane.ModelObstacle(element, view, rect, out bool refined));
+                        geometry.Add(plane.ModelObstacle(element, view, rect, out bool refined, out bool fromModel));
                         if (refined) refinedObstacles++;
+                        if (fromModel) fullModelObstacles++;
                     }
                     if (!target) continue;
                     var anchor = TagAnchor(view, element, box);
@@ -471,7 +472,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             {
                 $"View #{IdValue(view.Id)} {view.Name}, 1:{view.Scale}. Type #{typeId} {symbol.FamilyName} / {symbol.Name}.",
                 $"Create {placements.Count} horizontal tags with leaders. Skipped: {problems.Count}.",
-                $"Model obstacles: {geometry.Count}; measured oriented outlines: {refinedObstacles}; enclosing boxes: {geometry.Count - refinedObstacles}.",
+                $"Model obstacles: {geometry.Count}; measured oriented outlines: {refinedObstacles} (full-model walls: {fullModelObstacles}); enclosing boxes: {geometry.Count - refinedObstacles}.",
                 "Approximate bounds in this model only. Check linked backgrounds and final leaders visually."
             };
             foreach (JObject item in placements)

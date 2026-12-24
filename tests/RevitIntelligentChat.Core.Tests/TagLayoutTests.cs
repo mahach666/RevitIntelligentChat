@@ -191,6 +191,96 @@ namespace RevitIntelligentChat.Core.Tests
                     Assert.False(result[i].Bounds.Overlaps(result[j].Bounds));
         }
 
+        [Theory]
+        [InlineData(0)]
+        [InlineData(30)]
+        [InlineData(45)]
+        public void BuildsWallObstaclesFromFullModelWhenViewProvidesEmptySolids(int angle)
+        {
+            double r = angle * Math.PI / 180, c = Math.Cos(r), s = Math.Sin(r);
+            var obstacles = new List<Obstacle>();
+            var labels = new List<Label>();
+            var oldObstacles = new List<Obstacle>();
+
+            Obstacle Build(double offset, bool wall)
+            {
+                // Raw projected vertices and location curve, not a prebuilt OBB.
+                (double X, double Y) Project(double a, double b) => (a * c - b * s, a * s + b * c);
+                var vertices = new[] { Project(-110, offset - 2), Project(-110, offset + 2),
+                    Project(110, offset - 2), Project(110, offset + 2) };
+                // Revit model-axis bounds get projected into the view again.
+                var bbox = vertices;
+                var fallback = new Box(bbox.Min(p => p.X), bbox.Min(p => p.Y),
+                    bbox.Max(p => p.X), bbox.Max(p => p.Y));
+                TagLayout.GeometryStatus Solid(TagLayout.ModelObstacleBounds bounds)
+                {
+                    foreach (var p in vertices) bounds.Include(p.X, p.Y);
+                    return TagLayout.GeometryStatus.Complete;
+                }
+
+                int fullReads = 0;
+                var ob = TagLayout.BuildModelObstacle(fallback, 220 * c, 220 * s,
+                    bounds => wall ? TagLayout.GeometryStatus.NoSolid : Solid(bounds),
+                    bounds => { fullReads++; return Solid(bounds); },
+                    out var refined, out var fullModel);
+                Assert.True(refined);
+                Assert.Equal(wall, fullModel);
+                Assert.Equal(wall ? 1 : 0, fullReads);
+                var centre = Project(0, offset);
+                Assert.True(ob.Overlaps(new Box(centre.X - 1, centre.Y - 1, centre.X + 1, centre.Y + 1)));
+                oldObstacles.Add(wall ? new Obstacle(fallback) : ob);
+                return ob;
+            }
+
+            for (int i = 0; i < 24; i++)
+            {
+                double offset = (i - 11.5) * 42;
+                obstacles.Add(Build(offset, false));
+                labels.Add(new Label(i + 1, -offset * s, offset * c, 12, 4));
+                if (i < 22) obstacles.Add(Build(offset + 21, true));
+            }
+            var result = TagLayout.Plan(labels, null, obstacles, new List<Box>(), () => { });
+            Assert.Equal(24, result.Count);
+            if (angle != 0) Assert.True(TagLayout.Plan(labels, null, oldObstacles, new List<Box>(), () => { }).Count < 24);
+            Assert.All(result, p => Assert.DoesNotContain(obstacles, b => b.Overlaps(p.Bounds)));
+        }
+
+        [Fact]
+        public void FullModelWallOutlineIncludesJoinedEndsAndViewCurves()
+        {
+            var obstacle = TagLayout.BuildModelObstacle(new Box(-110, -30, 110, 30), 100, 0,
+                b => { b.Include(0, 4); return TagLayout.GeometryStatus.NoSolid; },
+                b =>
+                {
+                    // Joined wall extends beyond both location-curve ends.
+                    b.Include(-12, -2); b.Include(115, 2);
+                    return TagLayout.GeometryStatus.Complete;
+                }, out var refined, out var fullModel);
+            Assert.True(refined);
+            Assert.True(fullModel);
+            Assert.True(obstacle.Overlaps(new Box(103, -1, 106, 1)));
+            Assert.True(obstacle.Overlaps(new Box(-11, 3, -10, 3.5)));
+            Assert.False(obstacle.Overlaps(new Box(4, 8, 9, 10)));
+        }
+
+        [Theory]
+        [InlineData(1, 1, true)]
+        [InlineData(1, 2, true)]
+        [InlineData(2, 0, false)]
+        public void IncompleteGeometryKeepsFallback(int viewStatus, int modelStatus, bool expectModel)
+        {
+            var fallback = new Box(-80, -80, 80, 80);
+            int modelCalls = 0;
+            var obstacle = TagLayout.BuildModelObstacle(fallback, 60, 60,
+                b => { b.Include(0, 0); return (TagLayout.GeometryStatus)viewStatus; },
+                b => { modelCalls++; b.Include(2, 3); return (TagLayout.GeometryStatus)modelStatus; },
+                out var refined, out var fullModel);
+            Assert.False(refined);
+            Assert.False(fullModel);
+            Assert.Equal(expectModel ? 1 : 0, modelCalls);
+            Assert.True(obstacle.Overlaps(new Box(50, 50, 55, 55)));
+        }
+
         [Fact]
         public void ConservativeAlignedFallbackStillBlocksTheEnclosingRectangle()
         {

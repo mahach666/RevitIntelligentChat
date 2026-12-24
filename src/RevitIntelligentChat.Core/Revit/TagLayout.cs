@@ -75,6 +75,67 @@ namespace RevitIntelligentChat.Core.Revit
             }
         }
 
+        internal enum GeometryStatus { Complete, NoSolid, Unsupported }
+
+        // Accumulate extrema of actual projected geometry in the element's own
+        // axis basis, without first enclosing it in model or view axes.
+        internal sealed class ModelObstacleBounds
+        {
+            internal readonly double U, V;
+            private double _left = double.PositiveInfinity, _bottom = double.PositiveInfinity;
+            private double _right = double.NegativeInfinity, _top = double.NegativeInfinity;
+
+            internal ModelObstacleBounds(double u, double v)
+            {
+                U = u;
+                V = v;
+            }
+
+            internal void Include(double x, double y, double alongRadius = 0, double acrossRadius = 0)
+            {
+                double along = x * U + y * V, across = -x * V + y * U;
+                _left = Math.Min(_left, along - alongRadius);
+                _right = Math.Max(_right, along + alongRadius);
+                _bottom = Math.Min(_bottom, across - acrossRadius);
+                _top = Math.Max(_top, across + acrossRadius);
+            }
+
+            internal Box? Bounds()
+            {
+                if (!(_left < _right && _bottom < _top) ||
+                    double.IsInfinity(_left) || double.IsInfinity(_right) ||
+                    double.IsInfinity(_bottom) || double.IsInfinity(_top)) return null;
+                const double margin = 0.1;
+                return new Box(_left - margin, _bottom - margin, _right + margin, _top + margin);
+            }
+        }
+
+        // When a wall has no solid in view geometry (e.g. it is clipped or outside
+        // the cut plane), its full model geometry can still provide a conservative
+        // projected outline. Do not estimate width from the location curve or
+        // shrink an unsupported geometry to the pieces that happened to be read.
+        internal static Obstacle BuildModelObstacle(Box fallback, double dx, double dy,
+            Func<ModelObstacleBounds, GeometryStatus> measureView,
+            Func<ModelObstacleBounds, GeometryStatus> measureModel,
+            out bool refined, out bool fromModel)
+        {
+            refined = false;
+            fromModel = false;
+            double length = Math.Sqrt(dx * dx + dy * dy);
+            if (!(length > 0.01) || double.IsInfinity(length)) return new Obstacle(fallback);
+            var bounds = new ModelObstacleBounds(dx / length, dy / length);
+            var status = measureView(bounds);
+            bool useModel = status == GeometryStatus.NoSolid && measureModel != null;
+            // Keep any supported view curves when extending the bounds with the
+            // full model solid, so view geometry is not lost during fallback.
+            if (useModel) status = measureModel(bounds);
+            var result = bounds.Bounds();
+            if (status != GeometryStatus.Complete || !result.HasValue) return new Obstacle(fallback);
+            refined = true;
+            fromModel = useModel;
+            return new Obstacle(result.Value, bounds.U, bounds.V);
+        }
+
         internal readonly struct Label
         {
             internal readonly long Id;

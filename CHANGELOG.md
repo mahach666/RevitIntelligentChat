@@ -3,10 +3,22 @@
 ## Unreleased
 
 - Added always-confirmed `arrange_annotations` to reposition existing tag heads and adjustable linear dimension text in supported views. Preview estimates conflicts with labels, leaders and model geometry; dimension references and defining lines are checked before commit. Results require visual inspection.
+- Create or copy an RFA without reloading it into a project with `create_family_document`. Inspect the active family with `inspect_family_document` and apply ordered, confirmed changes in one transaction with `edit_family_document`; save separately. Supports types, parameters, formulas, materials, extrusions and round duct connectors.
+- Added `get_plan_view_range` to inspect plan range references and offsets, and `move_sheet_items` to move existing viewports and schedules to explicit sheet coordinates with preview and read-back.
+- `override_graphics` preserves unspecified direct overrides; use `reset=true` to clear direct overrides on selected targets.
+- `analyze_sheet_layout` detects schedule overlaps and outside-sheet placement and reports missing bounds instead of assuming an A3 sheet.
+
+## 0.9.0 - 2026-12-24
+
+- One button under the input field opens a window with the provider, the model and the reasoning effort: the providers and the agent programs found on the computer on the left, the models on the right, the effort below, a search over all models above. Nothing changes until a model is picked. Another provider goes on with the conversation, another agent program starts a new chat, and the window says so before the choice.
+- A second click on the button of a list under the input field closes the list. Before, it opened again.
+- After a choice of a model or an access mode the cursor is in the input field.
+- Another agent program chosen for a conversation opened from the chat list starts a new chat. Before, it went on without the earlier messages, although they were on the screen.
 - In Revit 2020-2023, IFC export is refused when the IFC category table was made for another Revit language, and the message says how to create a new one. Such an export used to report success for a file without walls and other building elements.
 - Added `list_paintable_faces` and `paint_faces` to inspect, apply and remove paint on explicit element faces.
 - Added `list_mep_types` for run and system types and `check_mep_network_sizes` to review duct/pipe size changes, branches, connector mismatches and coverage limits.
 - Added `create_mep_fittings` for explicit free connectors (including takeoffs) and `create_spaces_from_linked_rooms` for selected linked rooms with explicit host level/phase. Both require confirmation and recheck inputs before writing.
+- Updated NetIntelligentChat to 0.4.0.
 
 ## 0.8.0 - 2026-12-24
 

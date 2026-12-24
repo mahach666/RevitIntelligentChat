@@ -252,6 +252,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 case "place_views_on_sheet": return PreparePlaceViewsOnSheet(app, args);
                 case "place_schedules_on_sheet": return PreparePlaceSchedulesOnSheet(app, args);
                 case "arrange_annotations": return PrepareArrangeAnnotations(app, args, ct);
+                case "move_sheet_items": return PrepareMoveSheetItems(app, args);
                 case "align_viewports": return PrepareAlignViewports(app, args);
                 case "create_schedule": return PrepareCreateSchedule(app, args);
                 case "modify_schedule": return PrepareModifySchedule(app, args);
@@ -281,6 +282,8 @@ namespace RevitIntelligentChat.Plugin.Revit
                 case "save_document_as": return PrepareSaveDocumentAs(app, args);
                 case "close_document": return PrepareCloseDocument(target, args);
                 case "sync_with_central": return PrepareSyncWithCentral(app, args);
+                case "create_family_document": return PrepareCreateFamilyDocument(app, args);
+                case "edit_family_document": return PrepareEditFamilyDocument(app, args);
                 case "paint_faces": return PreparePaintFaces(app, args);
                 case "export_document": return PrepareExportDocument(app, args);
                 case "purge_unused": return PreparePurgeUnused(app, args);
@@ -383,6 +386,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 case "place_views_on_sheet": return ApplyPlaceViewsOnSheet(app, payload);
                 case "place_schedules_on_sheet": return ApplyPlaceSchedulesOnSheet(app, payload);
                 case "arrange_annotations": return ApplyArrangeAnnotations(app, payload, ct);
+                case "move_sheet_items": return ApplyMoveSheetItems(app, payload);
                 case "align_viewports": return ApplyAlignViewports(app, payload);
                 case "create_schedule": return ApplyCreateSchedule(app, payload);
                 case "modify_schedule": return ApplyModifySchedule(app, payload);
@@ -412,6 +416,8 @@ namespace RevitIntelligentChat.Plugin.Revit
                 case "save_document_as": return ApplySaveDocumentAs(app, payload);
                 case "close_document": return ApplyCloseDocument(app, payload, target);
                 case "sync_with_central": return ApplySyncWithCentral(app, payload);
+                case "create_family_document": return ApplyCreateFamilyDocument(app, payload);
+                case "edit_family_document": return ApplyEditFamilyDocument(app, payload);
                 case "paint_faces": return ApplyPaintFaces(app, payload);
                 case "export_document": return ApplyExportDocument(app, payload);
                 case "purge_unused": return ApplyPurgeUnused(app, payload);

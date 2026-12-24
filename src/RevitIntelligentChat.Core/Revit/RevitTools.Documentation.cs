@@ -193,7 +193,7 @@ namespace RevitIntelligentChat.Core.Revit
                 }, "action"));
 
             yield return GatewayWrite(g, "override_graphics",
-                "Override graphics of elements or categories on the view (viewId; default active): color (“#RRGGBB”), transparency (0–100), halftone (true/false). Specify elementIds (or set) and/or categories.",
+                "Override graphics of elements or categories on the view (viewId; default active): color (“#RRGGBB”), transparency (0–100), halftone (true/false). Unspecified overrides are preserved. Use reset=true to clear direct overrides. Specify elementIds (or set) and/or categories.",
                 ToolArgs.Schema(new JObject
                 {
                     ["viewId"] = Int("View ElementId; default active"),
@@ -202,6 +202,7 @@ namespace RevitIntelligentChat.Core.Revit
                     ["color"] = Str("Color as #RRGGBB"),
                     ["transparency"] = Int("Transparency 0–100"),
                     ["halftone"] = Bool("Halftone (faded)"),
+                    ["reset"] = Bool("Clear direct overrides rather than editing individual values"),
                     ["dryRun"] = Bool("Show the plan without changing the model"),
                 }));
 
@@ -561,6 +562,22 @@ namespace RevitIntelligentChat.Core.Revit
                     ["maxMoveMm"] = Num("Maximum text movement on paper in mm (default 30)"),
                     ["dryRun"] = Bool("Show planned moves and remaining overlaps without changing the model"),
                 }));
+
+            yield return GatewayWrite(g, "move_sheet_items",
+                "Move existing viewports or schedule instances on sheets to explicit sheet coordinates {x,y} in mm. itemId is a viewport id from get_sheet_content or a schedule instance id. The point is the viewport box center or schedule insertion point, respectively. Returns final positions; use analyze_sheet_layout after moving.",
+                ToolArgs.Schema(new JObject
+                {
+                    ["items"] = Array(Object(new[]
+                    {
+                        P("itemId", Int("Viewport or schedule instance id")),
+                        P("point", Point("Target sheet coordinates {x,y}, mm")),
+                    }, "itemId", "point"), "Sheet items to move"),
+                    ["dryRun"] = Bool("Show the plan without changing the model"),
+                }, "items"));
+
+            yield return GatewayRead(g, "get_plan_view_range",
+                "Read the top, cut, bottom and view depth planes of a plan view, including reference level ids, names (including special references Unlimited, Current Level, Level Above or Level Below) and offsets in mm. Inspect before changing the view range.",
+                ToolArgs.Schema(new JObject { ["viewId"] = Int("Plan view id; default active"), ["viewName"] = Str("Plan view name") }));
 
             yield return GatewayWrite(g, "align_viewports",
                 "Align viewports on sheet sheetId relative to source viewport sourceViewportId: align=left|right|top|bottom|centerHorizontal|centerVertical|center — align targetViewportIds by the corresponding coordinate or center of the source.",

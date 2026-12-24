@@ -168,6 +168,28 @@ namespace RevitIntelligentChat.Core.Tests
             Assert.Equal(new[] { first, view, second }, output.Verify(true));
         }
 
+        [Theory]
+        [InlineData("dwg", "A-1-2-Floor Plan - Level 1.dwg")]
+        [InlineData("dgn", "A-1-2-Floor Plan - Level 1.dgn")]
+        [InlineData("dwf", "A-1-2-FloorPlan-Level1.dwf")]
+        [InlineData("sat", "A-1-2 - 3D View - Solar Analysis.sat")]
+        public void RevitReplacesDotsOfTheBaseNameInSets(string format, string name)
+        {
+            var output = new ExportOutput(_folder, "A.1.2", format, 2);
+            Write("A-1-20-Other." + format);
+            Assert.Equal(Write(name), Assert.Single(output.Verify(true)));
+        }
+
+        [Fact]
+        public void SingleSheetIncludesSeparateDrawingsOfItsViews()
+        {
+            var output = new ExportOutput(_folder, "A1", "dwg", 1);
+            var view = Write("A1-Floor Plan - Site.dwg");
+            var sheet = Write("A1.dwg");
+            Write("A10.dwg");
+            Assert.Equal(new[] { view, sheet }, output.Verify(true));
+        }
+
         [Fact]
         public void ImageMustMatchSelectedView()
         {

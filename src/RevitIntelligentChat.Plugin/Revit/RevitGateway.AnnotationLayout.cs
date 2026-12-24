@@ -34,8 +34,7 @@ namespace RevitIntelligentChat.Plugin.Revit
 
         private static bool AnnotationOverlaps(AnnotationBox a, AnnotationBox b, double clearance)
         {
-            return a.X0 < b.X1 + clearance && a.X1 + clearance > b.X0 &&
-                   a.Y0 < b.Y1 + clearance && a.Y1 + clearance > b.Y0;
+            return AnnotationGeometry2D.BoxesOverlap(a.X0, a.Y0, a.X1, a.Y1, b.X0, b.Y0, b.X1, b.Y1, clearance);
         }
 
         private static AnnotationBox AnnotationBoundingBox(Element element, View view)
@@ -376,6 +375,9 @@ namespace RevitIntelligentChat.Plugin.Revit
                 throw new ToolFailure("Annotations or view geometry changed since preview; prepare again.");
             var view = ResolveView(doc, args); var selection = args["elementIds"] == null ? null : new HashSet<long>(Ids(args, "elementIds"));
             var clearance = FromMm((OptNum(args, "clearanceMm") ?? 1.0) * Math.Max(1, view.Scale));
+            // The preview keeps the requested clearance. Allow only microscopic Revit rounding on regenerated geometry.
+            // Use the same effective clearance for validation and the final conflict count.
+            var readbackClearance = AnnotationGeometry2D.ReadbackClearance(clearance, view.Scale);
             if (((JArray)payload["moves"]).Count == 0) return new JObject { ["applied"] = false, ["message"] = "No safe moves planned." };
             var model = AnnotationObstaclesFromSnapshot((JArray)payload["modelSnapshot"]);
             var moved = new JArray(); var problems = new JArray(); List<string> warnings;
@@ -416,7 +418,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                                 if (kind == "dimension" && !JToken.DeepEquals(AnnotationDimensionIdentity((Dimension)e), payload["dimensionSnapshot"][(string)move["id"]])) throw new ToolFailure("Dimension reference or curve changed.");
                                 if (!JToken.DeepEquals(AnnotationTagReferences(currentLeaders), payload["tagReferences"])) throw new ToolFailure("Tagged references changed.");
                                 if (target == null || leaderSkipped.Cast<JObject>().Any(x => (long?)x["id"] == IdValue(e.Id)) ||
-                                    AnnotationItemHasIssue(target, current, model, currentLeaders, clearance) ||
+                                    AnnotationItemHasIssue(target, current, model, currentLeaders, readbackClearance) ||
                                     (crop != null && (target.X0 < crop.X0 || target.X1 > crop.X1 || target.Y0 < crop.Y0 || target.Y1 > crop.Y1)))
                                     throw new ToolFailure("Actual text or leader still intersects an annotation or checked model obstacle, or is outside crop.");
                             }
@@ -440,7 +442,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 budget.Check();
                 var skipped = new JArray(); var resultBoxes = CollectAnnotationBoxes(doc, view, selection, Bool(args, "moveTags", true), Bool(args, "moveDimensions", true), skipped, budget);
                 var leaderSkippedAfter = new JArray(); var resultLeaders = CollectAnnotationLeaders(doc, view, leaderSkippedAfter, budget);
-                var issues = AnnotationIssues(resultBoxes, model, resultLeaders, clearance, 10001, budget);
+                var issues = AnnotationIssues(resultBoxes, model, resultLeaders, readbackClearance, 10001, budget);
                 if (!JToken.DeepEquals(AnnotationTagReferences(resultLeaders), payload["tagReferences"])) throw new ToolFailure("Tagged references changed; no changes committed.");
                 if (!JToken.DeepEquals(AnnotationDimensionSnapshot(doc, resultBoxes), payload["dimensionSnapshot"])) throw new ToolFailure("Dimension references or witness line geometry changed; no changes committed.");
                 budget.Check();

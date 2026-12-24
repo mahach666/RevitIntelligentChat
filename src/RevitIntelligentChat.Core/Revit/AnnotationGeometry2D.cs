@@ -44,6 +44,16 @@ namespace RevitIntelligentChat.Core.Revit
             return null;
         }
 
+        /// <summary>Reduce only the requested clearance by the readback rounding tolerance (0.001 paper mm).
+        /// Coordinates are Revit internal feet. Never shrink geometry or allow a positive physical overlap.</summary>
+        public static double ReadbackClearance(double clearance, int viewScale) =>
+            Math.Max(0, clearance - 0.001 * Math.Max(1, viewScale) / 304.8);
+
+        public static bool BoxesOverlap(double ax0, double ay0, double ax1, double ay1,
+            double bx0, double by0, double bx1, double by1, double clearance) =>
+            ax0 < bx1 + clearance && ax1 + clearance > bx0 &&
+            ay0 < by1 + clearance && ay1 + clearance > by0;
+
         public static double DistanceSquared(Point a, Point b)
         {
             var x = a.X - b.X; var y = a.Y - b.Y; return x * x + y * y;

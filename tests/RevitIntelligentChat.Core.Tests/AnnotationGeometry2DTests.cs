@@ -45,6 +45,46 @@ namespace RevitIntelligentChat.Core.Tests
             Assert.False(limitReached);
         }
 
+        [Theory]
+        [InlineData(1)]
+        [InlineData(50)]
+        [InlineData(100)]
+        [InlineData(200)]
+        public void ReadbackClearance_UsesPaperScaleAndPreservesPhysicalCollisions(int scale)
+        {
+            var paperMm = scale / 304.8;
+            var clearance = paperMm;
+            var actualClearance = AnnotationGeometry2D.ReadbackClearance(clearance, scale);
+            Assert.Equal(0.999 * paperMm, actualClearance, 12);
+            bool Boxes(double gap, double padding) => AnnotationGeometry2D.BoxesOverlap(
+                0, 0, 10 * paperMm, 10 * paperMm, (10 + gap) * paperMm, 0, (20 + gap) * paperMm, 10 * paperMm, padding);
+            bool Leader(double gap, double padding) => AnnotationGeometry2D.SegmentIntersectsRectangle(
+                new AnnotationGeometry2D.Point((10 + gap) * paperMm, 2 * paperMm),
+                new AnnotationGeometry2D.Point((10 + gap) * paperMm, 8 * paperMm),
+                0, 0, 10 * paperMm, 10 * paperMm, padding);
+
+            Assert.False(Boxes(1, actualClearance));
+            Assert.False(Leader(1, actualClearance));
+            Assert.True(Boxes(0.9995, clearance));
+            Assert.True(Leader(0.9995, clearance));
+            Assert.False(Boxes(0.9995, actualClearance));
+            Assert.False(Leader(0.9995, actualClearance));
+            Assert.True(Boxes(0.998, actualClearance));
+            Assert.True(Leader(0.998, actualClearance));
+            Assert.False(Boxes(1.001, actualClearance));
+            Assert.False(Leader(1.001, actualClearance));
+
+            var zero = AnnotationGeometry2D.ReadbackClearance(0, scale);
+            Assert.Equal(0, zero);
+            Assert.Equal(0, AnnotationGeometry2D.ReadbackClearance(0.0005 * paperMm, scale));
+            Assert.True(Boxes(-0.0005, zero));
+            Assert.True(Leader(-0.0005, zero));
+            // Each pair counted using the same actual readback clearance as the move validation.
+            var gaps = new[] { 1.001, 1.0, 0.9995, 0.998, -0.1 };
+            Assert.Equal(2, System.Linq.Enumerable.Count(gaps, gap => Boxes(gap, actualClearance)));
+            Assert.Equal(2, System.Linq.Enumerable.Count(gaps, gap => Leader(gap, actualClearance)));
+        }
+
         [Fact]
         public void SegmentRectangle_DetectsCrossingAndClearanceWithoutTreatingBoundingBoxAsGeometry()
         {

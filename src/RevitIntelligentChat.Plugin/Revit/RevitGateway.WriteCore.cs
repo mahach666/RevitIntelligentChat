@@ -280,6 +280,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 case "sync_with_central": return PrepareSyncWithCentral(app, args);
                 case "create_family_document": return PrepareCreateFamilyDocument(app, args);
                 case "edit_family_document": return PrepareEditFamilyDocument(app, args);
+                case "paint_faces": return PreparePaintFaces(app, args);
                 case "export_document": return PrepareExportDocument(app, args);
                 case "purge_unused": return PreparePurgeUnused(app, args);
                 case "manage_worksets": return PrepareManageWorksets(app, args);
@@ -409,6 +410,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 case "sync_with_central": return ApplySyncWithCentral(app, payload);
                 case "create_family_document": return ApplyCreateFamilyDocument(app, payload);
                 case "edit_family_document": return ApplyEditFamilyDocument(app, payload);
+                case "paint_faces": return ApplyPaintFaces(app, payload);
                 case "export_document": return ApplyExportDocument(app, payload);
                 case "purge_unused": return ApplyPurgeUnused(app, payload);
                 case "manage_worksets": return ApplyManageWorksets(app, payload);

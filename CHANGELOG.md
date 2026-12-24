@@ -4,6 +4,7 @@
 
 - Added always-confirmed `arrange_annotations` to reposition existing tag heads and adjustable linear dimension text in supported views. Preview estimates conflicts with labels, leaders and model geometry; dimension references and defining lines are checked before commit. Results require visual inspection.
 - In Revit 2020-2023, IFC export is refused when the IFC category table was made for another Revit language, and the message says how to create a new one. Such an export used to report success for a file without walls and other building elements.
+- Added `list_paintable_faces` and `paint_faces` to inspect, apply and remove paint on explicit element faces.
 
 ## 0.8.0 - 2026-12-24
 

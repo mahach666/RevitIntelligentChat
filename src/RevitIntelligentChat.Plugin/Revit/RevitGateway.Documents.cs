@@ -521,7 +521,8 @@ namespace RevitIntelligentChat.Plugin.Revit
                 var options = new ImageExportOptions
                 {
                     ExportRange = ExportRange.SetOfViews,
-                    FilePath = Path.Combine(folder, fileName),
+                    // Without the extension Revit cuts the name at its last dot.
+                    FilePath = Path.Combine(folder, fileName + ".png"),
                     HLRandWFViewsFileType = ImageFileType.PNG,
                     ShadowViewsFileType = ImageFileType.PNG,
                     ImageResolution = ImageResolution.DPI_72,

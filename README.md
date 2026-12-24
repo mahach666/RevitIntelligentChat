@@ -2,7 +2,7 @@
 
 An AI agent for Autodesk Revit as a dockable panel: it sees the active model, searches and reads elements, changes parameters, and creates views, sheets, schedules, and engineering elements. Every change is shown in a confirmation card and executed in a single Revit transaction with result verification.
 
-The shared chat comes from `NetIntelligentChat.Sources` `0.3.1`, while the Revit layer (tools, Revit API gateway, profile, and localization) is implemented in this repository. Knowledge base integration is supported through NetIntelligentChat MCP extensions (EzRag).
+The shared chat comes from `NetIntelligentChat.Sources` `0.4.0`, while the Revit layer (tools, Revit API gateway, profile, and localization) is implemented in this repository. Knowledge base integration is supported through NetIntelligentChat MCP extensions (EzRag).
 
 [![CI](https://github.com/mahach666/RevitIntelligentChat/actions/workflows/ci.yml/badge.svg)](https://github.com/mahach666/RevitIntelligentChat/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/mahach666/RevitIntelligentChat)](https://github.com/mahach666/RevitIntelligentChat/releases)
@@ -84,8 +84,8 @@ Each Revit version has two MSI packages built with WiX Toolset (the WiX SDK and 
 
 ```powershell
 dotnet build src\RevitIntelligentChat.Plugin\RevitIntelligentChat.Plugin.csproj -c "Release R22"
-dotnet build installer\RevitIntelligentChat.Installer.wixproj -c Release -p:RevitYear=2022 -p:ProductVersion=0.8.0
-dotnet build installer\RevitIntelligentChat.Installer.wixproj -c Release -p:RevitYear=2022 -p:ProductVersion=0.8.0 -p:InstallScope=machine
+dotnet build installer\RevitIntelligentChat.Installer.wixproj -c Release -p:RevitYear=2022 -p:ProductVersion=0.9.0
+dotnet build installer\RevitIntelligentChat.Installer.wixproj -c Release -p:RevitYear=2022 -p:ProductVersion=0.9.0 -p:InstallScope=machine
 ```
 
 The packages are written to `installer\bin\x64\Release`:
@@ -100,8 +100,8 @@ Install one of them. If both are installed, Revit [ignores the all-users manifes
 Each package contains (the `.addin` manifest and the `RevitIntelligentChat` folder with the DLL, PDB, `bridge\` and, for Revit 2025+, `deps.json`/`runtimeconfig.json`). Silent install and uninstall (run the `-AllUsers` package from an elevated prompt):
 
 ```powershell
-msiexec /i RevitIntelligentChat-0.8.0-R22.msi /qn
-msiexec /x RevitIntelligentChat-0.8.0-R22.msi /qn
+msiexec /i RevitIntelligentChat-0.9.0-R22.msi /qn
+msiexec /x RevitIntelligentChat-0.9.0-R22.msi /qn
 ```
 
 Ready-to-install MSI files are attached to [GitHub Releases](https://github.com/mahach666/RevitIntelligentChat/releases).

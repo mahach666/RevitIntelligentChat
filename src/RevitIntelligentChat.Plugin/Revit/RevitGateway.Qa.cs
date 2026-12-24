@@ -974,7 +974,12 @@ namespace RevitIntelligentChat.Plugin.Revit
             };
             try { obj["flow"] = Math.Round(connector.Flow, 3); } catch (Exception) { }
             try { obj["demand"] = Math.Round(connector.Demand, 3); } catch (Exception) { }
-            try { obj["direction"] = PointJson(connector.CoordinateSystem?.BasisZ); } catch (Exception) { }
+            try
+            {
+                var direction = connector.CoordinateSystem?.BasisZ;
+                if (direction != null) obj["direction"] = DuctRunRules.Direction(direction.X, direction.Y, direction.Z);
+            }
+            catch (Exception) { }
             try { if (connector.Radius > 0) obj["radius_mm"] = Round(ToMm(connector.Radius), 2); } catch (Exception) { }
             try { if (connector.Width > 0) obj["width_mm"] = Round(ToMm(connector.Width), 2); } catch (Exception) { }
             try { if (connector.Height > 0) obj["height_mm"] = Round(ToMm(connector.Height), 2); } catch (Exception) { }

@@ -39,6 +39,29 @@ namespace RevitIntelligentChat.Core.Tests
         }
 
         [Fact]
+        public void VerifyViewportPositionIgnoresRevitOwnedZButNotSheetCoordinates()
+        {
+            var z = 10.36 / 304.8; // observed native viewport box center height in feet
+            SheetDrawingRules.EnsureRequestedPosition(0, 0, z, true);
+            SheetDrawingRules.EnsureRequestedPosition(0.5e-6, 0.5e-6, z, true);
+            Assert.Throws<ToolFailure>(() => SheetDrawingRules.EnsureRequestedPosition(2e-6, 0, z, true));
+            Assert.Throws<ToolFailure>(() => SheetDrawingRules.EnsureRequestedPosition(0, 2e-6, z, true));
+            Assert.Throws<ToolFailure>(() => SheetDrawingRules.EnsureRequestedPosition(0, 0, z, false));
+            SheetDrawingRules.EnsureRequestedPosition(0, 0, 0, false);
+        }
+
+        [Fact]
+        public void OverrideCardMarksMissingAndExplicitNullAsUnchanged()
+        {
+            var args = JObject.Parse("{'color':null,'transparency':null,'halftone':false}");
+            Assert.Equal("unchanged", SheetDrawingRules.OverrideValueText(args["color"]));
+            Assert.Equal("unchanged", SheetDrawingRules.OverrideValueText(args["transparency"]));
+            Assert.Equal("unchanged", SheetDrawingRules.OverrideValueText(args["missing"]));
+            Assert.Equal("False", SheetDrawingRules.OverrideValueText(args["halftone"]));
+            Assert.False(SheetDrawingRules.ValidateOverride(args));
+        }
+
+        [Fact]
         public void RecoverableMoveFailureRequiresSuccessfulRollback()
         {
             var rolledBack = false;
@@ -90,6 +113,10 @@ namespace RevitIntelligentChat.Core.Tests
         [InlineData("{'reset':true,'halftone':false}")]
         [InlineData("{'reset':false,'color':null}")]
         [InlineData("{'transparency':101}")]
+        [InlineData("{'transparency':50.5}")]
+        [InlineData("{'transparency':-1.0}")]
+        [InlineData("{'transparency':100.01}")]
+        [InlineData("{'transparency':'50'}")]
         [InlineData("{'halftone':'false'}")]
         public void InvalidOverrideRejected(string json) =>
             Assert.Throws<ToolFailure>(() => SheetDrawingRules.ValidateOverride(JObject.Parse(json)));
@@ -98,6 +125,8 @@ namespace RevitIntelligentChat.Core.Tests
         [InlineData("{'reset':true}", true)]
         [InlineData("{'halftone':false}", false)]
         [InlineData("{'transparency':0}", false)]
+        [InlineData("{'transparency':50.0}", false)]
+        [InlineData("{'transparency':100.0}", false)]
         public void OverrideModes(string json, bool reset) =>
             Assert.Equal(reset, SheetDrawingRules.ValidateOverride(JObject.Parse(json)));
     }

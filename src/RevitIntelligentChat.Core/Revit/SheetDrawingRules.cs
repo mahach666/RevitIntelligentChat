@@ -55,6 +55,16 @@ namespace RevitIntelligentChat.Core.Revit
                 throw new ToolFailure("Sheet item position changed after preview; preview again.");
         }
 
+        // Revit owns the viewport Z coordinate; only its sheet X/Y can be requested.
+        // For schedules retain full point verification.
+        public static void EnsureRequestedPosition(double dx, double dy, double dz, bool viewport)
+        {
+            const double tolerance = 1e-6; // internal feet
+            var distanceSquared = dx * dx + dy * dy + (viewport ? 0 : dz * dz);
+            if (double.IsNaN(distanceSquared) || distanceSquared > tolerance * tolerance)
+                throw new ToolFailure("Revit did not place the item at the requested point.");
+        }
+
         // Recover only from item errors when the subtransaction was conclusively rolled back.
         // Start/commit/rollback failures and fatal document errors escape to the outer transaction.
         public static bool TryMove<T>(
@@ -78,6 +88,9 @@ namespace RevitIntelligentChat.Core.Revit
             return true;
         }
 
+        public static string OverrideValueText(JToken value) =>
+            value == null || value.Type == JTokenType.Null ? "unchanged" : value.ToString();
+
         public static bool ValidateOverride(JObject args)
         {
             var reset = args["reset"]?.Type == JTokenType.Boolean && (bool)args["reset"];
@@ -86,9 +99,16 @@ namespace RevitIntelligentChat.Core.Revit
                 hasChange |= args[key] != null && args[key].Type != JTokenType.Null;
             if (reset == hasChange)
                 throw new ToolFailure("Pass either reset=true or one or more of color, transparency and halftone.");
-            if (args["transparency"] != null && args["transparency"].Type != JTokenType.Null &&
-                (args["transparency"].Type != JTokenType.Integer || (long)args["transparency"] < 0 || (long)args["transparency"] > 100))
-                throw new ToolFailure("Transparency must be an integer from 0 to 100.");
+            var transparency = args["transparency"];
+            if (transparency != null && transparency.Type != JTokenType.Null)
+            {
+                // JSON writers may emit an integral number as 50.0.
+                if (transparency.Type != JTokenType.Integer && transparency.Type != JTokenType.Float)
+                    throw new ToolFailure("Transparency must be an integer from 0 to 100.");
+                var value = (double)transparency;
+                if (double.IsNaN(value) || value < 0 || value > 100 || value != Math.Truncate(value))
+                    throw new ToolFailure("Transparency must be an integer from 0 to 100.");
+            }
             if (args["halftone"] != null && args["halftone"].Type != JTokenType.Null && args["halftone"].Type != JTokenType.Boolean)
                 throw new ToolFailure("Halftone must be true or false.");
             return reset;

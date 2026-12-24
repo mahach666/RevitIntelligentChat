@@ -562,7 +562,7 @@ namespace RevitIntelligentChat.Core.Revit
                 }, "items"));
 
             yield return GatewayRead(g, "get_plan_view_range",
-                "Read the top, cut, bottom and view depth planes of a plan view, including reference level ids and offsets in mm. Inspect before changing the view range.",
+                "Read the top, cut, bottom and view depth planes of a plan view, including reference level ids, names (including special references Unlimited, Current Level, Level Above or Level Below) and offsets in mm. Inspect before changing the view range.",
                 ToolArgs.Schema(new JObject { ["viewId"] = Int("Plan view id; default active"), ["viewName"] = Str("Plan view name") }));
 
             yield return GatewayWrite(g, "align_viewports",

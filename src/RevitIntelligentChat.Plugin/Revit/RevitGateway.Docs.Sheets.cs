@@ -616,8 +616,8 @@ namespace RevitIntelligentChat.Plugin.Revit
                                 else schedule.Point = point;
                                 doc.Regenerate();
                                 var actual = viewport != null ? viewport.GetBoxCenter() : schedule.Point;
-                                if (actual.DistanceTo(point) > 1e-6)
-                                    throw new ToolFailure("Revit did not place the item at the requested point.");
+                                var delta = actual - point;
+                                SheetDrawingRules.EnsureRequestedPosition(delta.X, delta.Y, delta.Z, viewport != null);
                                 return PointJson(actual);
                             },
                             () => sub.GetStatus() == TransactionStatus.Started && sub.RollBack() == TransactionStatus.RolledBack,

@@ -1419,7 +1419,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             if (elementIds.Count > 0) lines.Add("Elements: " + elementIds.Count);
             if (categories.Count > 0) lines.Add("Categories: " + string.Join(", ", categories.Select(c => Category.GetCategory(doc, c)?.Name ?? c.ToString())));
             if (reset) lines.Add("Clear direct overrides on selected targets.");
-            else lines.Add("Override: color " + (Str(args, "color") ?? "unchanged") + ", transparency " + (args["transparency"] != null ? args["transparency"].ToString() : "unchanged") + ", halftone " + (args["halftone"] != null ? args["halftone"].ToString() : "unchanged"));
+            else lines.Add("Override: color " + SheetDrawingRules.OverrideValueText(args["color"]) + ", transparency " + SheetDrawingRules.OverrideValueText(args["transparency"]) + ", halftone " + SheetDrawingRules.OverrideValueText(args["halftone"]));
             return Plan("Override graphics in view", lines, new JObject
             {
                 ["viewId"] = IdValue(view.Id),

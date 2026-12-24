@@ -31,8 +31,14 @@ namespace RevitIntelligentChat.Plugin.Revit
             foreach (var plane in RangePlanes)
             {
                 var id = range.GetLevelId(plane);
-                var level = doc.GetElement(id) as Level;
-                planes.Add(new JObject { ["plane"] = plane.ToString(), ["levelId"] = IdValue(id), ["levelName"] = level?.Name, ["offsetMm"] = Round(ToMm(range.GetOffset(plane))) });
+                // Special level references are not model elements. In particular Unlimited
+                // shares the invalid ElementId value, so handle it before looking up a level.
+                var levelName = id == PlanViewRange.Unlimited ? "Unlimited"
+                    : id == PlanViewRange.LevelBelow ? "Level Below"
+                    : id == PlanViewRange.LevelAbove ? "Level Above"
+                    : id == PlanViewRange.Current ? "Current Level"
+                    : (doc.GetElement(id) as Level)?.Name;
+                planes.Add(new JObject { ["plane"] = plane.ToString(), ["levelId"] = IdValue(id), ["levelName"] = levelName, ["offsetMm"] = Round(ToMm(range.GetOffset(plane))) });
             }
             return RevitReadResult.FromJson(new JObject { ["viewId"] = IdValue(view.Id), ["viewName"] = view.Name, ["associatedLevelId"] = IdValue(view.GenLevel.Id), ["associatedLevelName"] = view.GenLevel.Name, ["templateId"] = IdValue(view.ViewTemplateId), ["planes"] = planes });
         }

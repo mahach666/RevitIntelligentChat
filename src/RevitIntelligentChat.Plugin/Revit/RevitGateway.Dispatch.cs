@@ -31,6 +31,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             _readHandlers["get_family_details"] = GetFamilyDetails;
             _readHandlers["audit_families"] = AuditFamilies;
             _readHandlers["list_schedulable_fields"] = ListSchedulableFields;
+            _readHandlers["list_mep_types"] = ListMepTypes;
             _readHandlers["list_mep_systems"] = ListMepSystems;
             _readHandlers["get_mep_connectors"] = GetMepConnectors;
             _readHandlers["analyze_mep_network"] = AnalyzeMepNetwork;

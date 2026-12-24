@@ -55,8 +55,8 @@ namespace RevitIntelligentChat.Core.Revit
             ["Counts, material quantities, warnings, parameter completeness, duplicate marks, naming checks, clash detection and geometry measurements. Read only; large results go to result sets."] =
                 "Подсчёты, объёмы материалов, предупреждения, заполненность параметров, дубликаты марок, проверка именования, поиск пересечений и измерения геометрии. Только чтение; большие результаты попадают в наборы.",
             ["MEP: systems, connectors, networks, ducts, pipes and conduits"] = "Инженерные сети: системы, соединители, сети, воздуховоды, трубы и лотки",
-            ["Read mechanical, piping and electrical systems and connectors, trace networks, create ducts, pipes, conduits and cable trays. Creation is confirmed with a card."] =
-                "Чтение механических, трубопроводных и электрических систем и соединителей, обход сетей, создание воздуховодов, труб, лотков и коробов. Создание подтверждается карточкой.",
+            ["Read mechanical, piping and electrical systems and connectors, list MEP types, audit network sizes, create ducts, pipes, conduits and cable trays, add fittings and spaces from linked rooms. Creation is confirmed with a card."] =
+                "Чтение механических, трубопроводных и электрических систем и соединителей, выбор типов, проверка размеров сетей, создание воздуховодов, труб, коробов, лотков, фасонных элементов и пространств по помещениям связанной модели. Создание подтверждается карточкой.",
             ["Links and coordination: Revit and CAD links, shared coordinates"] = "Связи и координация: связанные модели и CAD, общие координаты",
             ["List, add, unload, pin and remove Revit and CAD links, read shared coordinates, clean imported CAD. Changes are confirmed with a card."] =
                 "Список, добавление, выгрузка, закрепление и удаление связей Revit и CAD, общие координаты, очистка импортированного CAD. Изменения подтверждаются карточкой.",

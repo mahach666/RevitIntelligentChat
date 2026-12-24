@@ -6,6 +6,9 @@
 - IFC, DWF and DWFx now roll back temporary model changes. Failed exports report any new or changed output files detected on disk.
 - Export preview rejects unprintable views for formats that require printing. IFC and gbXML reject view and sheet IDs. STL requires Revit 2021.1 or later.
 - In Revit 2020-2023, IFC export is refused when the IFC category table was made for another Revit language, and the message says how to create a new one. Such an export used to report success for a file without walls and other building elements.
+- Codex and other agent programs installed by npm start when the `PATH` of the computer is longer than 8191 characters. Windows ignored such a `PATH`, and the program did not find Node.js. The chat now leaves missing and repeated folders out of a long `PATH` for the programs it starts; the `PATH` of the computer is not changed.
+- The error messages of Windows about an agent program are readable when Windows is not in English.
+- Updated NetIntelligentChat to 0.3.1.
 
 ## 0.7.0 - 2026-12-23
 

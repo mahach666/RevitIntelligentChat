@@ -55,6 +55,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 case "get_active_context": return GetActiveContext(app);
                 case "list_export_setups": return ListExportSetups(app);
                 case "list_documents": return ListDocuments(app);
+                case "check_mep_network_sizes": return CheckMepNetworkSizes(app, args, ct);
                 case "compare_models": return CompareModels(app, args, ct);
                 case "list_categories": return ListCategories(app, args);
                 case "list_levels": return ListLevels(app);

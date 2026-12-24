@@ -1,6 +1,6 @@
 # RevitIntelligentChat Tools
 
-Catalog of 178 tools in 8 groups. Source: `RevitTools.AllTools`. In the chat and over External MCP these tools are exposed through Code Mode: only `search` and `execute` are visible; the entries below are the underlying tools called as `await tools.<name>(args)` inside `execute`.
+Catalog of 182 tools in 8 groups. Source: `RevitTools.AllTools`. In the chat and over External MCP these tools are exposed through Code Mode: only `search` and `execute` are visible; the entries below are the underlying tools called as `await tools.<name>(args)` inside `execute`.
 
 ## Group Summary
 
@@ -11,7 +11,7 @@ Catalog of 178 tools in 8 groups. Source: `RevitTools.AllTools`. In the chat and
 | Documentation and Drawings | 39 | 3 | 36 |
 | Families and Types | 10 | 4 | 6 |
 | Model Checks and Analysis | 12 | 11 | 1 |
-| MEP | 19 | 6 | 13 |
+| MEP | 23 | 8 | 15 |
 | Links and Coordination | 4 | 2 | 2 |
 | Document and Files | 14 | 1 | 13 |
 
@@ -206,6 +206,10 @@ General tool rules:
 | `connect_mep_elements` | write | connections*, dryRun | Connect MEP elements and create fittings: connections - an array of {elementId, connectorId?, otherElementId, otherConnectorId?, thirdElementId?, thirdConnectorId?, fourthElementId?, fourthConnectorId?, fitting?}. Two elements connect with an elbow, union or transition fitting based on the angle/radius (or one fitting=elbow\|union\|transition\|connect); three elements create a tee fitting and four elements a cross fitting (fitting=tee\|cross). Pipe-to-fixture/equipment connections use a direct connector connection. If connector ids are omitted, the nearest matching connectors at a common point are selected. Returns the outcome for each connection. |
 | `create_mep_runs` | write | runs*, dryRun | Create MEP runs: kind=duct\|pipe\|flexpipe\|conduit\|cableTray, start and end in mm, level (name or id), typeName/typeId - run type (duct/pipe/flexpipe/cable tray/conduit), systemTypeName/systemTypeId - system type (if omitted, the first available). kind=flexpipe creates a flexible pipe from the optional points array (path including end point, mm; defaults to start and end) using typeId as FlexPipeType; when typeName is not found, a new FlexPipeType is duplicated from the first available FlexPipeType with that name. Optional diameter (mm, for pipe/flexpipe/conduit), width/height (mm, for duct/cableTray) are set via a parameter if the type has it. Returns ids of created elements and warnings. |
 | `create_pipe_insulations` | write | items*, dryRun | Create pipe insulation on pipes, fittings and accessories: items array of {hostId, thicknessMm, typeId?, typeName?}; when type is omitted, Revit's default PipeInsulationType is used, falling back to the first available PipeInsulationType (an error is reported if the project has no pipe insulation type). Returns created insulation ids and problems. |
+| `list_mep_types` | read | kind, name | List duct, pipe, conduit, cable tray and mechanical/piping system types, including duct shape, system classification and ids. |
+| `check_mep_network_sizes` | read | elementId*, domain, maxElements, limit, tolerancePercent, accessoryDistanceMm, flowPolicy, stopAtEquipment | Trace a connected duct or pipe network including taps. Report oversized branches and junctions, local size reversals, suspicious changes along known flow, connector mismatches and open ends. Check exceptions near equipment, unknown directions, skipped items and truncation. Cross sections use area; results are review candidates, not an engineering calculation. |
+| `create_mep_fittings` | write | fittings*, dryRun | Create elbow, transition, union, tee or takeoff on explicit free end connectors; tee branch is last, takeoff also needs the main duct or pipe id. Returns created ids and item errors. Always confirmed with a card. |
+| `create_spaces_from_linked_rooms` | write | linkInstanceId*, roomIds*, level*, phaseId*, worksetName, dryRun | Create spaces for explicit rooms in a room-bounding Revit link, respecting its transform. Existing spaces, changed inputs or area mismatches abort the batch; verify the selected rooms belong to the intended linked phase. No airflow values are inferred. Always confirmed with a card. |
 | `create_spaces` | write | spaces*, dryRun | Create MEP spaces on level level at points point (x, y in mm inside a closed loop): optional name and number. Returns ids and placement status. |
 | `find_mep_issues` | read | domain, limit | Find MEP network issues: unconnected connectors, dead ends, elements in broken systems. Returns a set sN: elementId, category, system, issue, connectorId, detail. |
 | `get_mep_connectors` | read | elementIds* | Connectors of MEP elements (elementIds, up to 50): elementId, connectorId, domain (HVAC/Piping/Electrical), shape, dimensions in mm, origin and direction in mm, flow, system, connected element and connector. Returns a JSON array per element. |

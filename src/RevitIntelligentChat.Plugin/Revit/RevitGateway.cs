@@ -35,7 +35,12 @@ namespace RevitIntelligentChat.Plugin.Revit
             InvokeInChatDocumentAsync((app, ct) => PrepareWriteOnUiThread(app, tool, arguments, ct), cancellation);
 
         public Task<JObject> ApplyWriteAsync(string tool, RevitWritePlan plan, CancellationToken cancellation) =>
-            InvokeInChatDocumentAsync((app, ct) => ApplyWriteOnUiThread(app, tool, plan, ct), cancellation);
+            // 480 attempts with a pause of 250 ms: at least two minutes.
+            DocumentExport.WhenCalculatedAsync(() => InvokeInChatDocumentAsync((app, ct) =>
+                tool == "export_document" && RequireWriteTarget(app, tool, plan).Document.IsBackgroundCalculationInProgress() &&
+                DocumentExport.WaitsForCalculation((string)plan.Payload["format"])
+                    ? (true, null)
+                    : (false, ApplyWriteOnUiThread(app, tool, plan, ct)), cancellation), 480, TimeSpan.FromMilliseconds(250), cancellation);
 
         private Task<T> InvokeInChatDocumentAsync<T>(Func<UIApplication, CancellationToken, T> work, CancellationToken cancellation) =>
             _executor.InvokeAsync((app, ct) =>

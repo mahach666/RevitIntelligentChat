@@ -163,6 +163,9 @@ namespace RevitIntelligentChat.Core.Revit
                         throw new ToolFailure("Specify only radiusMm or diameterMm.");
                     if (op["bindings"]?["radius"] != null && op["bindings"]?["diameter"] != null)
                         throw new ToolFailure("Bind either radius or diameter, not both.");
+                    if ((op["radiusMm"] != null || op["diameterMm"] != null)
+                        && (op["bindings"]?["radius"] != null || op["bindings"]?["diameter"] != null))
+                        throw new ToolFailure("Choose a fixed round connector size or a size binding, not both.");
                     foreach (var key in new[] { "radiusMm", "diameterMm" })
                         if (op[key] != null && (double)op[key] <= 0)
                             throw new ToolFailure(key + " must be positive.");

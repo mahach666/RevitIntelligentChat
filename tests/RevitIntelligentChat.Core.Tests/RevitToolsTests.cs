@@ -1231,8 +1231,14 @@ namespace RevitIntelligentChat.Core.Tests
         [InlineData("{'op':'duct_connector','host':1,'system':'supply','radiusMm':20,'diameterMm':40}", false)]
         [InlineData("{'op':'duct_connector','host':1,'system':'supply','bindings':{'radius':'R','diameter':'D'}}", false)]
         [InlineData("{'op':'duct_connector','host':1,'system':'supply','diameterMm':0}", false)]
-        [InlineData("{'op':'duct_connector','host':1,'system':'supply','diameterMm':40,'bindings':{'diameter':'D'}}", true)]
-        [InlineData("{'op':'duct_connector','host':1,'system':'supply','radiusMm':20,'bindings':{'radius':'R'}}", true)]
+        [InlineData("{'op':'duct_connector','host':1,'system':'supply','diameterMm':40,'bindings':{'diameter':'D'}}", false)]
+        [InlineData("{'op':'duct_connector','host':1,'system':'supply','radiusMm':20,'bindings':{'radius':'R'}}", false)]
+        [InlineData("{'op':'duct_connector','host':1,'system':'supply','radiusMm':20,'bindings':{'diameter':'D'}}", false)]
+        [InlineData("{'op':'duct_connector','host':1,'system':'supply','diameterMm':40,'bindings':{'radius':'R'}}", false)]
+        [InlineData("{'op':'duct_connector','host':1,'system':'supply','bindings':{'diameter':'D'}}", true)]
+        [InlineData("{'op':'duct_connector','host':1,'system':'supply','bindings':{'radius':'R'}}", true)]
+        [InlineData("{'op':'duct_connector','host':1,'system':'supply','diameterMm':40,'bindings':{'flow':'F'}}", true)]
+        [InlineData("{'op':'duct_connector','host':1,'system':'supply','radiusMm':20}", true)]
         public void FamilyOperationBatch_RoundConnectorDimension(string operation, bool valid)
         {
             var args = new JObject { ["operations"] = new JArray(Parse(operation)) };

@@ -66,6 +66,37 @@ namespace RevitIntelligentChat.Plugin.Revit
                         (i & 4) == 0 ? box.Min.Z : box.Max.Z));
             }
 
+            // A missing model box alone does not prove an empty member. Only a
+            // leaf family instance whose complete geometry can be read and contains
+            // no primitives may be skipped. Nested curtain walls, unfamiliar
+            // geometry and incomplete reads keep the conservative host bounds.
+            private static bool IsEmptyCurtainMember(Element member, Action checkBudget)
+            {
+                if (!(member is FamilyInstance instance) || instance.GetSubComponentIds().Count != 0)
+                    return false;
+                using var options = new Options
+                {
+                    DetailLevel = ViewDetailLevel.Fine,
+                    IncludeNonVisibleObjects = true
+                };
+                int objects = 0;
+                bool IsEmpty(GeometryElement geometry, int depth)
+                {
+                    checkBudget?.Invoke();
+                    if (geometry == null || depth > 16) return false;
+                    foreach (GeometryObject obj in geometry)
+                    {
+                        checkBudget?.Invoke();
+                        if (++objects > 512) return false;
+                        if (obj is Solid solid && solid.Faces.Size == 0 && solid.Edges.Size == 0) continue;
+                        if (obj is GeometryInstance nested && IsEmpty(nested.GetInstanceGeometry(), depth + 1)) continue;
+                        return false;
+                    }
+                    return true;
+                }
+                return IsEmpty(member.get_Geometry(options), 0);
+            }
+
             // Recover an enclosing rectangle along a straight element's projected axis.
             // Use actual solid edges, not a second projection of the world-aligned box.
             // Unsupported, curved or incomplete geometry deliberately keeps the old bound.
@@ -187,7 +218,10 @@ namespace RevitIntelligentChat.Plugin.Revit
                                     var member = element.Document.GetElement(MakeId(id));
                                     if (member == null || !member.IsValidObject || member is RevitLinkInstance) return null;
                                     var box = member.get_BoundingBox(null);
-                                    if (box == null || !box.Enabled ||
+                                    if (box == null)
+                                        return IsEmptyCurtainMember(member, checkBudget)
+                                            ? Array.Empty<(double X, double Y)>() : null;
+                                    if (!box.Enabled ||
                                         box.Min.X > box.Max.X || box.Min.Y > box.Max.Y || box.Min.Z > box.Max.Z)
                                         return null;
                                     return Corners(box).Select(Project).ToArray();

@@ -113,7 +113,8 @@ namespace RevitIntelligentChat.Core.Revit
         // Curtain hosts may have no solids of their own. Read every panel and
         // mullion, not just those appearing in the view collector. A complete
         // model-space bounding box of each member is conservative even when its
-        // solid is nested or unsupported. Do not refine a partial assembly.
+        // solid is nested or unsupported. An empty sequence explicitly certifies
+        // an empty member; null means unknown. Do not refine a partial assembly.
         internal static GeometryStatus MeasureCurtainMembers(ModelObstacleBounds bounds, bool plan,
             IEnumerable<long> panelIds, IEnumerable<long> mullionIds,
             Func<long, IEnumerable<(double X, double Y)>> readCorners, Action checkBudget = null)
@@ -123,18 +124,21 @@ namespace RevitIntelligentChat.Core.Revit
             var ids = panelIds.Concat(mullionIds).Distinct().Take(513).ToArray();
             if (ids.Length == 0 || ids.Length > 512 || ids.Any(id => id <= 0))
                 return GeometryStatus.Unsupported;
+            bool measured = false;
             foreach (long id in ids)
             {
                 checkBudget?.Invoke();
                 var points = readCorners(id)?.Take(9).ToArray();
                 checkBudget?.Invoke();
+                if (points != null && points.Length == 0) continue;
                 if (points == null || points.Length != 8 ||
                     points.Any(p => double.IsNaN(p.X) || double.IsInfinity(p.X) ||
                                     double.IsNaN(p.Y) || double.IsInfinity(p.Y)))
                     return GeometryStatus.Unsupported;
                 foreach (var p in points) bounds.Include(p.X, p.Y);
+                measured = true;
             }
-            return GeometryStatus.Complete;
+            return measured ? GeometryStatus.Complete : GeometryStatus.Unsupported;
         }
 
         // When a wall has no solid in view geometry (e.g. it is clipped or outside

@@ -340,6 +340,49 @@ namespace RevitIntelligentChat.Core.Tests
         }
 
         [Theory]
+        [InlineData(0)]
+        [InlineData(30)]
+        [InlineData(45)]
+        public void ConfirmedEmptyCurtainMemberDoesNotDiscardMeasuredAssembly(int angle)
+        {
+            double radians = angle * Math.PI / 180, c = Math.Cos(radians), s = Math.Sin(radians);
+            (double X, double Y) Project(double x, double y) => (x * c - y * s, x * s + y * c);
+            var fallback = new Box(-80, -80, 80, 80);
+            var read = new List<long>();
+            var obstacle = TagLayout.BuildModelObstacle(fallback, 40 * c, 40 * s,
+                _ => TagLayout.GeometryStatus.NoSolid,
+                b => TagLayout.MeasureCurtainMembers(b, true, new[] { 1L, 2L }, new[] { 3L }, id =>
+                {
+                    read.Add(id);
+                    if (id == 1) return Array.Empty<(double X, double Y)>();
+                    return Enumerable.Range(0, 8).Select(i => Project((i & 1) == 0 ? -20 : 20,
+                        (i & 2) == 0 ? -1 : 1));
+                }), out bool refined, out bool model);
+            Assert.True(refined && model);
+            Assert.Equal(new[] { 1L, 2L, 3L }, read);
+            var p = Project(0, 0);
+            Assert.True(obstacle.Overlaps(new Box(p.X - 0.5, p.Y - 0.5, p.X + 0.5, p.Y + 0.5)));
+            p = Project(0, 20);
+            Assert.False(obstacle.Overlaps(new Box(p.X - 0.5, p.Y - 0.5, p.X + 0.5, p.Y + 0.5)));
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void EmptyOrUnreadableCurtainNeverRefinesWithoutCompleteMeasuredMembers(bool allEmpty)
+        {
+            var fallback = new Box(-80, -80, 80, 80);
+            var obstacle = TagLayout.BuildModelObstacle(fallback, 100, 100,
+                _ => TagLayout.GeometryStatus.NoSolid,
+                b => TagLayout.MeasureCurtainMembers(b, true, new[] { 1L, 2L, 3L }, Array.Empty<long>(),
+                    id => allEmpty || id == 1 ? Array.Empty<(double X, double Y)>() :
+                        id == 2 ? Enumerable.Range(0, 8).Select(i => (X: (double)i, Y: (double)i)) : null),
+                out bool refined, out bool model);
+            Assert.False(refined || model);
+            Assert.True(obstacle.Overlaps(new Box(50, 50, 55, 55)));
+        }
+
+        [Theory]
         [InlineData(true, 0)]
         [InlineData(true, -1)]
         [InlineData(true, 2)]

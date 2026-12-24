@@ -129,8 +129,8 @@ namespace RevitIntelligentChat.Plugin.Revit
                     throw new ToolFailure("No new number or name specified for sheet " + id.Value + ".");
                 var entry = new JObject { ["sheetId"] = id.Value };
                 var changes = new List<string>();
-                if (!string.IsNullOrWhiteSpace(number) && number != sheet.SheetNumber) { entry["number"] = number; changes.Add("number «" + sheet.SheetNumber + "» → «" + number + "»"); }
-                if (!string.IsNullOrWhiteSpace(name) && name != sheet.Name) { entry["name"] = name; changes.Add("name «" + sheet.Name + "» → «" + name + "»"); }
+                if (!string.IsNullOrWhiteSpace(number) && number != sheet.SheetNumber) { entry["number"] = number; changes.Add("number «" + sheet.SheetNumber + "» -> «" + number + "»"); }
+                if (!string.IsNullOrWhiteSpace(name) && name != sheet.Name) { entry["name"] = name; changes.Add("name «" + sheet.Name + "» -> «" + name + "»"); }
                 if (changes.Count > 0)
                 {
                     payloadItems.Add(entry);
@@ -176,7 +176,11 @@ namespace RevitIntelligentChat.Plugin.Revit
 
         // ---- duplicate_sheets ----
 
-        private static BoundingBoxXYZ SheetViewportBounds(Document doc, ViewSheet sheet)
+        private static BoundingBoxXYZ SheetViewportBounds(Document doc, ViewSheet sheet) =>
+            TrySheetViewportBounds(doc, sheet) ??
+            new BoundingBoxXYZ { Min = new XYZ(0, 0, 0), Max = new XYZ(FromMm(420), FromMm(297), 0) };
+
+        private static BoundingBoxXYZ TrySheetViewportBounds(Document doc, ViewSheet sheet)
         {
             try
             {
@@ -188,7 +192,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             catch (Exception)
             {
             }
-            return new BoundingBoxXYZ { Min = new XYZ(0, 0, 0), Max = new XYZ(FromMm(420), FromMm(297), 0) };
+            return null;
         }
 
         private RevitWritePlan PrepareDuplicateSheets(UIApplication app, JObject args)
@@ -552,6 +556,87 @@ namespace RevitIntelligentChat.Plugin.Revit
             var result = new JObject { ["applied"] = created.Count > 0, ["created"] = created };
             if (problems.Count > 0) result["problems"] = new JArray(problems.Take(50));
             AddWarnings(result, warnings.Distinct().ToList());
+            return result;
+        }
+
+        private RevitWritePlan PrepareMoveSheetItems(UIApplication app, JObject args)
+        {
+            var doc = RequireDoc(app);
+            var items = SheetDrawingRules.ValidateItems(args);
+            var payload = new JArray();
+            var lines = new List<string>();
+            foreach (JObject item in items)
+            {
+                var id = (long)item["itemId"];
+                var element = doc.GetElement(MakeId(id));
+                var viewport = element as Viewport;
+                var schedule = element as ScheduleSheetInstance;
+                if (viewport == null && schedule == null) throw new ToolFailure("Element " + id + " is not a viewport or schedule instance.");
+                if (schedule != null && schedule.IsTitleblockRevisionSchedule) throw new ToolFailure("Title block revision schedules cannot be moved with this tool.");
+                if (element.Pinned) throw new ToolFailure("Pinned sheet item cannot be moved: " + id);
+                var point = ToXyz(item["point"]);
+                var before = viewport != null ? viewport.GetBoxCenter() : schedule.Point;
+                payload.Add(new JObject { ["itemId"] = id, ["uniqueId"] = element.UniqueId, ["sheetId"] = IdValue(viewport != null ? viewport.SheetId : element.OwnerViewId),
+                    ["before"] = new JObject { ["x"] = ToMm(before.X), ["y"] = ToMm(before.Y), ["z"] = ToMm(before.Z) },
+                    ["point"] = item["point"].DeepClone() });
+                lines.Add((viewport != null ? "Viewport " : "Schedule ") + id + ": " + PointJson(before).ToString(Newtonsoft.Json.Formatting.None) + " -> " + PointJson(point).ToString(Newtonsoft.Json.Formatting.None) + " mm");
+            }
+            return Plan("Move sheet items: " + payload.Count, lines, new JObject { ["items"] = payload });
+        }
+
+        private JObject ApplyMoveSheetItems(UIApplication app, JObject payload)
+        {
+            var doc = RequireDoc(app);
+            var moved = new JArray();
+            var problems = new JArray();
+            List<string> warnings;
+            InTransaction(doc, "RevitIntelligentChat: move sheet items", () =>
+            {
+                foreach (JObject item in (JArray)payload["items"])
+                {
+                    var id = (long)item["itemId"];
+                    using (var sub = new SubTransaction(doc))
+                    {
+                        var success = SheetDrawingRules.TryMove(
+                            () => sub.Start() == TransactionStatus.Started,
+                            () =>
+                            {
+                                var element = doc.GetElement(MakeId(id));
+                                if (element == null || element.UniqueId != (string)item["uniqueId"] ||
+                                    IdValue(element is Viewport vp ? vp.SheetId : element.OwnerViewId) != (long)item["sheetId"] || element.Pinned)
+                                    throw new ToolFailure("Sheet item was changed, removed, or pinned after preview.");
+                                var viewport = element as Viewport;
+                                var schedule = element as ScheduleSheetInstance;
+                                if (viewport == null && (schedule == null || schedule.IsTitleblockRevisionSchedule))
+                                    throw new ToolFailure("Viewport or movable schedule instance not found.");
+                                var before = viewport != null ? viewport.GetBoxCenter() : schedule.Point;
+                                SheetDrawingRules.EnsureOriginalPosition(item["before"] as JObject, ToMm(before.X), ToMm(before.Y), ToMm(before.Z));
+                                var point = ToXyz(item["point"]);
+                                if (viewport != null) viewport.SetBoxCenter(point);
+                                else schedule.Point = point;
+                                doc.Regenerate();
+                                var actual = viewport != null ? viewport.GetBoxCenter() : schedule.Point;
+                                var delta = actual - point;
+                                SheetDrawingRules.EnsureRequestedPosition(delta.X, delta.Y, delta.Z, viewport != null);
+                                return PointJson(actual);
+                            },
+                            () => sub.GetStatus() == TransactionStatus.Started && sub.RollBack() == TransactionStatus.RolledBack,
+                            () => sub.Commit() == TransactionStatus.Committed,
+                            // Failed regeneration invalidates the document for further reads/writes.
+                            // Only explicit item validation and ordinary placement exceptions are recoverable.
+                            ex => !(ex is Autodesk.Revit.Exceptions.RegenerationFailedException) &&
+                                (ex is ToolFailure ||
+                                 ex.GetType() == typeof(Autodesk.Revit.Exceptions.ArgumentException) ||
+                                 ex.GetType() == typeof(Autodesk.Revit.Exceptions.InvalidOperationException)),
+                            out JObject actualPoint, out string problem);
+                        if (success) moved.Add(new JObject { ["itemId"] = id, ["point"] = actualPoint });
+                        else problems.Add(new JObject { ["itemId"] = id, ["reason"] = problem });
+                    }
+                }
+                return 0;
+            }, out warnings);
+            var result = new JObject { ["applied"] = moved.Count > 0, ["moved"] = moved, ["problems"] = problems };
+            AddWarnings(result, warnings);
             return result;
         }
 

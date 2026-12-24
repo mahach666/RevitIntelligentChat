@@ -35,7 +35,7 @@
 - The add-in runs in the Revit process without a .NET Framework sandbox and has the same permissions as Revit. Protection against model errors is confirmations and modes, not malicious code isolation: install only trusted assemblies and verify DLL paths.
 - Local MCP servers and EzRag must listen on loopback (`127.0.0.1`/`localhost`); do not expose them to the network. The EzRag key is passed in the `Authorization: Bearer …` header and stored encrypted.
 - The External MCP endpoint has no authentication beyond loopback: any local process (and other users on a shared machine) can reach it while it is enabled. Writes still follow the chat's access mode and confirmation cards, except in No confirmations mode. Keep it off when not needed.
-- Generation of new tools/scripts is not performed: the model can only call the 182 described tools, connected extensions and the modules of other add-ins the user switched on.
+- Generation of new tools/scripts is not performed: the model can only call the 187 described tools, connected extensions and the modules of other add-ins the user switched on.
 - Revit error reports contain Revit texts and element IDs; they are returned to the model and may end up in the log (up to 200 characters per error in `tool-error`).
 
 ## Administrator Recommendations

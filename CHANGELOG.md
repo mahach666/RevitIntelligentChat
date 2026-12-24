@@ -1,16 +1,18 @@
 # Changelog
 
-## Unreleased
+## 0.8.0 - 2026-12-24
 
+- Added DGN, DWF, DWFx, SAT, FBX, NWC, STL, OBJ and STEP to `export_document`. Use `list_export_setups` to discover saved DWG, DXF and DGN setups in a project and `dryRun` to preview the export.
+- IFC, gbXML, DWF and DWFx now roll back temporary model changes. Failed exports report any new or changed output files detected on disk.
+- Export preview rejects unprintable views for formats that require printing. IFC and gbXML reject view and sheet IDs. STL requires Revit 2021.1 or later.
+- A PNG export keeps a base name with dots, such as `Plan 1.2`. Revit used to cut it at the last dot.
+- Fixed the gbXML export in Revit 2027. Revit refused it without an open transaction.
 - Codex and other agent programs installed by npm start when the `PATH` of the computer is longer than 8191 characters. Windows ignored such a `PATH`, and the program did not find Node.js. The chat now leaves missing and repeated folders out of a long `PATH` for the programs it starts; the `PATH` of the computer is not changed.
 - The error messages of Windows about an agent program are readable when Windows is not in English.
 - Updated NetIntelligentChat to 0.3.1.
 
 ## 0.7.0 - 2026-12-23
 
-- Added DGN, DWF, DWFx, SAT, FBX, NWC, STL, OBJ and STEP to `export_document`. Use `list_export_setups` to discover saved DWG, DXF and DGN setups in a project and `dryRun` to preview the export.
-- IFC, DWF and DWFx now roll back temporary model changes. Failed exports report any new or changed output files detected on disk.
-- Export preview rejects unprintable views for formats that require printing. IFC and gbXML reject view and sheet IDs. STL requires Revit 2021.1 or later.
 - With an external engine such as Claude, the model and the reasoning effort are chosen under the input field. The choice applies to the next answer and is remembered for each engine.
 - The usage limits of the account are shown under the input field: the one that ends first on the button, all of them in its panel. This works with Claude under a subscription and with engines that report their quota.
 - **Settings → Updates** also checks the program of the selected engine. After a confirmation it updates `claude` and the programs the chat installed itself; for other programs it only tells about a new version. Automatic checks stay off by default.

@@ -61,7 +61,7 @@ Covered:
 - profile and ribbon label localization (`ru`/`en`);
 - tools of other add-ins: nested, foreign-thread and task-returning work, the order of the check after a write, and external engines get these tools while external MCP clients do not.
 
-Last run result: **147/147 passed**.
+Last run result: **207/207 passed**.
 
 ## Build
 
@@ -73,6 +73,7 @@ The review fixes in the current branch were verified by compiling all 16 configu
 
 Live sessions were performed on copies of test models; target models were opened detached/read-only and never modified or copied into the working models.
 
+- **Export during a background calculation (Revit 2022 and 2027, 2026-12-24)**. On copies of `rac_basic_sample_project.rvt` a PNG export or `capture_view` of a floor plan started the calculation of color fills right after its external event. Without the wait Revit then refused DWG, DXF, DWF, DWFx and PDF, and Revit 2022 also SAT, FBX, STL and NWC. IFC, PNG, save and save as went through. With the wait DWG, PDF, SAT and NWC were exported at the first call in both versions, without the message of Revit. DGN and gbXML were not tried during a calculation.
 - **Document export (Revit 2022 and 2027, 2026-12-24)**. A temporary add-in, removed afterwards, called the preview and the export on copies of `rac_basic_sample_project.rvt`. PDF, DWG, DXF, DGN, DWF, DWFx, SAT, FBX, NWC, STL, IFC, gbXML and PNG were written in both versions, OBJ and STEP in Revit 2027, and the returned names matched the files on disk, also for base names with dots and Cyrillic letters and for a second export over the same files. The exports left `IsModified` unchanged. The preview refused wrong views, view templates, unknown setups and formats of later Revit versions without creating the folder. DGN worked with V8 seed files and failed without a seed and with a V7 one. gbXML needs an energy model in the project. In Revit 2022 the IFC file has walls and doors only when the category mapping file in `%ProgramData%\Autodesk\RVT <year>` is in the language in which Revit runs.
 - **NetIntelligentChat 0.4.0, the window for the provider, the model and the effort (Revit 2022 and 2027, 2026-12-24)**. In both versions looking at another provider or program changed nothing, the search went over all models, a reasoning effort was sent with the question, and another provider went on with the conversation. In Revit 2022 the models were locked during an answer, Claude started a new chat after the notice about it and answered. With a real mouse in Revit 2022 the lists of the model, the access mode and the limits closed by a second click on their buttons, and text typed right after a choice of a model went into the input field. Agent programs other than Claude were only looked at.
 - **NetIntelligentChat 0.3.1 and Codex (Revit 2022, 2026-12-24)**. With a `PATH` of 9568 characters the check of the Codex program in the settings passed, and Codex answered a question about the model through the Revit tools. Its processes ended together with Revit.

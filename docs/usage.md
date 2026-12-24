@@ -119,6 +119,8 @@ Preview with `dryRun: true`. For an actual export, the chat always asks for conf
 
 The result lists new or changed non-empty primary files, including separate view drawings written with DWG and DGN sheets. When several views are exported, Revit adds the view name to the base name and replaces its dots with hyphens. If Revit reports a partial failure, the error lists detected output paths. Check those files before retrying. Revit rolls back temporary model changes for IFC, gbXML, DWF and DWFx. Files on disk remain.
 
+Revit calculates color fills in the background after it draws a view for the first time, for example for a PNG or `capture_view`, and refuses most exports meanwhile. The chat waits for up to about two minutes for the calculation to finish and then exports. IFC and PNG do not wait.
+
 ## EzRag Knowledge Base
 
 EzRag is a local RAG server with MCP over HTTP. The chat supports it as a standard MCP extension and can connect it in a couple of steps.

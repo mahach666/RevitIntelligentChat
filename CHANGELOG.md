@@ -6,6 +6,7 @@
 - Added `get_plan_view_range` to inspect plan range references and offsets, and `move_sheet_items` to move existing viewports and schedules to explicit sheet coordinates with preview and read-back.
 - `override_graphics` preserves unspecified direct overrides; use `reset=true` to clear direct overrides on selected targets.
 - `analyze_sheet_layout` detects schedule overlaps and outside-sheet placement and reports missing bounds instead of assuming an A3 sheet.
+- An export right after a PNG export or `capture_view` waits until Revit finishes its background calculation of color fills. Revit used to refuse it with a message, and the tool reported a failure.
 
 ## 0.9.0 - 2026-12-24
 

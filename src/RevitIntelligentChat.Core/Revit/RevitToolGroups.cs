@@ -45,7 +45,7 @@ namespace RevitIntelligentChat.Core.Revit
             new ChatToolGroup(Analysis, Loc.K("Model checks: statistics, health, warnings, quantities, clashes, duplicates"),
                 Loc.K("Counts, material quantities, warnings, parameter completeness, duplicate marks, naming checks, clash detection and geometry measurements. Read only; large results go to result sets."), true),
             new ChatToolGroup(Mep, Loc.K("MEP: systems, connectors, networks, ducts, pipes and conduits"),
-                Loc.K("Read mechanical, piping and electrical systems and connectors, trace networks, create ducts, pipes, conduits and cable trays. Creation is confirmed with a card."), true),
+                Loc.K("Read mechanical, piping and electrical systems and connectors, list MEP types, audit network sizes, create ducts, pipes, conduits and cable trays, add fittings and spaces from linked rooms. Creation is confirmed with a card."), true),
             new ChatToolGroup(Links, Loc.K("Links and coordination: Revit and CAD links, shared coordinates"),
                 Loc.K("List, add, unload, pin and remove Revit and CAD links, read shared coordinates, clean imported CAD. Changes are confirmed with a card."), true),
             new ChatToolGroup(Documents, Loc.K("Document and files: open, save, synchronize, export, purge, worksets"),

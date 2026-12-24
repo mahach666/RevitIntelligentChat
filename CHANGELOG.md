@@ -6,6 +6,8 @@
 
 - In Revit 2020-2023, IFC export is refused when the IFC category table was made for another Revit language, and the message says how to create a new one. Such an export used to report success for a file without walls and other building elements.
 - Added `list_paintable_faces` and `paint_faces` to inspect, apply and remove paint on explicit element faces.
+- Added `list_mep_types` for run and system types and `check_mep_network_sizes` to review duct/pipe size changes, branches, connector mismatches and coverage limits.
+- Added `create_mep_fittings` for explicit free connectors (including takeoffs) and `create_spaces_from_linked_rooms` for selected linked rooms with explicit host level/phase. Both require confirmation and recheck inputs before writing.
 
 ## 0.8.0 - 2026-12-24
 

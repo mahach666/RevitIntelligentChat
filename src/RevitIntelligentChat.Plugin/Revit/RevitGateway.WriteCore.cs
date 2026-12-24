@@ -200,6 +200,8 @@ namespace RevitIntelligentChat.Plugin.Revit
                 case "configure_railing_type": return PrepareConfigureRailingType(app, args);
                 case "create_ceilings": return PrepareCreateFloors(app, args, true);
                 case "create_rooms": return PrepareCreateRooms(app, args);
+                case "create_mep_fittings": return PrepareCreateMepFittings(app, args);
+                case "create_spaces_from_linked_rooms": return PrepareSpacesFromLinkedRooms(app, args);
                 case "create_spaces": return PrepareCreateSpaces(app, args);
                 case "create_family_instances": return PrepareCreateFamilyInstances(app, args);
                 case "align_mep_geometry": return PrepareAlignMepGeometry(app, args);
@@ -279,6 +281,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 case "save_document_as": return PrepareSaveDocumentAs(app, args);
                 case "close_document": return PrepareCloseDocument(target, args);
                 case "sync_with_central": return PrepareSyncWithCentral(app, args);
+                case "paint_faces": return PreparePaintFaces(app, args);
                 case "export_document": return PrepareExportDocument(app, args);
                 case "purge_unused": return PreparePurgeUnused(app, args);
                 case "manage_worksets": return PrepareManageWorksets(app, args);
@@ -328,6 +331,8 @@ namespace RevitIntelligentChat.Plugin.Revit
                 case "configure_railing_type": return ApplyConfigureRailingType(app, payload);
                 case "create_ceilings": return ApplyCreateFloors(app, payload);
                 case "create_rooms": return ApplyCreateRooms(app, payload);
+                case "create_mep_fittings": return ApplyCreateMepFittings(app, payload);
+                case "create_spaces_from_linked_rooms": return ApplySpacesFromLinkedRooms(app, payload);
                 case "create_spaces": return ApplyCreateSpaces(app, payload);
                 case "create_family_instances": return ApplyCreateFamilyInstances(app, payload);
                 case "align_mep_geometry": return ApplyAlignMepGeometry(app, payload);
@@ -407,6 +412,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 case "save_document_as": return ApplySaveDocumentAs(app, payload);
                 case "close_document": return ApplyCloseDocument(app, payload, target);
                 case "sync_with_central": return ApplySyncWithCentral(app, payload);
+                case "paint_faces": return ApplyPaintFaces(app, payload);
                 case "export_document": return ApplyExportDocument(app, payload);
                 case "purge_unused": return ApplyPurgeUnused(app, payload);
                 case "manage_worksets": return ApplyManageWorksets(app, payload);

@@ -279,6 +279,38 @@ namespace RevitIntelligentChat.Core.Tests
         }
 
         [Fact]
+        public async Task CodeMode_FacePaintUsesExplicitReferencesAndConfirmation()
+        {
+            var (tools, gateway, confirmations, mode) = Create();
+            var codeMode = new RevitCodeModeToolProvider(tools);
+            Task<McpToolResult> Execute(string script) => codeMode.CallAsync("execute",
+                new JObject { ["code"] = "async () => await tools." + script }, CancellationToken.None);
+            Assert.False((await Execute("list_paintable_faces({elementId:123})")).IsError);
+            Assert.Equal("list_paintable_faces", Assert.Single(gateway.ReadCalls));
+            var paint = tools.AllTools.Single(t => t.Name == "paint_faces");
+            Assert.False(paint.ReadOnly);
+            Assert.Equal(RevitToolGroups.Edit, tools.GroupOf(paint.Name));
+            Assert.Contains("faceReferences", paint.InputSchema["required"].Values<string>());
+            var args = new JObject { ["elementId"] = 123, ["action"] = "paint",
+                ["faceReferences"] = new JArray("reference:surface"), ["materialId"] = 456, ["dryRun"] = true };
+            Task<McpToolResult> Paint() => Execute("paint_faces(" + args + ")");
+            var preview = await Paint();
+            Assert.False(preview.IsError, preview.Text);
+            Assert.Empty(gateway.ApplyCalls);
+            Assert.Empty(confirmations.Requests);
+            args.Remove("dryRun");
+            confirmations.Decision = ConfirmationDecision.Rejected;
+            Assert.True((await Paint()).IsError);
+            Assert.Empty(gateway.ApplyCalls);
+            confirmations.Decision = ConfirmationDecision.Approved;
+            var result = await Paint();
+            Assert.False(result.IsError, result.Text);
+            Assert.Equal("paint_faces", Assert.Single(gateway.ApplyCalls));
+            Assert.Equal("reference:surface", (string)gateway.PrepareArguments.Last()["faceReferences"][0]);
+            Assert.Equal(2, confirmations.Requests.Count);
+        }
+
+        [Fact]
         public async Task CodeMode_PreservesLargeStructuredResultsAndWideIdentifiers()
         {
             const long wideId = 9007199254740993;
@@ -1228,10 +1260,40 @@ namespace RevitIntelligentChat.Core.Tests
         }
 
         [Fact]
+        public async Task MepPort_ReadsAndWritesRespectCodeModeConfirmationAndReadOnly()
+        {
+            var (tools, gateway, confirmations, mode) = Create(WriteMode.ReadOnly);
+            var codeMode = new RevitCodeModeToolProvider(tools);
+            Task<McpToolResult> Execute(string script) => codeMode.CallAsync("execute",
+                new JObject { ["code"] = "async () => await tools." + script }, CancellationToken.None);
+            Assert.False((await Execute("list_mep_types({})")).IsError);
+            Assert.False((await Execute("check_mep_network_sizes({elementId:1})")).IsError);
+            Assert.Equal(new[] { "list_mep_types", "check_mep_network_sizes" }, gateway.ReadCalls);
+            var fitting = "create_mep_fittings({fittings:[{kind:'elbow',connectors:[{elementId:1,connectorId:0},{elementId:2,connectorId:0}]}]";
+            var spaces = "create_spaces_from_linked_rooms({linkInstanceId:1,roomIds:[2],level:'L1',phaseId:3";
+            Assert.True((await Execute(fitting + "})")).IsError);
+            Assert.True((await Execute(spaces + "})")).IsError);
+            Assert.Empty(gateway.PrepareCalls);
+            mode.Set(AccessLevel.Auto);
+            foreach (var script in new[] { fitting, spaces })
+            {
+                Assert.False((await Execute(script + ",dryRun:true})")).IsError);
+                confirmations.Decision = ConfirmationDecision.Rejected;
+                Assert.True((await Execute(script + "})")).IsError);
+                Assert.Empty(gateway.ApplyCalls);
+            }
+            Assert.Equal(2, confirmations.Requests.Count);
+            confirmations.Decision = ConfirmationDecision.Approved;
+            Assert.False((await Execute(fitting + "})")).IsError);
+            Assert.False((await Execute(spaces + "})")).IsError);
+            Assert.Equal(new[] { "create_mep_fittings", "create_spaces_from_linked_rooms" }, gateway.ApplyCalls);
+        }
+
+        [Fact]
         public void Catalog_AllToolSchemasAreWellFormed()
         {
             var (tools, _, _, _) = Create();
-            Assert.Equal(178, tools.AllTools.Count);
+            Assert.Equal(184, tools.AllTools.Count);
             Assert.Equal(tools.AllTools.Count, tools.AllTools.Select(t => t.Name).Distinct(StringComparer.Ordinal).Count());
             foreach (var tool in tools.AllTools)
             {

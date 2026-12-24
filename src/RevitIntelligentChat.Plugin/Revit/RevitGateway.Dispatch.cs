@@ -11,6 +11,7 @@ namespace RevitIntelligentChat.Plugin.Revit
         partial void RegisterReadHandlers()
         {
             _readHandlers["get_plan_view_range"] = GetPlanViewRange;
+            _readHandlers["list_paintable_faces"] = ListPaintableFaces;
             _readHandlers["query_elements"] = QueryElements;
             _readHandlers["get_element"] = GetElementCard;
             _readHandlers["get_parameters"] = GetParameters;
@@ -31,6 +32,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             _readHandlers["get_family_details"] = GetFamilyDetails;
             _readHandlers["audit_families"] = AuditFamilies;
             _readHandlers["list_schedulable_fields"] = ListSchedulableFields;
+            _readHandlers["list_mep_types"] = ListMepTypes;
             _readHandlers["list_mep_systems"] = ListMepSystems;
             _readHandlers["get_mep_connectors"] = GetMepConnectors;
             _readHandlers["analyze_mep_network"] = AnalyzeMepNetwork;

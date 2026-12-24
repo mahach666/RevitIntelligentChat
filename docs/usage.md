@@ -18,14 +18,14 @@ Download the MSI for the required Revit version from [GitHub Releases](https://g
 
 ```powershell
 dotnet build src\RevitIntelligentChat.Plugin\RevitIntelligentChat.Plugin.csproj -c "Release R22"
-dotnet build installer\RevitIntelligentChat.Installer.wixproj -c Release -p:RevitYear=2022 -p:ProductVersion=0.9.0
-msiexec /i installer\bin\x64\Release\RevitIntelligentChat-0.9.0-R22.msi
+dotnet build installer\RevitIntelligentChat.Installer.wixproj -c Release -p:RevitYear=2022 -p:ProductVersion=0.10.0
+msiexec /i installer\bin\x64\Release\RevitIntelligentChat-0.10.0-R22.msi
 ```
 
 There are two packages for each Revit version:
 
-- `RevitIntelligentChat-0.9.0-R22.msi` installs for the current user without administrator rights into `%APPDATA%\Autodesk\Revit\Addins\<year>`.
-- `RevitIntelligentChat-0.9.0-R22-AllUsers.msi` installs for all users and needs administrator rights. It uses `%ProgramData%\Autodesk\Revit\Addins\<year>`, and `%ProgramFiles%\Autodesk\Revit\Addins\2027` for Revit 2027, which no longer reads the ProgramData folder. To build it, add `-p:InstallScope=machine`.
+- `RevitIntelligentChat-0.10.0-R22.msi` installs for the current user without administrator rights into `%APPDATA%\Autodesk\Revit\Addins\<year>`.
+- `RevitIntelligentChat-0.10.0-R22-AllUsers.msi` installs for all users and needs administrator rights. It uses `%ProgramData%\Autodesk\Revit\Addins\<year>`, and `%ProgramFiles%\Autodesk\Revit\Addins\2027` for Revit 2027, which no longer reads the ProgramData folder. To build it, add `-p:InstallScope=machine`.
 
 Install one of them. If both are installed, Revit loads the copy of the current user, so remove that copy in **Apps & features** when you switch to the all-users package. The all-users package has "(all users)" in its name there. Each package can also be removed with `msiexec /x` and its file name. Packages for different Revit years have separate UpgradeCodes and can be installed side by side.
 
@@ -118,6 +118,8 @@ Use `export_document` with a writable folder and a base name without an extensio
 Preview with `dryRun: true`. For an actual export, the chat always asks for confirmation. IFC and gbXML export the model and reject view or sheet IDs. NWC requires the installed exporter. DGN requires a saved setup with a V8 seed file. gbXML requires an energy model in the project. See the [tool catalog](tools.md) for view and version requirements.
 
 The result lists new or changed non-empty primary files, including separate view drawings written with DWG and DGN sheets. When several views are exported, Revit adds the view name to the base name and replaces its dots with hyphens. If Revit reports a partial failure, the error lists detected output paths. Check those files before retrying. Revit rolls back temporary model changes for IFC, gbXML, DWF and DWFx. Files on disk remain.
+
+Revit calculates color fills in the background after it draws a view for the first time, for example for a PNG or `capture_view`, and refuses most exports meanwhile. The chat waits for up to about two minutes for the calculation to finish and then exports. IFC and PNG do not wait.
 
 ## EzRag Knowledge Base
 

@@ -10,7 +10,7 @@ Revit (UI thread)
         │                    │
         │                    ├─ ChatHostBuilder(RevitProfile.Create(), Dispatcher)
         │                    ├─ RevitChatSurface (panel / window)
-        │                    ├─ RevitCodeModeToolProvider(RevitTools, 187 tools)
+        │                    ├─ RevitCodeModeToolProvider(RevitTools, 188 tools)
         │                    ├─ StandardModules + ExternalEnginesModule
         │                    └─ RevitGateway ──► RevitApiExecutor (ExternalEvent)
         │
@@ -30,7 +30,7 @@ Revit (UI thread)
 
 Does not reference the Revit API or WPF. Tests use the Core and Parquet 0.4.0 packages. The add-in compiles the matching Sources package.
 
-- `Revit/RevitTools*.cs` — definition and handling of 187 tools (`IMcpToolProvider`, `IToolCatalog`), split across partial files: `Read`, `Edit`, `Stairs`, `Parameters`, `Documentation`, `Families`, `Analysis`, `Mep`, `Links`, `Documents`, `Project`.
+- `Revit/RevitTools*.cs` — definition and handling of 188 tools (`IMcpToolProvider`, `IToolCatalog`), split across partial files: `Read`, `Edit`, `Stairs`, `Parameters`, `Documentation`, `Families`, `Analysis`, `Mep`, `Links`, `Documents`, `Project`.
 - `RevitCodeModeToolProvider` opens a separate Code Mode session per external call. For the built-in agent, `RevitCodeModeModule` contributes the underlying Revit tools and configures conversation storage. `ChatHostBuilder.UseCodeMode()` then wraps the full catalog once. Both channels expose `search` and `execute`. Jint serializes calls through `RevitTools.CallAsync` with the usual access mode, confirmation cards, file policy, result sets and logging. Whole tool results up to 2 million characters can enter a script, and oversized results produce explicit errors. JSON integers outside JavaScript's safe number range arrive as decimal strings. An uncaught declined tool call reports the original refusal.
 - `Revit/RevitModels.cs` — `RevitReadResult`, `RevitWritePlan`, `RevitTable`, `RevitImage`, `RevitToolException`, `ToolFailure`.
 - `Revit/IRevitGateway.cs` — contract with the add-in: `ReadAsync`, `PrepareWriteAsync`, `ApplyWriteAsync`.
@@ -101,7 +101,7 @@ Revit may restore the docked pane before the ribbon command runs. Visibility que
 5. **Write** (`WriteAsync` in Core):
    - `PrepareWriteAsync` validates arguments against the document, resolves names to `ElementId`, builds card rows and `Payload`. The model is not modified; `dryRun=true` stops here.
    - `ConfirmationRequest` is shown to the user (except `AlwaysConfirmed` tools, which always ask with a card: `delete_elements`, `delete_cad_imports`, `purge_unused`, `delete_schedule`, `save_document`, `save_document_as`, `open_document`, `close_document`, `sync_with_central`, `export_document`).
-   - `ApplyWriteAsync` verifies the exact open document captured during preparation before applying the payload. Closing or reopening that document invalidates the plan. Switching active documents also invalidates ordinary write plans. `close_document` can target a specific open document and checks that document before closing it.
+   - `ApplyWriteAsync` verifies the exact open document captured during preparation before applying the payload. Closing or reopening that document invalidates the plan. Switching active documents also invalidates ordinary write plans. `close_document` can target a specific open document and checks that document before closing it. An export that Revit refuses during a background calculation is repeated in later external events until `Document.IsBackgroundCalculationInProgress` is false.
 6. `InTransaction` in `RevitGateway.WriteCore.cs`: `RevitFailureCollector` deletes warnings (they are returned in `warnings`), rolls back the transaction on error; errors are formatted as `ToolFailure("Revit did not apply the change: …")`, and IDs of offending elements are added to the message. After writing, many tools re-read values (for example, `set_parameters` returns `verified`).
 7. Exceptions roll back the transaction; tool errors are returned to the model as an error result rather than hidden.
 

@@ -69,7 +69,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             // Recover an enclosing rectangle along a straight element's projected axis.
             // Use actual solid edges, not a second projection of the world-aligned box.
             // Unsupported, curved or incomplete geometry deliberately keeps the old bound.
-            internal Obstacle ModelObstacle(Element element, View view, Box fallback, out bool refined, out bool fromModel)
+            internal Obstacle ModelObstacle(Element element, View view, Box fallback, out bool refined, out bool fromModel, Action checkBudget = null)
             {
                 refined = false;
                 fromModel = false;
@@ -191,7 +191,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                                         box.Min.X > box.Max.X || box.Min.Y > box.Max.Y || box.Min.Z > box.Max.Z)
                                         return null;
                                     return Corners(box).Select(Project).ToArray();
-                                });
+                                }, checkBudget);
                         };
                     }
                     using var viewOptions = new Options { View = view };
@@ -298,7 +298,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             void CheckPreparationBudget()
             {
                 if (preparationTimer.ElapsedMilliseconds > 60000)
-                    throw new ToolFailure("Tag obstacle scan or measurement exceeded 60 seconds. Use a smaller view or selection.");
+                    throw new TimeoutException("Tag obstacle scan or measurement exceeded 60 seconds. Use a smaller view or selection.");
             }
 
             var plane = new TagPlane(view);
@@ -365,7 +365,8 @@ namespace RevitIntelligentChat.Plugin.Revit
                     if (annotation) annotations.Add(rect);
                     else
                     {
-                        geometry.Add(plane.ModelObstacle(element, view, rect, out bool refined, out bool fromModel));
+                        geometry.Add(plane.ModelObstacle(element, view, rect, out bool refined, out bool fromModel, CheckPreparationBudget));
+                        CheckPreparationBudget();
                         if (refined) refinedObstacles++;
                         if (fromModel) fullModelObstacles++;
                     }

@@ -362,6 +362,24 @@ namespace RevitIntelligentChat.Core.Tests
         }
 
         [Fact]
+        public void CurtainMemberDeadlineAbortsInsteadOfReturningPartialOrFallback()
+        {
+            var read = new List<long>();
+            Assert.Throws<TimeoutException>(() => TagLayout.BuildModelObstacle(new Box(-80, -80, 80, 80), 100, 100,
+                _ => TagLayout.GeometryStatus.NoSolid,
+                b => TagLayout.MeasureCurtainMembers(b, true, new long[] { 1, 2 }, new long[] { 3 },
+                    id =>
+                    {
+                        read.Add(id);
+                        return Enumerable.Range(0, 8).Select(k => (X: (double)k, Y: (double)k));
+                    }, () =>
+                    {
+                        if (read.Count > 0) throw new TimeoutException("Preparation deadline");
+                    }), out _, out _));
+            Assert.Equal(new long[] { 1 }, read);
+        }
+
+        [Fact]
         public void ConservativeAlignedFallbackStillBlocksTheEnclosingRectangle()
         {
             var fallback = new Box(-50, -50, 50, 50);

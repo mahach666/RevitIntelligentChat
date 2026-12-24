@@ -116,15 +116,18 @@ namespace RevitIntelligentChat.Core.Revit
         // solid is nested or unsupported. Do not refine a partial assembly.
         internal static GeometryStatus MeasureCurtainMembers(ModelObstacleBounds bounds, bool plan,
             IEnumerable<long> panelIds, IEnumerable<long> mullionIds,
-            Func<long, IEnumerable<(double X, double Y)>> readCorners)
+            Func<long, IEnumerable<(double X, double Y)>> readCorners, Action checkBudget = null)
         {
+            checkBudget?.Invoke();
             if (!plan || panelIds == null || mullionIds == null) return GeometryStatus.Unsupported;
             var ids = panelIds.Concat(mullionIds).Distinct().Take(513).ToArray();
             if (ids.Length == 0 || ids.Length > 512 || ids.Any(id => id <= 0))
                 return GeometryStatus.Unsupported;
             foreach (long id in ids)
             {
+                checkBudget?.Invoke();
                 var points = readCorners(id)?.Take(9).ToArray();
+                checkBudget?.Invoke();
                 if (points == null || points.Length != 8 ||
                     points.Any(p => double.IsNaN(p.X) || double.IsInfinity(p.X) ||
                                     double.IsNaN(p.Y) || double.IsInfinity(p.Y)))

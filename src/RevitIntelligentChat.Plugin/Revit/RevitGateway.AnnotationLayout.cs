@@ -9,6 +9,7 @@ using Newtonsoft.Json.Linq;
 using NetIntelligentChat.Core.Tools;
 using RevitIntelligentChat.Core.Revit;
 using static RevitIntelligentChat.Plugin.Revit.RevitHelpers;
+using Box = RevitIntelligentChat.Core.Revit.TagLayout.Box;
 using P2 = RevitIntelligentChat.Core.Revit.AnnotationGeometry2D.Point;
 
 namespace RevitIntelligentChat.Plugin.Revit
@@ -71,9 +72,8 @@ namespace RevitIntelligentChat.Plugin.Revit
                 X0 = cx - halfX, X1 = cx + halfX, Y0 = cy - halfY, Y1 = cy + halfY };
         }
 
-        private static AnnotationBox AnnotationTagHeadBox(Element element, View view)
+        private static void AnnotationTagHead(Element element, out XYZ head, out string text, out double angle)
         {
-            XYZ head; string text; double angle = 0; double? shelfMm = null; var below = false;
             if (element is IndependentTag tag)
             {
                 head = tag.TagHeadPosition; text = tag.TagText;
@@ -82,6 +82,110 @@ namespace RevitIntelligentChat.Plugin.Revit
 #else
                 angle = tag.TagOrientation == TagOrientation.Vertical ? Math.PI / 2 : 0;
 #endif
+            }
+            else
+            {
+                var spatialTag = (SpatialElementTag)element;
+                // When its leader is switched off, the tag returns into the element, but still reports the old head.
+                head = (spatialTag.HasLeader ? null : spatialTag.Location as LocationPoint)?.Point ?? spatialTag.TagHeadPosition;
+                text = spatialTag.TagText;
+#if REVIT2022_OR_LATER
+                angle = spatialTag.RotationAngle;
+#else
+                angle = spatialTag.TagOrientation == SpatialElementTagOrientation.Vertical ? Math.PI / 2 : 0;
+#endif
+            }
+        }
+
+        // The outline of each tag relative to its head position, in paper mm. The box of a tag with a leader covers
+        // the leader too, so such a tag is measured on a temporary twin without one; the tag itself is not touched,
+        // because in a workshared model that would check it out. A tag that is missing here keeps the estimated outline.
+        private static Dictionary<long, Box> MeasureTagHeads(Document doc, View view, AnnotationBudget budget)
+        {
+            var heads = new Dictionary<long, Box>(); var withLeader = new List<Element>();
+            var plane = new TagPlane(view);
+            void Measure(Element tag, long id, string expectedText, double expectedAngle)
+            {
+                var box = tag.get_BoundingBox(view);
+                AnnotationTagHead(tag, out var head, out var text, out var angle);
+                if (box == null || head == null || text != expectedText || Math.Abs(angle - expectedAngle) > 1e-6) return;
+                var outline = plane.Measure(box, angle);
+                if (!outline.HasValue) return;
+                var p = plane.Project(head);
+                // Rounded, because the preview and the application measure separately and must agree.
+                heads[id] = new Box(Math.Round(outline.Value.Left - p.X, 2), Math.Round(outline.Value.Bottom - p.Y, 2),
+                    Math.Round(outline.Value.Right - p.X, 2), Math.Round(outline.Value.Top - p.Y, 2));
+            }
+            foreach (var element in new FilteredElementCollector(doc, view.Id).WhereElementIsNotElementType()
+                .Where(e => e is IndependentTag || e is SpatialElementTag).Take(400))
+            {
+                budget.Check();
+                try
+                {
+                    if ((element as IndependentTag)?.HasLeader ?? ((SpatialElementTag)element).HasLeader) { withLeader.Add(element); continue; }
+                    AnnotationTagHead(element, out _, out var text, out var angle);
+                    Measure(element, IdValue(element.Id), text, angle);
+                }
+                catch (Exception ex) when (!(ex is OperationCanceledException) && !(ex is ToolFailure)) { } // Keeps the estimated outline.
+            }
+            if (withLeader.Count == 0) return heads;
+            using (var tx = new Transaction(doc, "RevitIntelligentChat: measure tags"))
+            {
+                if (tx.Start() != TransactionStatus.Started) throw new ToolFailure("Could not start tag measurement.");
+                try
+                {
+                    tx.SetFailureHandlingOptions(tx.GetFailureHandlingOptions().SetClearAfterRollback(true));
+                    var twins = new List<Tuple<Element, long, string, double>>();
+                    foreach (var element in withLeader)
+                    {
+                        budget.Check();
+                        TryTag(doc, () =>
+                        {
+                            AnnotationTagHead(element, out var head, out var text, out var angle);
+                            Element twin;
+                            // Revit copies tags of rooms, areas and spaces, but not tags of elements.
+                            if (element is IndependentTag tag)
+#if REVIT2022_OR_LATER
+                            {
+                                twin = IndependentTag.Create(doc, tag.GetTypeId(), view.Id, tag.GetTaggedReferences().First(), false, tag.TagOrientation, head);
+                                if (tag.TagOrientation == TagOrientation.AnyModelDirection) ((IndependentTag)twin).RotationAngle = angle;
+                            }
+#else
+                                twin = IndependentTag.Create(doc, tag.GetTypeId(), view.Id, tag.GetTaggedReference(), false, tag.TagOrientation, head);
+#endif
+                            else
+                            {
+                                twin = ElementTransformUtils.CopyElement(doc, element.Id, XYZ.Zero).Select(doc.GetElement).First(e => e is SpatialElementTag);
+                                ((SpatialElementTag)twin).HasLeader = false;
+                            }
+                            twins.Add(Tuple.Create(twin, IdValue(element.Id), text, angle));
+                        }, _ => { });
+                    }
+                    doc.Regenerate();
+                    foreach (var twin in twins)
+                    {
+                        budget.Check();
+                        try { Measure(twin.Item1, twin.Item2, twin.Item3, twin.Item4); }
+                        catch (Exception ex) when (!(ex is OperationCanceledException) && !(ex is ToolFailure)) { } // Keeps the estimated outline.
+                    }
+                }
+                finally
+                {
+                    var status = tx.GetStatus();
+                    if (status == TransactionStatus.Started) status = tx.RollBack();
+                    if (status != TransactionStatus.RolledBack)
+                        throw new ToolFailure("Revit did not roll back the tag measurement transaction.");
+                }
+            }
+            return heads;
+        }
+
+        private static AnnotationBox AnnotationTagHeadBox(Element element, View view, Dictionary<long, Box> heads)
+        {
+            AnnotationTagHead(element, out var head, out var text, out var angle);
+            double? shelfMm = null; var below = false;
+            if (element is IndependentTag)
+            {
                 var type = element.Document.GetElement(element.GetTypeId());
                 var shelf = type?.LookupParameter("Длина полки") ?? type?.LookupParameter("Shelf Length");
                 var enabled = type?.LookupParameter("Полка") ?? type?.LookupParameter("Shelf");
@@ -95,22 +199,15 @@ namespace RevitIntelligentChat.Plugin.Revit
                     });
                 }
             }
-            else
-            {
-                var spatialTag = (SpatialElementTag)element;
-                head = spatialTag.TagHeadPosition; text = spatialTag.TagText;
-#if REVIT2022_OR_LATER
-                angle = spatialTag.RotationAngle;
-#else
-                angle = spatialTag.TagOrientation == SpatialElementTagOrientation.Vertical ? Math.PI / 2 : 0;
-#endif
-            }
             if (head == null) return null;
-            // Revit tag bounding boxes can include the anchor, leader and invisible family geometry.
-            // The API does not expose a separate label outline, so approximate its footprint on paper.
-            var paperWidth = Math.Max(10.0, Math.Min(45.0, (text ?? "").Length * 1.4));
             var scale = Math.Max(1, view.Scale);
             var x = head.DotProduct(view.RightDirection); var y = head.DotProduct(view.UpDirection);
+            if (!shelfMm.HasValue && heads.TryGetValue(IdValue(element.Id), out var measured))
+                return new AnnotationBox { Id = IdValue(element.Id), X0 = x + FromMm(scale * measured.Left), X1 = x + FromMm(scale * measured.Right),
+                    Y0 = y + FromMm(scale * measured.Bottom), Y1 = y + FromMm(scale * measured.Top) };
+            // Without a measured outline, and for tags with a shelf, whose families can hold invisible geometry,
+            // approximate the footprint on paper.
+            var paperWidth = Math.Max(10.0, Math.Min(45.0, (text ?? "").Length * 1.4));
             var x0 = shelfMm.HasValue ? Math.Min(0, (shelfMm.Value - paperWidth) / 2) : -paperWidth / 2;
             var x1 = shelfMm.HasValue ? Math.Max(shelfMm.Value, (shelfMm.Value + paperWidth) / 2) : paperWidth / 2;
             var y0 = shelfMm.HasValue ? (below ? -4.0 : 0.0) : -2.0;
@@ -124,7 +221,7 @@ namespace RevitIntelligentChat.Plugin.Revit
         }
 
         private static List<AnnotationBox> CollectAnnotationBoxes(Document doc, View view, HashSet<long> selection,
-            bool moveTags, bool moveDimensions, JArray skipped, AnnotationBudget budget)
+            bool moveTags, bool moveDimensions, Dictionary<long, Box> heads, JArray skipped, AnnotationBudget budget)
         {
             var boxes = new List<AnnotationBox>();
             var elements = new FilteredElementCollector(doc, view.Id).WhereElementIsNotElementType()
@@ -172,7 +269,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                     continue;
                 }
                 AnnotationBox box;
-                try { box = element is TextNote ? AnnotationBoundingBox(element, view) : AnnotationTagHeadBox(element, view); }
+                try { box = element is TextNote ? AnnotationBoundingBox(element, view) : AnnotationTagHeadBox(element, view, heads); }
                 catch (Exception ex) when (!(ex is OperationCanceledException) && !(ex is ToolFailure)) { skipped.Add(new JObject { ["id"] = IdValue(element.Id), ["reason"] = ex.Message }); continue; }
                 if (box == null) { skipped.Add(new JObject { ["id"] = IdValue(element.Id), ["reason"] = "No visible bounding box." }); continue; }
                 box.Kind = element is TextNote ? "note" : element is IndependentTag ? "tag" : "spatialTag";
@@ -265,9 +362,9 @@ namespace RevitIntelligentChat.Plugin.Revit
         }
 
         private RevitWritePlan PrepareArrangeAnnotations(UIApplication app, JObject args, CancellationToken ct) =>
-            PrepareArrangeAnnotations(app, args, new AnnotationBudget(ct, TimeSpan.FromSeconds(30), "preview"));
+            PrepareArrangeAnnotations(app, args, ct, out _);
 
-        private RevitWritePlan PrepareArrangeAnnotations(UIApplication app, JObject args, AnnotationBudget budget)
+        private RevitWritePlan PrepareArrangeAnnotations(UIApplication app, JObject args, CancellationToken ct, out Dictionary<long, Box> heads)
         {
             var doc = RequireDoc(app); var view = ResolveView(doc, args);
             if (view == null || view.IsTemplate || (!(view is ViewPlan) && view.ViewType != ViewType.DraftingView && view.ViewType != ViewType.Legend))
@@ -275,7 +372,10 @@ namespace RevitIntelligentChat.Plugin.Revit
             var clearanceMm = OptNum(args, "clearanceMm") ?? 1.0; var maxMm = OptNum(args, "maxMoveMm") ?? 30.0;
             if (double.IsNaN(clearanceMm) || double.IsInfinity(clearanceMm) || double.IsNaN(maxMm) || double.IsInfinity(maxMm) || clearanceMm < 0 || clearanceMm > 10 || maxMm <= 0 || maxMm > 50) throw new ToolFailure("clearanceMm must be 0–10 and maxMoveMm > 0–50 paper mm.");
             var selection = args["elementIds"] == null ? null : new HashSet<long>(Ids(args, "elementIds")); var skipped = new JArray();
-            var boxes = CollectAnnotationBoxes(doc, view, selection, Bool(args, "moveTags", true), Bool(args, "moveDimensions", true), skipped, budget);
+            // Regeneration is slow on a large plan, so the measurement does not use up the time of the search.
+            heads = MeasureTagHeads(doc, view, new AnnotationBudget(ct, TimeSpan.FromSeconds(60), "measurement"));
+            var budget = new AnnotationBudget(ct, TimeSpan.FromSeconds(30), "preview");
+            var boxes = CollectAnnotationBoxes(doc, view, selection, Bool(args, "moveTags", true), Bool(args, "moveDimensions", true), heads, skipped, budget);
             if (boxes.Count > 600) throw new ToolFailure("Too many dimension segments on this view (maximum 600).");
             if (selection != null && selection.Any(id => !boxes.Any(b => b.Id == id))) throw new ToolFailure("One or more selected annotation IDs are not supported or visible on the requested view.");
             var snapshot = new JArray(boxes.Select(b => b.Snapshot()));
@@ -331,8 +431,8 @@ namespace RevitIntelligentChat.Plugin.Revit
                 }
                 var dx = candidateOffset.Value.X; var dy = candidateOffset.Value.Y;
                 moves.Add(new JObject { ["id"] = current.Id, ["kind"] = current.Kind, ["segment"] = current.Segment,
-                    ["dx"] = dx, ["dy"] = dy, ["dxPaperMm"] = ToMm(dx) / Math.Max(1, view.Scale),
-                    ["dyPaperMm"] = ToMm(dy) / Math.Max(1, view.Scale) });
+                    ["dx"] = dx, ["dy"] = dy, ["dxPaperMm"] = Math.Round(ToMm(dx) / Math.Max(1, view.Scale), 2),
+                    ["dyPaperMm"] = Math.Round(ToMm(dy) / Math.Max(1, view.Scale), 2) });
                 boxes[i] = current.Shift(dx, dy);
                 leaders = leaders.Select(l => AnnotationSameOwner(current, l)
                     ? l.WithHead(dx, dy, Bool(args, "addLeaders", true) && (current.Kind == "tag" || current.Kind == "spatialTag")) : l).ToList();
@@ -343,7 +443,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             var lines = new List<string> { "View: " + view.Name, "Approximate annotation/model/leader conflicts: " + before + " → " + after,
                 "Planned text moves: " + moves.Count, "Model obstacles: " + model.Count,
                 "Skipped/unsupported annotations: " + skipped.Count + "; leaders: " + leaderSkipped.Count + "; model elements: " + modelSkipped.Count(s => s["category"] == null),
-                "Text bounds and attached leader ends are estimated. After regeneration, unsafe moves are rolled back individually; the actual result can differ from this estimate.",
+                "Dimension text, some tag outlines and attached leader ends are estimated. After regeneration, unsafe moves are rolled back individually; the actual result can differ from this estimate.",
                 Bool(args, "addLeaders", true) ? "A leader will be added to moved tags that lack one." : "Moved tags without leaders can appear detached from their elements." };
             var notChecked = modelSkipped.Where(s => s["category"] != null).Select(s => (string)s["category"]).ToList();
             if (notChecked.Count > 0) lines.Add("Not checked, text may cover them: " + string.Join(", ", notChecked));
@@ -400,7 +500,7 @@ namespace RevitIntelligentChat.Plugin.Revit
         private JObject ApplyArrangeAnnotations(UIApplication app, JObject payload, CancellationToken ct)
         {
             var doc = RequireDoc(app); var args = (JObject)payload["arguments"];
-            var fresh = PrepareArrangeAnnotations(app, args, ct);
+            var fresh = PrepareArrangeAnnotations(app, args, ct, out var heads);
             if (!JToken.DeepEquals(fresh.Payload["dimensionSnapshot"], payload["dimensionSnapshot"]) || !JToken.DeepEquals(fresh.Payload["viewSnapshot"], payload["viewSnapshot"]) || !JToken.DeepEquals(fresh.Payload["snapshot"], payload["snapshot"]) || !JToken.DeepEquals(fresh.Payload["moves"], payload["moves"]) ||
                 !JToken.DeepEquals(fresh.Payload["modelSnapshot"], payload["modelSnapshot"]) || !JToken.DeepEquals(fresh.Payload["leaderSnapshot"], payload["leaderSnapshot"]))
                 throw new ToolFailure("Annotations or view geometry changed since preview; prepare again.");
@@ -435,7 +535,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                         if (failed.Count == 0)
                         {
                             doc.Regenerate();
-                            var current = CollectAnnotationBoxes(doc, view, selection, Bool(args, "moveTags", true), Bool(args, "moveDimensions", true), new JArray(), budget);
+                            var current = CollectAnnotationBoxes(doc, view, selection, Bool(args, "moveTags", true), Bool(args, "moveDimensions", true), heads, new JArray(), budget);
                             var leaderSkipped = new JArray(); var currentLeaders = CollectAnnotationLeaders(doc, view, leaderSkipped, budget);
                             var references = AnnotationTagReferences(currentLeaders); var crop = AnnotationCrop(view);
                             foreach (var move in pending)
@@ -473,7 +573,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                     moved.Add(new JObject { ["id"] = move["id"].DeepClone(), ["kind"] = move["kind"].DeepClone(), ["segment"] = move["segment"].DeepClone(),
                         ["dxPaperMm"] = move["dxPaperMm"].DeepClone(), ["dyPaperMm"] = move["dyPaperMm"].DeepClone() });
                 budget.Check();
-                var skipped = new JArray(); var resultBoxes = CollectAnnotationBoxes(doc, view, selection, Bool(args, "moveTags", true), Bool(args, "moveDimensions", true), skipped, budget);
+                var skipped = new JArray(); var resultBoxes = CollectAnnotationBoxes(doc, view, selection, Bool(args, "moveTags", true), Bool(args, "moveDimensions", true), heads, skipped, budget);
                 var leaderSkippedAfter = new JArray(); var resultLeaders = CollectAnnotationLeaders(doc, view, leaderSkippedAfter, budget);
                 var issues = AnnotationIssues(resultBoxes, model, resultLeaders, readbackClearance, 10001, budget);
                 if (!JToken.DeepEquals(AnnotationTagReferences(resultLeaders), payload["tagReferences"])) throw new ToolFailure("Tagged references changed; no changes committed.");
@@ -484,7 +584,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                     ["overlapsBefore"] = payload["before"].DeepClone(), ["estimatedOverlapsAfter"] = payload["after"].DeepClone(),
                     ["overlapsAfter"] = issues.Count,
                     ["remainingOverlaps"] = new JArray(issues.Take(100).Select(x => x.DeepClone())), ["overlapsTruncated"] = issues.Count > 100,
-                    ["limitations"] = "Text extents and attached leader ends are estimated; linked-model visibility and unhandled symbols require visual review. Leader contact with its own tagged element is allowed." };
+                    ["limitations"] = "Dimension text, some tag outlines and attached leader ends are estimated; linked-model visibility and unhandled symbols require visual review. Leader contact with its own tagged element is allowed." };
                 return result;
             }, out warnings);
             AddWarnings(outcome, warnings);

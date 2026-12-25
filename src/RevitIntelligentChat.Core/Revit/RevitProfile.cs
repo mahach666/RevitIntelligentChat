@@ -31,6 +31,8 @@ namespace RevitIntelligentChat.Core.Revit
             SecretEnvironmentPrefixes = new string[0],
             // “No confirmations” is available only if the user explicitly enabled it in settings; deletion, purging, saving, file writes and export still use a card.
             OfferUnattendedWrites = true,
+            // Cards write element ids as #392205; a colour of decimal digits only is written as #FF000000.
+            HashNumbersAreIds = true,
             ToolGroups = RevitToolGroups.Declared,
             SystemPrompt = RevitPrompt.System,
             Branding = new ChatBranding

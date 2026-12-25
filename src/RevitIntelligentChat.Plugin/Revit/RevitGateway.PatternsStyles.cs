@@ -546,7 +546,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                     entry["cutLinePatternId"] = IdValue(pid);
                 }
                 objectStyles.Add(entry);
-                lines.Add("Object style «" + (category.Name ?? "") + "» (#" + IdValue(category.Id) + ")" + (entry["projectionLineWeight"] != null ? ", projection weight " + entry["projectionLineWeight"] : "") + (entry["cutLineWeight"] != null ? ", cut weight " + entry["cutLineWeight"] : "") + (color != null ? ", color #" + HexColor(color.Red, color.Green, color.Blue) : ""));
+                lines.Add("Object style «" + (category.Name ?? "") + "» (#" + IdValue(category.Id) + ")" + (entry["projectionLineWeight"] != null ? ", projection weight " + entry["projectionLineWeight"] : "") + (entry["cutLineWeight"] != null ? ", cut weight " + entry["cutLineWeight"] : "") + (color != null ? ", color " + CardColor(HexColor(color.Red, color.Green, color.Blue)) : ""));
             }
             foreach (JObject item in (args["materials"] as JArray ?? new JArray()).OfType<JObject>())
             {

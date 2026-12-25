@@ -50,6 +50,16 @@ namespace RevitIntelligentChat.Core.Tests
             SheetDrawingRules.EnsureRequestedPosition(0, 0, 0, false);
         }
 
+        [Theory]
+        [InlineData("#000000", "#FF000000")]
+        [InlineData("#808080", "#FF808080")]
+        [InlineData("#E64B35", "#E64B35")]
+        [InlineData("#00000F", "#00000F")]
+        public void CardColorIsNeverSpelledLikeAnElementId(string hex, string expected) => Assert.Equal(expected, SheetDrawingRules.CardColor(hex));
+
+        [Fact]
+        public void CardsTreatHashNumbersAsElementIds() => Assert.True(RevitProfile.Create().HashNumbersAreIds);
+
         [Fact]
         public void OverrideCardMarksMissingAndExplicitNullAsUnchanged()
         {

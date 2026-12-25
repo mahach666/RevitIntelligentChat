@@ -7,6 +7,7 @@ using Autodesk.Revit.DB;
 using Autodesk.Revit.DB.Architecture;
 using Newtonsoft.Json.Linq;
 using NetIntelligentChat.Core.Tools;
+using RevitIntelligentChat.Core.Revit;
 
 namespace RevitIntelligentChat.Plugin.Revit
 {
@@ -1053,6 +1054,13 @@ namespace RevitIntelligentChat.Plugin.Revit
         }
 
         public static string HexColor(int r, int g, int b) => "#" + ClampByte(r).ToString("X2") + ClampByte(g).ToString("X2") + ClampByte(b).ToString("X2");
+        /// <summary>The colour that will be applied, as a card line shows it.</summary>
+        public static string CardColor(string hex)
+        {
+            byte r, g, b;
+            return TryParseHexColor(hex, out r, out g, out b) ? SheetDrawingRules.CardColor(HexColor(r, g, b)) : hex;
+        }
+
         private static int ClampByte(int v) => v < 0 ? 0 : v > 255 ? 255 : v;
 
         public static bool TryParseHexColor(string hex, out byte r, out byte g, out byte b)

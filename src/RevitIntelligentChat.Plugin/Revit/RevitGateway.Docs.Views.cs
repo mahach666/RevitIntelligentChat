@@ -1419,7 +1419,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             if (elementIds.Count > 0) lines.Add("Elements: " + elementIds.Count);
             if (categories.Count > 0) lines.Add("Categories: " + string.Join(", ", categories.Select(c => Category.GetCategory(doc, c)?.Name ?? c.ToString())));
             if (reset) lines.Add("Clear direct overrides on selected targets.");
-            else lines.Add("Override: color " + SheetDrawingRules.OverrideValueText(args["color"]) + ", transparency " + SheetDrawingRules.OverrideValueText(args["transparency"]) + ", halftone " + SheetDrawingRules.OverrideValueText(args["halftone"]));
+            else lines.Add("Override: color " + CardColor(SheetDrawingRules.OverrideValueText(args["color"])) + ", transparency " + SheetDrawingRules.OverrideValueText(args["transparency"]) + ", halftone " + SheetDrawingRules.OverrideValueText(args["halftone"]));
             return Plan("Override graphics in view", lines, new JObject
             {
                 ["viewId"] = IdValue(view.Id),
@@ -1510,7 +1510,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 index++;
                 payloadGroups.Add(new JObject { ["value"] = group.Key, ["color"] = color, ["elementIds"] = ToJArray(group.Value) });
                 mapping.Add(new JObject { ["value"] = group.Key, ["color"] = color, ["elements"] = group.Value.Count });
-                if (lines.Count < 15) lines.Add("«" + group.Key + "» → " + color + " (" + group.Value.Count + " elements)");
+                if (lines.Count < 15) lines.Add("«" + group.Key + "» → " + CardColor(color) + " (" + group.Value.Count + " elements)");
             }
             if (truncated) lines.Add("Processed the first 20000 elements of the categories.");
             return Plan("Color by parameter «" + parameter + "»: " + groups.Count + " values", lines, new JObject

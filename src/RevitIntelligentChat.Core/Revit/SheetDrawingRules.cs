@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Newtonsoft.Json.Linq;
 using NetIntelligentChat.Core.Tools;
 
@@ -87,6 +88,10 @@ namespace RevitIntelligentChat.Core.Revit
             if (!commit()) throw new ToolFailure("Revit did not commit the sheet move subtransaction.");
             return true;
         }
+
+        /// <summary>A <c>#RRGGBB</c> colour for a card line. Decimal digits alone are an element id there, so such a colour gets its alpha: <c>#FF000000</c>.</summary>
+        public static string CardColor(string hex) =>
+            hex.Skip(1).All(c => c >= '0' && c <= '9') ? "#FF" + hex.Substring(1) : hex;
 
         public static string OverrideValueText(JToken value) =>
             value == null || value.Type == JTokenType.Null ? "unchanged" : value.ToString();

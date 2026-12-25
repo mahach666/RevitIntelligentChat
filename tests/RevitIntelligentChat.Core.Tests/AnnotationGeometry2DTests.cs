@@ -96,6 +96,21 @@ namespace RevitIntelligentChat.Core.Tests
             Assert.False(AnnotationGeometry2D.SegmentIntersectsRectangle(a, b, 4, 8, 6, 9, 0.3));
         }
 
+        [Theory]
+        // The text is estimated as (-5,-2)..(5,2) around its head at 0,0.
+        [InlineData(1, 0, 8, -8, false)] // elbow at the letter, the leader goes away from it
+        [InlineData(1, 0, 1, -8, false)]
+        [InlineData(1, 0, -8, -8, true)] // the leader turns back under the letter
+        [InlineData(-3, 0, 4, -8, true)] // the elbow was left on the other side of the letter
+        [InlineData(8, 0, 12, -8, false)] // elbow outside the text
+        [InlineData(8, 0, -8, -1, true)]
+        [InlineData(8, 0, -8, -20, false)] // turns back, but passes below the text
+        [InlineData(0, 0, 8, -8, false)]
+        [InlineData(1, 0, 1, 0, false)]
+        public void LeaderAfterElbow_MustNotCrossItsOwnText(double elbowX, double elbowY, double endX, double endY, bool expected) =>
+            Assert.Equal(expected, AnnotationGeometry2D.LeaderCrossesOwnText(new AnnotationGeometry2D.Point(0, 0),
+                new AnnotationGeometry2D.Point(elbowX, elbowY), new AnnotationGeometry2D.Point(endX, endY), -5, -2, 5, 2));
+
         [Fact]
         public void LeaderSegments_DetectCrossingCollinearOverlapAndClearance()
         {

@@ -75,6 +75,15 @@ namespace RevitIntelligentChat.Core.Revit
                    Clip(-dy, a.Y - y0, ref t0, ref t1) && Clip(dy, y1 - a.Y, ref t0, ref t1);
         }
 
+        /// <summary>True when the part of a leader after its elbow goes back over the text of the same tag.
+        /// The text rectangle is an estimate wider than short texts, so an elbow may lie inside it; then the leader must go away from the head.</summary>
+        public static bool LeaderCrossesOwnText(Point head, Point elbow, Point end, double x0, double y0, double x1, double y1)
+        {
+            if (elbow.X < x0 || elbow.X > x1 || elbow.Y < y0 || elbow.Y > y1)
+                return SegmentIntersectsRectangle(elbow, end, x0, y0, x1, y1, 0);
+            return (end.X - elbow.X) * (head.X - elbow.X) + (end.Y - elbow.Y) * (head.Y - elbow.Y) > 1e-12;
+        }
+
         private static bool Clip(double p, double q, ref double t0, ref double t1)
         {
             if (Math.Abs(p) < 1e-12) return q >= 0;

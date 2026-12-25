@@ -365,8 +365,30 @@ namespace RevitIntelligentChat.Plugin.Revit
         {
             var element = doc.GetElement(MakeId((long)move["id"])); var index = (int)move["segment"];
             var delta = view.RightDirection.Multiply((double)move["dx"]) + view.UpDirection.Multiply((double)move["dy"]);
-            if (element is IndependentTag tag) { if (addLeader && !tag.HasLeader) tag.HasLeader = true; tag.TagHeadPosition = tag.TagHeadPosition + delta; }
-            else if (element is SpatialElementTag spatial) { if (addLeader && !spatial.HasLeader) spatial.HasLeader = true; spatial.TagHeadPosition = spatial.TagHeadPosition + delta; }
+            // Revit leaves the elbow in place when the head moves, so the leader would cross the moved text.
+            if (element is IndependentTag tag)
+            {
+#if REVIT2022_OR_LATER
+                var elbows = !tag.HasLeader ? new List<Tuple<Reference, XYZ>>() : tag.GetTaggedReferences().Where(r => tag.HasLeaderElbow(r))
+                    .Select(r => Tuple.Create(r, tag.GetLeaderElbow(r) + delta)).ToList();
+#else
+                var elbow = tag.HasLeader && tag.HasElbow ? tag.LeaderElbow + delta : null;
+#endif
+                if (addLeader && !tag.HasLeader) tag.HasLeader = true;
+                tag.TagHeadPosition = tag.TagHeadPosition + delta;
+#if REVIT2022_OR_LATER
+                foreach (var elbow in elbows) tag.SetLeaderElbow(elbow.Item1, elbow.Item2);
+#else
+                if (elbow != null) tag.LeaderElbow = elbow;
+#endif
+            }
+            else if (element is SpatialElementTag spatial)
+            {
+                var elbow = spatial.HasLeader && spatial.HasElbow ? spatial.LeaderElbow + delta : null;
+                if (addLeader && !spatial.HasLeader) spatial.HasLeader = true;
+                spatial.TagHeadPosition = spatial.TagHeadPosition + delta;
+                if (elbow != null) spatial.LeaderElbow = elbow;
+            }
             else if (element is Dimension dimension)
             {
                 if (index < 0) dimension.TextPosition = dimension.TextPosition + delta;

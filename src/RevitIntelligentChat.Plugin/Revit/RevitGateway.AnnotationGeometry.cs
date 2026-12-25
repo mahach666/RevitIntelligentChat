@@ -42,7 +42,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 var end = Attached && HasAnchorCurve ? AnnotationGeometry2D.ClosestPoint(AnchorA, AnchorB, p) : End;
                 return new AnnotationLeader { Id = Id, Segment = Segment, HostId = HostId, LinkId = LinkId, Visible = Visible || addLeader,
                     Attached = Attached, HasElbow = HasElbow, HasAnchorCurve = HasAnchorCurve, Head = p, End = end,
-                    Elbow = Elbow, AnchorA = AnchorA, AnchorB = AnchorB, Source = Source, StableReference = StableReference, ReferenceIndex = ReferenceIndex, HostBox = HostBox };
+                    Elbow = new P2(Elbow.X + dx, Elbow.Y + dy), AnchorA = AnchorA, AnchorB = AnchorB, Source = Source, StableReference = StableReference, ReferenceIndex = ReferenceIndex, HostBox = HostBox };
             }
             public IEnumerable<Tuple<P2, P2>> Segments()
             {
@@ -332,9 +332,10 @@ namespace RevitIntelligentChat.Plugin.Revit
                         var head = AnnotationPoint(view, spatial.TagHeadPosition); P2 end, a, b;
                         var hasCurve = AnnotationAnchor(target, Transform.Identity, view, head, out end, out a, out b);
                         if (spatial.HasLeader) end = AnnotationPoint(view, spatial.LeaderEnd);
-                        var elbow = spatial.HasLeader ? AnnotationPoint(view, spatial.LeaderElbow) : default(P2);
+                        var hasElbow = spatial.HasLeader && spatial.HasElbow;
+                        var elbow = hasElbow ? AnnotationPoint(view, spatial.LeaderElbow) : default(P2);
                         result.Add(new AnnotationLeader { Id = IdValue(spatial.Id), HostId = IdValue(target.Id), Visible = spatial.HasLeader,
-                            Attached = !spatial.HasLeader, HasElbow = spatial.HasLeader, HasAnchorCurve = hasCurve, Head = head, End = end,
+                            Attached = !spatial.HasLeader, HasElbow = hasElbow, HasAnchorCurve = hasCurve, Head = head, End = end,
                             Elbow = elbow, AnchorA = a, AnchorB = b, Source = spatial.HasLeader ? "spatial leader" : "estimated spatial anchor", StableReference = target.UniqueId });
                     }
                     else if (e is TextNote note)
@@ -434,12 +435,12 @@ namespace RevitIntelligentChat.Plugin.Revit
         // Everything the label and its leaders can touch while the label moves by at most max.
         private static AnnotationBox AnnotationReach(AnnotationBox box, List<AnnotationLeader> own, double max, double clearance)
         {
-            var moving = AnnotationExtent(new[] { new P2(box.X0, box.Y0), new P2(box.X1, box.Y1) }.Concat(own.Select(l => l.Head)), max);
+            var moving = AnnotationExtent(new[] { new P2(box.X0, box.Y0), new P2(box.X1, box.Y1) }.Concat(own.Select(l => l.Head))
+                .Concat(own.Where(l => l.HasElbow).Select(l => l.Elbow)), max);
             var points = new List<P2> { new P2(moving.X0, moving.Y0), new P2(moving.X1, moving.Y1) };
             foreach (var leader in own)
             {
                 points.Add(leader.End);
-                if (leader.HasElbow) points.Add(leader.Elbow);
                 if (leader.HasAnchorCurve) { points.Add(leader.AnchorA); points.Add(leader.AnchorB); }
             }
             return AnnotationExtent(points, clearance + 1e-6);
@@ -499,6 +500,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 AnnotationGeometry2D.SegmentIntersectsRectangle(s.Item1, s.Item2, item.X0, item.Y0, item.X1, item.Y1, clearance)))) return true;
             foreach (var own in leaders.Where(l => l.Visible && AnnotationSameOwner(item, l)))
             {
+                if (moved && own.HasElbow && AnnotationGeometry2D.LeaderCrossesOwnText(own.Head, own.Elbow, own.End, item.X0, item.Y0, item.X1, item.Y1)) return true;
                 if (model.Any(o => AnnotationLeaderHitsObstacle(own, o, clearance))) return true;
                 if (boxes.Where(b => !AnnotationSameOwner(b, own)).Any(b => own.Segments().Any(s =>
                     AnnotationGeometry2D.SegmentIntersectsRectangle(s.Item1, s.Item2, b.X0, b.Y0, b.X1, b.Y1, clearance)))) return true;

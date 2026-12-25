@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.DB.Architecture;
+using Autodesk.Revit.DB.Electrical;
 using Autodesk.Revit.DB.Mechanical;
 using Newtonsoft.Json.Linq;
 using NetIntelligentChat.Core.Tools;
@@ -33,6 +34,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             public bool Visible, Attached, HasElbow, HasAnchorCurve;
             public P2 Head, End, Elbow, AnchorA, AnchorB;
             public string Source, StableReference;
+            public AnnotationBox HostBox;
             public int ReferenceIndex;
             public AnnotationLeader WithHead(double dx, double dy, bool addLeader)
             {
@@ -40,7 +42,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 var end = Attached && HasAnchorCurve ? AnnotationGeometry2D.ClosestPoint(AnchorA, AnchorB, p) : End;
                 return new AnnotationLeader { Id = Id, Segment = Segment, HostId = HostId, LinkId = LinkId, Visible = Visible || addLeader,
                     Attached = Attached, HasElbow = HasElbow, HasAnchorCurve = HasAnchorCurve, Head = p, End = end,
-                    Elbow = Elbow, AnchorA = AnchorA, AnchorB = AnchorB, Source = Source, StableReference = StableReference, ReferenceIndex = ReferenceIndex };
+                    Elbow = new P2(Elbow.X + dx, Elbow.Y + dy), AnchorA = AnchorA, AnchorB = AnchorB, Source = Source, StableReference = StableReference, ReferenceIndex = ReferenceIndex, HostBox = HostBox };
             }
             public IEnumerable<Tuple<P2, P2>> Segments()
             {
@@ -131,13 +133,22 @@ namespace RevitIntelligentChat.Plugin.Revit
                 }
                 var projected = AnnotationProjectedBounds(b, view, transform);
                 if (!AnnotationBoxesNear(projected, region, 0)) return;
-                Curve curve = null;
+                Curve curve = null; var paths = new List<IList<XYZ>>();
                 if (element is CurveElement ce) curve = ce.GeometryCurve;
+                else if (element is Wire)
+                {
+                    // An arc wire is drawn between its vertices; its bounding box would block the whole area inside the arc.
+                    foreach (var part in element.get_Geometry(new Options { View = view }) ?? Enumerable.Empty<GeometryObject>())
+                        if (part is Curve wire) paths.Add(wire.Tessellate());
+                        else if (part is PolyLine line) paths.Add(line.GetCoordinates());
+                    if (paths.Count == 0) { skipped.Add(new JObject { ["id"] = IdValue(element.Id), ["linkId"] = linkId, ["reason"] = "Wire has no visible curve." }); return; }
+                }
                 else if (element is Grid grid) curve = grid.Curve;
                 else if (element is MEPCurve || (element is Wall && view is ViewPlan)) curve = (element.Location as LocationCurve)?.Curve;
-                if (curve != null)
+                if (curve != null) paths.Add(curve.Tessellate());
+                foreach (var path in paths)
                 {
-                    var pts = curve.Tessellate().Select(p => AnnotationPoint(view, transform.OfPoint(p))).ToList();
+                    var pts = path.Select(p => AnnotationPoint(view, transform.OfPoint(p))).ToList();
                     var radius = AnnotationCurveRadius(element, view);
                     if (element is Wall && view is ViewPlan && pts.Count == 2)
                     {
@@ -163,7 +174,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                             Kind = element.Category?.Name ?? element.GetType().Name, A = a, B = c, Radius = radius });
                     }
                 }
-                else result.Add(new AnnotationObstacle { Id = IdValue(element.Id), LinkId = linkId,
+                if (paths.Count == 0) result.Add(new AnnotationObstacle { Id = IdValue(element.Id), LinkId = linkId,
                     Kind = element.Category?.Name ?? element.GetType().Name, Box = projected });
             }
             catch (Exception ex) { skipped.Add(new JObject { ["id"] = IdValue(element.Id), ["linkId"] = linkId, ["reason"] = ex.Message }); }
@@ -177,13 +188,26 @@ namespace RevitIntelligentChat.Plugin.Revit
             var categories = new[] { BuiltInCategory.OST_Walls, BuiltInCategory.OST_DuctCurves, BuiltInCategory.OST_FlexDuctCurves,
                 BuiltInCategory.OST_PipeCurves, BuiltInCategory.OST_CableTray, BuiltInCategory.OST_Conduit, BuiltInCategory.OST_Lines,
                 BuiltInCategory.OST_Grids, BuiltInCategory.OST_StructuralColumns, BuiltInCategory.OST_StructuralFraming,
-                BuiltInCategory.OST_DuctFitting, BuiltInCategory.OST_DuctAccessory, BuiltInCategory.OST_DuctTerminal, BuiltInCategory.OST_MechanicalEquipment };
-            var filter = new ElementMulticategoryFilter(categories.ToList());
+                BuiltInCategory.OST_DuctFitting, BuiltInCategory.OST_DuctAccessory, BuiltInCategory.OST_DuctTerminal, BuiltInCategory.OST_MechanicalEquipment,
+                BuiltInCategory.OST_FlexPipeCurves, BuiltInCategory.OST_PipeFitting, BuiltInCategory.OST_PipeAccessory, BuiltInCategory.OST_PlumbingFixtures, BuiltInCategory.OST_Sprinklers,
+                BuiltInCategory.OST_CableTrayFitting, BuiltInCategory.OST_ConduitFitting, BuiltInCategory.OST_Wire, BuiltInCategory.OST_ElectricalEquipment, BuiltInCategory.OST_ElectricalFixtures,
+                BuiltInCategory.OST_LightingFixtures, BuiltInCategory.OST_LightingDevices, BuiltInCategory.OST_DataDevices, BuiltInCategory.OST_CommunicationDevices, BuiltInCategory.OST_FireAlarmDevices,
+                BuiltInCategory.OST_SecurityDevices, BuiltInCategory.OST_NurseCallDevices, BuiltInCategory.OST_TelephoneDevices, BuiltInCategory.OST_Doors, BuiltInCategory.OST_Windows,
+                BuiltInCategory.OST_Columns, BuiltInCategory.OST_Furniture, BuiltInCategory.OST_FurnitureSystems, BuiltInCategory.OST_Casework, BuiltInCategory.OST_SpecialityEquipment }
+                .Where(c => !view.CanCategoryBeHidden(new ElementId(c)) || !view.GetCategoryHidden(new ElementId(c))).ToList();
+            var filter = new ElementMulticategoryFilter(categories);
             foreach (var e in new FilteredElementCollector(doc, view.Id).WhereElementIsNotElementType().WherePasses(filter))
             {
                 budget.Check();
                 if (result.Count > 10000) throw new ToolFailure("Too many model obstacles.");
                 AddAnnotationModelElement(result, e, view, Transform.Identity, 0, region, null, skipped);
+            }
+            foreach (var group in new FilteredElementCollector(doc, view.Id).WhereElementIsNotElementType().WherePasses(new ElementMulticategoryFilter(categories, true))
+                .Where(e => e.Category?.CategoryType == CategoryType.Model && !(e is RevitLinkInstance) && !(e is SpatialElement)).GroupBy(e => e.Category.Name))
+            {
+                budget.Check();
+                if (group.Any(e => AnnotationBoxesNear(AnnotationProjectedBounds(e.get_BoundingBox(view), view, Transform.Identity), region, 0)))
+                    skipped.Add(new JObject { ["category"] = group.Key, ["reason"] = "Elements of this category are not checked." });
             }
             foreach (var link in drafting ? Enumerable.Empty<RevitLinkInstance>() : new FilteredElementCollector(doc, view.Id).OfClass(typeof(RevitLinkInstance)).Cast<RevitLinkInstance>())
             {
@@ -232,6 +256,10 @@ namespace RevitIntelligentChat.Plugin.Revit
             throw new ToolFailure("Could not locate the tagged element for the leader.");
         }
 
+        // The symbol a tag must not be moved onto, whatever its category is.
+        private static AnnotationBox AnnotationHostBox(Element target, View view, Transform transform, bool linked) =>
+            target is FamilyInstance ? AnnotationProjectedBounds(target.get_BoundingBox(linked ? null : view) ?? target.get_BoundingBox(null), view, transform) : null;
+
         private static Tuple<Element, Transform, long, long> AnnotationReferenceTarget(Document doc, Reference reference)
         {
             var owner = doc.GetElement(reference.ElementId);
@@ -278,6 +306,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                                 Visible = tag.HasLeader, Attached = attached, HasElbow = hasElbow, HasAnchorCurve = hasCurve,
                                 Head = head, End = end, Elbow = elbow, AnchorA = a, AnchorB = b,
                                 Source = attached ? "attached end estimated from tagged element" : "free leader",
+                                HostBox = AnnotationHostBox(target.Item1, view, target.Item2, target.Item3 != 0),
                                 StableReference = reference.ConvertToStableRepresentation(doc), ReferenceIndex = referenceIndex++ });
                         }
 #else
@@ -291,7 +320,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                         var elbow = tag.HasLeader ? AnnotationPoint(view, tag.LeaderElbow) : default(P2);
                         result.Add(new AnnotationLeader { Id = IdValue(tag.Id), HostId = IdValue(id), Visible = tag.HasLeader,
                             Attached = attached, HasElbow = tag.HasLeader, HasAnchorCurve = hasCurve, Head = head, End = end,
-                            Elbow = elbow, AnchorA = a, AnchorB = b, Source = "legacy leader", StableReference = reference.ConvertToStableRepresentation(doc) });
+                            Elbow = elbow, AnchorA = a, AnchorB = b, Source = "legacy leader", HostBox = AnnotationHostBox(target, view, Transform.Identity, false), StableReference = reference.ConvertToStableRepresentation(doc) });
 #endif
                     }
                     else if (e is SpatialElementTag spatial)
@@ -303,9 +332,10 @@ namespace RevitIntelligentChat.Plugin.Revit
                         var head = AnnotationPoint(view, spatial.TagHeadPosition); P2 end, a, b;
                         var hasCurve = AnnotationAnchor(target, Transform.Identity, view, head, out end, out a, out b);
                         if (spatial.HasLeader) end = AnnotationPoint(view, spatial.LeaderEnd);
-                        var elbow = spatial.HasLeader ? AnnotationPoint(view, spatial.LeaderElbow) : default(P2);
+                        var hasElbow = spatial.HasLeader && spatial.HasElbow;
+                        var elbow = hasElbow ? AnnotationPoint(view, spatial.LeaderElbow) : default(P2);
                         result.Add(new AnnotationLeader { Id = IdValue(spatial.Id), HostId = IdValue(target.Id), Visible = spatial.HasLeader,
-                            Attached = !spatial.HasLeader, HasElbow = spatial.HasLeader, HasAnchorCurve = hasCurve, Head = head, End = end,
+                            Attached = !spatial.HasLeader, HasElbow = hasElbow, HasAnchorCurve = hasCurve, Head = head, End = end,
                             Elbow = elbow, AnchorA = a, AnchorB = b, Source = spatial.HasLeader ? "spatial leader" : "estimated spatial anchor", StableReference = target.UniqueId });
                     }
                     else if (e is TextNote note)
@@ -396,7 +426,31 @@ namespace RevitIntelligentChat.Plugin.Revit
             return false;
         }
 
+        private static AnnotationBox AnnotationExtent(IEnumerable<P2> points, double padding)
+        {
+            var all = points.ToList();
+            return new AnnotationBox { X0 = all.Min(p => p.X) - padding, X1 = all.Max(p => p.X) + padding, Y0 = all.Min(p => p.Y) - padding, Y1 = all.Max(p => p.Y) + padding };
+        }
+
+        // Everything the label and its leaders can touch while the label moves by at most max.
+        private static AnnotationBox AnnotationReach(AnnotationBox box, List<AnnotationLeader> own, double max, double clearance)
+        {
+            var moving = AnnotationExtent(new[] { new P2(box.X0, box.Y0), new P2(box.X1, box.Y1) }.Concat(own.Select(l => l.Head))
+                .Concat(own.Where(l => l.HasElbow).Select(l => l.Elbow)), max);
+            var points = new List<P2> { new P2(moving.X0, moving.Y0), new P2(moving.X1, moving.Y1) };
+            foreach (var leader in own)
+            {
+                points.Add(leader.End);
+                if (leader.HasAnchorCurve) { points.Add(leader.AnchorA); points.Add(leader.AnchorB); }
+            }
+            return AnnotationExtent(points, clearance + 1e-6);
+        }
+
         private static bool AnnotationSameOwner(AnnotationBox box, AnnotationLeader leader) => box.Id == leader.Id && box.Segment == leader.Segment;
+
+        // A tag drawn on its own symbol is a usual drawing style, not a conflict; only a move must not put it there.
+        private static bool AnnotationOnOwnSymbol(AnnotationBox box, AnnotationObstacle obstacle, List<AnnotationLeader> leaders) => obstacle.Box != null &&
+            leaders.Any(l => AnnotationSameOwner(box, l) && l.HostId == obstacle.Id && l.LinkId == obstacle.LinkId);
 
         private static JArray AnnotationIssues(List<AnnotationBox> boxes, List<AnnotationObstacle> model,
             List<AnnotationLeader> leaders, double clearance, int limit, AnnotationBudget budget)
@@ -414,7 +468,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 for (var j = i + 1; j < boxes.Count; j++)
                     if (AnnotationOverlaps(boxes[i], boxes[j], clearance)) add("annotation-annotation", boxes[i].Id, boxes[i].Segment, boxes[j].Id, boxes[j].Segment, 0);
                 foreach (var obstacle in model)
-                    if (AnnotationObstacleHitsBox(obstacle, boxes[i], clearance)) add("annotation-model", boxes[i].Id, boxes[i].Segment, obstacle.Id, -1, obstacle.LinkId);
+                    if (AnnotationObstacleHitsBox(obstacle, boxes[i], clearance) && !AnnotationOnOwnSymbol(boxes[i], obstacle, leaders)) add("annotation-model", boxes[i].Id, boxes[i].Segment, obstacle.Id, -1, obstacle.LinkId);
                 foreach (var leader in leaders.Where(l => l.Visible && !AnnotationSameOwner(boxes[i], l)))
                     if (leader.Segments().Any(s => AnnotationGeometry2D.SegmentIntersectsRectangle(s.Item1, s.Item2,
                         boxes[i].X0, boxes[i].Y0, boxes[i].X1, boxes[i].Y1, clearance)))
@@ -437,14 +491,16 @@ namespace RevitIntelligentChat.Plugin.Revit
         }
 
         private static bool AnnotationItemHasIssue(AnnotationBox item, List<AnnotationBox> boxes, List<AnnotationObstacle> model,
-            List<AnnotationLeader> leaders, double clearance)
+            List<AnnotationLeader> leaders, double clearance, bool moved)
         {
             if (boxes.Any(b => b != item && AnnotationOverlaps(item, b, clearance))) return true;
-            if (model.Any(o => AnnotationObstacleHitsBox(o, item, clearance))) return true;
+            if (moved && leaders.Any(l => l.HostBox != null && AnnotationSameOwner(item, l) && AnnotationOverlaps(item, l.HostBox, clearance))) return true;
+            if (model.Any(o => AnnotationObstacleHitsBox(o, item, clearance) && !AnnotationOnOwnSymbol(item, o, leaders))) return true;
             if (leaders.Where(l => l.Visible && !AnnotationSameOwner(item, l)).Any(l => l.Segments().Any(s =>
                 AnnotationGeometry2D.SegmentIntersectsRectangle(s.Item1, s.Item2, item.X0, item.Y0, item.X1, item.Y1, clearance)))) return true;
             foreach (var own in leaders.Where(l => l.Visible && AnnotationSameOwner(item, l)))
             {
+                if (moved && own.HasElbow && AnnotationGeometry2D.LeaderCrossesOwnText(own.Head, own.Elbow, own.End, item.X0, item.Y0, item.X1, item.Y1)) return true;
                 if (model.Any(o => AnnotationLeaderHitsObstacle(own, o, clearance))) return true;
                 if (boxes.Where(b => !AnnotationSameOwner(b, own)).Any(b => own.Segments().Any(s =>
                     AnnotationGeometry2D.SegmentIntersectsRectangle(s.Item1, s.Item2, b.X0, b.Y0, b.X1, b.Y1, clearance)))) return true;

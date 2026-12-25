@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.11.1 - 2026-12-25
 
 - `arrange_annotations` uses the real size of each tag. Before, every tag counted as 4 mm high, so a tag of two lines, for example the name and number of a space, could be put on top of its neighbour, and short tags took more room than they need. The preview takes a few seconds longer when tags have leaders.
 - The confirmation card of `arrange_annotations` shows rounded moves, `19 mm` and not `19.000000000000004 mm`.

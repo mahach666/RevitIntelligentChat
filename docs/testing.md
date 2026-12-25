@@ -17,6 +17,7 @@ Use a clean copy of a saved project and an empty, allowed output folder. These c
 3. Preview a view template and a non-printable DWF view. Both must fail before confirmation. Test a multi-sheet CAD export and a PNG view with a localized name. Compare the returned paths with the files on disk.
 4. On Revit 2021.0, verify that STL is refused and other formats still run. On 2021.1 or newer, check STL with one printable 3D view.
 5. In a family document, check that `list_export_setups` explains that it requires a project. For a partially failed PDF, DWF, DWFx or FBX export, compare the paths in the error with the files written to disk.
+6. Give a space or room tag a leader, call `capture_view` for its view, move the tag head and call `capture_view` again. The second image must show the new position and equal the image of a fresh duplicate of the view. Repeat with a sheet that shows the view, and with PNG, PDF, DXF and DWF exports. `IsModified`, Undo and Redo history and the owner of the view in a workshared model must stay unchanged.
 
 ## Annotation layout regression check in an isolated Revit session
 

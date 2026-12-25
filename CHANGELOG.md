@@ -10,6 +10,7 @@
 - GitHub Copilot CLI is no longer listed as installed when only the `copilot` launcher of VS Code is on the computer.
 - When an agent program or an MCP server crashes, the message shows the reason and not only the technical lines below it.
 - Confirmation cards no longer show a colour square in front of element ids of six or eight digits. Colours keep theirs; a colour of decimal digits only is written with its alpha, `#FF000000` for black. The card of `manage_graphics_styles` now shows its colours too.
+- `capture_view` and `export_document` show the current state of a view or sheet. After some edits, for example a move of a space or room tag, Revit used to return the earlier picture, and PNG, PDF, DXF and DWF files kept the old position.
 - Updated NetIntelligentChat to 0.4.2.
 - `create_dimensions` measures round ducts, pipes and conduits to the centre line. Before, the value was wrong and became 0 when the dimension was changed. Without `axis`, parallel walls, grids, ducts, pipes, conduits and cable trays are measured across. An element that is not square to the dimension is now reported; before, Revit showed a wrong value for it.
 

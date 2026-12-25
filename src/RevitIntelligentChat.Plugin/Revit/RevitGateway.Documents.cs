@@ -318,6 +318,19 @@ namespace RevitIntelligentChat.Plugin.Revit
             }
         }
 
+        // Revit exports views from saved view graphics and does not renew them after some edits, for example after a move of a space or room tag.
+        // Any change of the view or sheet itself renews them, even a rolled back one.
+        private static void RenewViewGraphics(Document doc, IEnumerable<ElementId> viewIds)
+        {
+            var views = viewIds.Select(id => doc.GetElement(id)).ToList();
+            if (views.Count == 0 || doc.IsReadOnly) return;
+            ExportWithRollback(doc, "RevitIntelligentChat: renew view graphics", () =>
+            {
+                foreach (var view in views) view.Name = Guid.NewGuid().ToString("N");
+                return true;
+            });
+        }
+
         private static void ValidateExportViews(Document doc, string format, IEnumerable<long> targets)
         {
             var requires3D = format is "sat" or "fbx" or "nwc" or "stl" or "obj" or "step";
@@ -462,6 +475,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             using var dgn = format == "dgn" ? DocumentExport.ResolveSetup(setup, name => DGNExportOptions.GetPredefinedOptions(doc, name)) : null;
             var imageView = format == "image" ? ImageExportOptions.GetFileName(doc, targetIds[0]) : null;
             Directory.CreateDirectory(folder);
+            RenewViewGraphics(doc, targetIds);
             var output = new ExportOutput(folder, fileName, format, targetIds.Count, imageView);
             bool succeeded;
             if (format == "pdf")

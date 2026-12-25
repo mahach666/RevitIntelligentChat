@@ -1053,6 +1053,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                     PixelSize = pixelSize,
                 };
                 options.SetViewsAndSheets(new List<ElementId> { view.Id });
+                RenewViewGraphics(doc, new[] { view.Id });
                 doc.ExportImage(options);
                 var files = Directory.GetFiles(tempDir).Where(f => f.EndsWith(".png", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".jpeg", StringComparison.OrdinalIgnoreCase)).ToList();
                 if (files.Count == 0)

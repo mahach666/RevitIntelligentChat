@@ -48,6 +48,15 @@ namespace RevitIntelligentChat.Plugin.Revit
                     new[] { _up.X, _up.Y, _up.Z }, new[] { size.X, size.Y, size.Z }, alignedProbe);
             }
 
+            internal Box? Measure(BoundingBoxXYZ box, double angle)
+            {
+                var projected = Project(box);
+                if (!box.Transform.IsIdentity) return projected;
+                var size = (box.Max - box.Min) * _mmPerFoot;
+                return TagLayout.TurnedLabelBounds(projected, new[] { _right.X, _right.Y, _right.Z },
+                    new[] { _up.X, _up.Y, _up.Z }, new[] { size.X, size.Y, size.Z }, angle);
+            }
+
             internal (double X, double Y) Project(XYZ point)
             {
                 var d = point - _origin;

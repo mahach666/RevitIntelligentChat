@@ -238,6 +238,21 @@ namespace RevitIntelligentChat.Core.Revit
             return new Box(cx - width / 2, cy - height / 2, cx + width / 2, cy + height / 2);
         }
 
+        // The same for a label turned by angle in its view: its size is recovered along its own axes, then enclosed
+        // along the axes of the view. Null when the extents do not determine the size.
+        internal static Box? TurnedLabelBounds(Box projected, double[] right, double[] up, double[] size, double angle)
+        {
+            double c = Math.Cos(angle), s = Math.Sin(angle);
+            double x = (projected.Left + projected.Right) / 2, y = (projected.Bottom + projected.Top) / 2;
+            var unknown = new Box(x, y, x, y);
+            var label = LabelBounds(unknown, right.Select((r, i) => r * c + up[i] * s).ToArray(),
+                up.Select((u, i) => u * c - right[i] * s).ToArray(), size, () => null);
+            double width = label.Right - label.Left, height = label.Top - label.Bottom;
+            if (width <= 0) return null;
+            double halfX = (Math.Abs(c) * width + Math.Abs(s) * height) / 2, halfY = (Math.Abs(s) * width + Math.Abs(c) * height) / 2;
+            return new Box(x - halfX, y - halfY, x + halfX, y + halfY);
+        }
+
         // A retry may lose a tag to a local API failure. Never authorize new or moved tags.
         internal static bool StillApproved(JObject approved, JObject current, HashSet<long> failed)
         {

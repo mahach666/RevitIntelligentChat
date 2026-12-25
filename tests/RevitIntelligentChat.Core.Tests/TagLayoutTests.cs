@@ -133,6 +133,34 @@ namespace RevitIntelligentChat.Core.Tests
             Assert.Equal(box, TagLayout.LabelBounds(box, right, up, size, () => (12, 3)));
         }
 
+        [Theory]
+        [InlineData(0, 0, 10, 6)]
+        [InlineData(0, 90, 6, 10)]
+        [InlineData(30, 0, 10, 6)]
+        [InlineData(30, 90, 6, 10)]
+        [InlineData(0, 30, 11.660254, 10.196152)]
+        [InlineData(20, 10, 10.889966, 7.645328)]
+        public void TurnedLabelIsEnclosedAlongTheViewAxes(int view, int label, double width, double height)
+        {
+            // A two-line label of 10 x 6 mm; Revit gives only its extents along the model axes.
+            double v = view * Math.PI / 180, a = (view + label) * Math.PI / 180;
+            double x = 10 * Math.Abs(Math.Cos(a)) + 6 * Math.Abs(Math.Sin(a)), y = 10 * Math.Abs(Math.Sin(a)) + 6 * Math.Abs(Math.Cos(a));
+            var box = TagLayout.TurnedLabelBounds(new Box(-7, 3, 13, 23), new[] { Math.Cos(v), Math.Sin(v), 0 },
+                new[] { -Math.Sin(v), Math.Cos(v), 0 }, new[] { x, y, 0 }, label * Math.PI / 180);
+            Assert.True(box.HasValue);
+            Assert.Equal(3 - width / 2, box.Value.Left, 5);
+            Assert.Equal(3 + width / 2, box.Value.Right, 5);
+            Assert.Equal(13 - height / 2, box.Value.Bottom, 5);
+            Assert.Equal(13 + height / 2, box.Value.Top, 5);
+        }
+
+        [Fact]
+        public void LabelAt45DegreesToTheModelHasNoKnownBounds()
+        {
+            double c = Math.Sqrt(0.5);
+            Assert.Null(TagLayout.TurnedLabelBounds(new Box(-9, -9, 9, 9), new[] { c, c, 0 }, new[] { -c, c, 0 }, new[] { 16 * c, 16 * c, 0 }, 0));
+        }
+
         [Fact]
         public void LocalFailureAllowsOnlyUnchangedSurvivorsOfTheConfirmedPlan()
         {

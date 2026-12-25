@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Newtonsoft.Json.Linq;
@@ -1212,6 +1213,51 @@ namespace RevitIntelligentChat.Core.Tests
             Assert.Contains("Always confirmed with a card", byName["manage_patterns"].Description);
             Assert.Contains("replaceEntries=false", byName["manage_color_fill_schemes"].Description);
         }
+
+        [Fact]
+        public void Prompt_NamesOnlyToolsThatExist()
+        {
+            var (tools, _, _, _) = Create();
+            var known = new HashSet<string>(tools.AllTools.Select(t => t.Name));
+            // Not in this catalog: dataset tools of NetIntelligentChat, an operation of modify_parameters and tools of the EzRag server.
+            var other = new[] { "set_view", "set_transform", "set_export", "find_replace", "ezrag_search", "ezrag_read_file", "ezrag_get_image" };
+            var named = Regex.Matches(RevitPrompt.System, "[a-z]+(?:_[a-z0-9]+)+").Cast<Match>().Select(m => m.Value).Distinct();
+            Assert.Equal("", string.Join(", ", named.Except(other).Except(known)));
+        }
+
+        [Fact]
+        public void Catalog_Issue5LevelsWallsSchedulesAndPurge()
+        {
+            var (tools, _, _, _) = Create();
+            var byName = tools.AllTools.ToDictionary(t => t.Name);
+            Assert.NotNull(byName["tag_elements"].InputSchema["properties"]["levels"]);
+            Assert.Contains("level of the plan", byName["tag_elements"].Description);
+
+            var wall = byName["create_walls"].InputSchema["properties"]["walls"]["items"]["properties"];
+            Assert.NotNull(wall["topLevel"]);
+            Assert.NotNull(wall["topOffset"]);
+            Assert.Equal(RevitToolLogic.WallLocationLines, wall["locationLine"]["enum"].Values<string>());
+
+            Assert.Contains("is not placed", byName["place_schedules_on_sheet"].Description);
+
+            // The new purge targets delete more than before, so they are never part of "all".
+            Assert.Contains("systemTypes", byName["purge_unused"].Description);
+            Assert.Contains("parameters (shared parameters", byName["purge_unused"].Description);
+            Assert.Contains("excludes views and schedules, systemTypes and parameters", byName["purge_unused"].Description);
+
+            Assert.Contains("definitionPath", RevitPrompt.System);
+            Assert.Contains("boxes", RevitPrompt.System);
+        }
+
+        [Theory]
+        [InlineData("FinishFaceExterior", 0)]
+        [InlineData("CoreExterior", 30)]
+        [InlineData("CoreCenterline", 130)]
+        [InlineData("WallCenterline", 120)]
+        [InlineData("CoreInterior", 230)]
+        [InlineData("FinishFaceInterior", 240)]
+        public void RevitToolLogic_WallLineFromExterior(string line, double expected) =>
+            Assert.Equal(expected, RevitToolLogic.WallLineFromExterior(line, new[] { 20d, 10d, 200d, 10d }, 2, 2));
 
         [Fact]
         public void Catalog_Issue5Batch3FidelityComparisonAndFamilyTypeValues()

@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- `tag_elements` with `categories` tags only elements on the level of the plan. Before, windows of the floor below could be tagged on the plan above. Skipped elements are listed by level, and the new `levels` tags elements of other levels, for example of a split level on the same plan.
+- `create_walls` accepts `topLevel` with `topOffset` for a top constraint and `locationLine` for the line of the wall that `start` and `end` describe.
+- `place_schedules_on_sheet` without `point` uses the real size of the schedule and does not cover viewports or other schedules. A schedule that has no free place is no longer put past the edge of the sheet; it is reported with its size.
+- `purge_unused` has two new targets, `systemTypes` for unused wall, floor, roof and ceiling types and `parameters` for unused shared parameters. Both must be named explicitly and are not part of `all`.
+- The instructions for the agent no longer name tools that do not exist (`create_revisions`, `export_schedule`, `set_keynote`), and tell it to recreate a family from its definition instead of simple boxes.
+
 ## 0.11.1 - 2026-12-25
 
 - `arrange_annotations` uses the real size of each tag. Before, every tag counted as 4 mm high, so a tag of two lines, for example the name and number of a space, could be put on top of its neighbour, and short tags took more room than they need. The preview takes a few seconds longer when tags have leaders.

@@ -28,6 +28,10 @@ namespace RevitIntelligentChat.Plugin.Revit
         private RevitWritePlan PrepareTagElements(UIApplication app, JObject args)
         {
             var doc = RequireDoc(app);
+            var levelNames = Strings(args, "levels");
+            if (levelNames.Count > 0 && (Strings(args, "categories").Count == 0 || Ids(args, "elementIds").Count > 0 || Objects(args, "tags").Any()))
+                throw new ToolFailure("levels works only with categories, without elementIds and tags.");
+            var tagLevels = levelNames.Select(n => ResolveLevel(doc, n)).ToList();
             if (Bool(args, "autoLayout")) return PrepareAutoTags(doc, args);
             var explicitTags = Objects(args, "tags").ToList();
             if (explicitTags.Count > 0)
@@ -129,6 +133,30 @@ namespace RevitIntelligentChat.Plugin.Revit
                 if (elements.Count == 0)
                     return Plan("Tag elements", new[] { "All found elements already have tags in the project." }, new JObject(), "All found elements are already tagged in the project.");
             }
+            // A plan also shows elements of other levels, for example windows of the floor below.
+            var skippedLevels = new JArray();
+            if (tagLevels.Count == 0 && elementIds.Count == 0 && view is ViewPlan plan && plan.GenLevel != null)
+                tagLevels.Add(plan.GenLevel);
+            string skippedText = null;
+            if (tagLevels.Count > 0)
+            {
+                var other = elements.Select(e => new { Element = e, Level = ElementLevel(doc, e) })
+                    .Where(x => x.Level != null && tagLevels.All(l => l.Id != x.Level.Id)).ToList();
+                foreach (var group in other.GroupBy(x => IdValue(x.Level.Id)))
+                    skippedLevels.Add(new JObject
+                    {
+                        ["level"] = group.First().Level.Name,
+                        ["count"] = group.Count(),
+                        ["elementIds"] = ToJArray(group.Take(100).Select(x => IdValue(x.Element.Id))),
+                    });
+                var otherIds = new HashSet<long>(other.Select(x => IdValue(x.Element.Id)));
+                elements = elements.Where(e => !otherIds.Contains(IdValue(e.Id))).ToList();
+                if (skippedLevels.Count > 0)
+                    skippedText = "Skipped, on other levels: " + string.Join(", ", skippedLevels.Select(s => "«" + s["level"] + "» — " + s["count"])) +
+                        ". Pass levels to tag them in this view.";
+                if (elements.Count == 0)
+                    return Plan("Tag elements", new[] { skippedText }, new JObject(), "No elements to tag on " + string.Join(", ", tagLevels.Select(l => "«" + l.Name + "»")) + ". " + skippedText);
+            }
             ElementType tagType = null;
             if (args["tagTypeId"] != null || !string.IsNullOrWhiteSpace(Str(args, "tagTypeName")))
                 tagType = ResolveType(doc, args, typeof(ElementType), allowDefault: false, typeNameField: "tagTypeName", typeIdField: "tagTypeId", what: "tag type");
@@ -136,6 +164,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             {
                 "View: «" + view.Name + "»",
                 "Elements to tag: " + elements.Count,
+                skippedText,
             };
             lines.AddRange(elements.Take(5).Select(e => DescribeElement(doc, e)));
             if (tagType != null) lines.Add("Tag type: " + (tagType.Name ?? ""));
@@ -144,9 +173,24 @@ namespace RevitIntelligentChat.Plugin.Revit
                 ["viewId"] = IdValue(view.Id),
                 ["elementIds"] = ToJArray(elements.Select(e => IdValue(e.Id))),
             };
+            if (skippedLevels.Count > 0) payload["skippedOtherLevels"] = skippedLevels;
             if (tagType != null)
                 payload["tagTypeId"] = IdValue(tagType.Id);
             return Plan("Tag elements: " + elements.Count, lines, payload);
+        }
+
+        /// <summary>The level an element belongs to, or null. LevelId is empty for beams, stairs and work-plane-based families.</summary>
+        private static Level ElementLevel(Document doc, Element element)
+        {
+            if (doc.GetElement(element.LevelId) is Level own) return own;
+            foreach (var id in new[] { BuiltInParameter.FAMILY_LEVEL_PARAM, BuiltInParameter.INSTANCE_REFERENCE_LEVEL_PARAM,
+                BuiltInParameter.INSTANCE_SCHEDULE_ONLY_LEVEL_PARAM, BuiltInParameter.RBS_START_LEVEL_PARAM, BuiltInParameter.STAIRS_BASE_LEVEL_PARAM })
+            {
+                var parameter = element.get_Parameter(id);
+                if (parameter != null && parameter.StorageType == StorageType.ElementId && doc.GetElement(parameter.AsElementId()) is Level level)
+                    return level;
+            }
+            return null;
         }
 
         private static Reference ReferenceForTag(Element element, View view)
@@ -362,6 +406,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 return 0;
             }, out warnings);
             var result = new JObject { ["applied"] = createdIds.Count > 0, ["created"] = createdIds };
+            if (payload["skippedOtherLevels"] != null) result["skippedOtherLevels"] = payload["skippedOtherLevels"].DeepClone();
             if (problems.Count > 0) result["problems"] = new JArray(problems.Take(50));
             AddWarnings(result, warnings);
             return result;

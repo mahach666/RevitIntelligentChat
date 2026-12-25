@@ -972,10 +972,33 @@ namespace RevitIntelligentChat.Plugin.Revit
                 var height = Num(item, "height", 3000);
                 if (height <= 0) throw new ToolFailure("Wall height must be greater than zero.");
                 var baseOffset = Num(item, "baseOffset", 0);
+                var topText = Str(item, "topLevel");
+                var topLevel = string.IsNullOrWhiteSpace(topText) ? null : ResolveLevel(doc, topText);
+                var topOffset = Num(item, "topOffset", 0);
+                if (topLevel == null && topOffset != 0) throw new ToolFailure("topOffset needs topLevel.");
+                if (topLevel != null)
+                {
+                    if (item["height"] != null && item["height"].Type != JTokenType.Null)
+                        throw new ToolFailure("Pass either height or topLevel for a wall, not both.");
+                    height = (topLevel.Elevation - level.Elevation) * 304.8 + topOffset - baseOffset;
+                    if (height <= 0) throw new ToolFailure("The top of the wall (" + topLevel.Name + ") must be above its base (" + level.Name + ").");
+                }
+                var lineText = Str(item, "locationLine");
+                string locationLine = null;
+                if (!string.IsNullOrWhiteSpace(lineText))
+                {
+                    locationLine = RevitToolLogic.WallLocationLines.FirstOrDefault(l => string.Equals(l, lineText.Trim(), StringComparison.OrdinalIgnoreCase));
+                    if (locationLine == null) throw new ToolFailure("locationLine must be one of: " + string.Join(", ", RevitToolLogic.WallLocationLines) + ".");
+                    if (wallType.Kind != WallKind.Basic || wallType.GetCompoundStructure() == null)
+                        throw new ToolFailure("locationLine works only with basic walls; \"" + wallType.Name + "\" is not one.");
+                }
                 payloadItems.Add(new JObject
                 {
                     ["start"] = item["start"].DeepClone(),
                     ["end"] = item["end"].DeepClone(),
+                    ["topLevelId"] = topLevel != null ? IdValue(topLevel.Id) : (long?)null,
+                    ["topOffset"] = topOffset,
+                    ["locationLine"] = locationLine,
                     ["typeId"] = IdValue(wallType.Id),
                     ["levelId"] = IdValue(level.Id),
                     ["height"] = height,
@@ -985,7 +1008,9 @@ namespace RevitIntelligentChat.Plugin.Revit
                     ["join"] = Bool(item, "join", true),
                 });
                 lines.Add("Wall " + PointJson(start).ToString(Newtonsoft.Json.Formatting.None) + " → " + PointJson(end).ToString(Newtonsoft.Json.Formatting.None) +
-                    " mm, type " + (wallType.Name ?? "") + ", level " + level.Name + ", height " + height.ToString("0.###", CultureInfo.InvariantCulture) + " mm");
+                    " mm, type " + (wallType.Name ?? "") + ", level " + level.Name + ", height " + height.ToString("0.###", CultureInfo.InvariantCulture) + " mm" +
+                    (topLevel != null ? " up to " + topLevel.Name + (topOffset != 0 ? " " + topOffset.ToString("+0.###;-0.###", CultureInfo.InvariantCulture) + " mm" : "") : "") +
+                    (locationLine != null ? ", location line " + locationLine : ""));
             }
             if (defaultTypeUsed) lines.Add("No type was specified for some walls — the first available wall type was used.");
             return Plan("Create walls: " + payloadItems.Count, lines.Take(20), new JObject { ["walls"] = payloadItems });
@@ -1057,6 +1082,28 @@ namespace RevitIntelligentChat.Plugin.Revit
             }
         }
 
+        private static void SetWallConstraints(Document doc, Wall wall, JObject item)
+        {
+            if (item["topLevelId"] != null && item["topLevelId"].Type != JTokenType.Null
+                && (!wall.get_Parameter(BuiltInParameter.WALL_HEIGHT_TYPE).Set(MakeId((long)item["topLevelId"]))
+                    || !wall.get_Parameter(BuiltInParameter.WALL_TOP_OFFSET).Set(FromMm((double)item["topOffset"]))))
+                throw new ToolFailure("The wall was created, but Revit did not set its top constraint.");
+            var line = (string)item["locationLine"];
+            if (line == null) return;
+            if (!wall.get_Parameter(BuiltInParameter.WALL_KEY_REF_PARAM).Set((int)Enum.Parse(typeof(WallLocationLine), line)))
+                throw new ToolFailure("The wall was created, but Revit did not set its location line.");
+            // Revit places a new wall by its centre line. Measure the exterior face and move the wall so that the requested line is on start-end.
+            doc.Regenerate();
+            var face = HostObjectUtils.GetSideFaces(wall, ShellLayerType.Exterior)
+                .Select(r => wall.GetGeometryObjectFromReference(r)).OfType<PlanarFace>().FirstOrDefault();
+            if (face == null) throw new ToolFailure("The wall was created by its centre line: its exterior face could not be measured.");
+            var structure = wall.WallType.GetCompoundStructure();
+            var fromExterior = RevitToolLogic.WallLineFromExterior(line, structure.GetLayers().Select(l => l.Width).ToList(),
+                structure.GetFirstCoreLayerIndex(), structure.GetLastCoreLayerIndex());
+            var shift = fromExterior - (face.Origin - ToXyz(item["start"])).DotProduct(face.FaceNormal);
+            if (Math.Abs(shift) > 1e-6) ElementTransformUtils.MoveElement(doc, wall.Id, face.FaceNormal * shift);
+        }
+
         private JObject ApplyCreateWalls(UIApplication app, JObject payload)
         {
             var doc = RequireDoc(app);
@@ -1091,6 +1138,8 @@ namespace RevitIntelligentChat.Plugin.Revit
                                 catch (Exception ex) { failures.Warnings.Add("Wall #" + IdValue(wall.Id) + ": could not disallow join at end 1: " + ex.Message); }
                             }
                             ids.Add(IdValue(wall.Id));
+                            try { SetWallConstraints(doc, wall, item); }
+                            catch (Exception ex) { problems.Add(new JObject { ["elementId"] = IdValue(wall.Id), ["reason"] = ex.Message }); }
                         }
                         else
                             problems.Add(new JObject { ["reason"] = "Revit did not create the wall" });

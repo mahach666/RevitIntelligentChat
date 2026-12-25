@@ -19,6 +19,26 @@ namespace RevitIntelligentChat.Core.Tests
         public void InvalidSheetMovesRejected(string json) =>
             Assert.Throws<ToolFailure>(() => SheetDrawingRules.ValidateItems(JObject.Parse(json)));
 
+        // Working area 100 x 50 with its bottom-left corner at 0,0; boxes are {left, bottom, right, top}.
+        [Fact]
+        public void FreeSheetPositionTakesTheTopLeftCornerOfAnEmptySheet() =>
+            Assert.Equal(new[] { 0d, 50d }, SheetDrawingRules.FindFreeTopLeft(0, 0, 100, 50, 30, 20, 10, new double[0][]));
+
+        [Fact]
+        public void FreeSheetPositionGoesPastOccupiedPlacesAndStaysInside()
+        {
+            Assert.Equal(new[] { 40d, 50d }, SheetDrawingRules.FindFreeTopLeft(0, 0, 100, 50, 60, 50, 10, new[] { new[] { 0d, 0d, 40d, 50d } }));
+            Assert.Equal(new[] { 0d, 20d }, SheetDrawingRules.FindFreeTopLeft(0, 0, 100, 50, 30, 20, 10, new[] { new[] { 0d, 20d, 100d, 50d } }));
+        }
+
+        [Fact]
+        public void FreeSheetPositionIsNullWhenTheItemIsTooTallOrNothingIsFree()
+        {
+            Assert.Null(SheetDrawingRules.FindFreeTopLeft(0, 0, 100, 50, 30, 51, 10, new double[0][]));
+            Assert.Null(SheetDrawingRules.FindFreeTopLeft(0, 0, 100, 50, 101, 20, 10, new double[0][]));
+            Assert.Null(SheetDrawingRules.FindFreeTopLeft(0, 0, 100, 50, 30, 20, 10, new[] { new[] { 0d, 0d, 100d, 50d } }));
+        }
+
         [Fact]
         public void PointsNormalized()
         {

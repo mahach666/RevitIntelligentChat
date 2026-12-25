@@ -848,6 +848,36 @@ namespace RevitIntelligentChat.Plugin.Revit
             return Plan("Place schedules on sheets: " + items.Count, lines.Take(20), new JObject { ["placements"] = items });
         }
 
+        /// <summary>Moves a new schedule to the first free place inside the sheet. Returns why there is none, or null.</summary>
+        private static string MoveScheduleToFreePlace(Document doc, ViewSheet sheet, ScheduleSheetInstance instance, BoundingBoxXYZ bounds)
+        {
+            var box = instance.get_BoundingBox(sheet);
+            if (box == null) return "Not placed: Revit did not report the size of the schedule. Pass point to place it.";
+            var gap = FromMm(5);
+            var occupied = new List<double[]>();
+            foreach (Viewport viewport in new FilteredElementCollector(doc, sheet.Id).OfClass(typeof(Viewport)))
+            {
+                var outline = viewport.GetBoxOutline();
+                occupied.Add(new[] { outline.MinimumPoint.X - gap, outline.MinimumPoint.Y - gap, outline.MaximumPoint.X + gap, outline.MaximumPoint.Y + gap });
+            }
+            foreach (ScheduleSheetInstance other in new FilteredElementCollector(doc, sheet.Id).OfClass(typeof(ScheduleSheetInstance)))
+            {
+                if (other.Id == instance.Id || other.IsTitleblockRevisionSchedule) continue;
+                var b = other.get_BoundingBox(sheet);
+                if (b != null) occupied.Add(new[] { b.Min.X - gap, b.Min.Y - gap, b.Max.X + gap, b.Max.Y + gap });
+            }
+            var width = box.Max.X - box.Min.X;
+            var height = box.Max.Y - box.Min.Y;
+            var margin = FromMm(10);
+            var place = SheetDrawingRules.FindFreeTopLeft(bounds.Min.X + margin, bounds.Min.Y + margin, bounds.Max.X - margin, bounds.Max.Y - margin,
+                width, height, FromMm(10), occupied);
+            if (place == null)
+                return "Not placed: no free place inside the sheet for a schedule of " + (width * 304.8).ToString("0.#", CultureInfo.InvariantCulture) + " x " +
+                    (height * 304.8).ToString("0.#", CultureInfo.InvariantCulture) + " mm. Filter or split it, use another sheet, or pass point.";
+            instance.Point = instance.Point + new XYZ(place[0] - box.Min.X, place[1] - box.Max.Y, 0);
+            return null;
+        }
+
         private JObject ApplyPlaceSchedulesOnSheet(UIApplication app, JObject payload)
         {
             var doc = RequireDoc(app);
@@ -855,7 +885,6 @@ namespace RevitIntelligentChat.Plugin.Revit
             var created = new JArray();
             var problems = new JArray();
             var autoWarnings = new List<string>();
-            var autoSlots = new Dictionary<long, int>();
             var affectedSheets = new HashSet<long>();
             List<string> warnings;
             InTransaction(doc, "RevitIntelligentChat: place schedules on sheets", () =>
@@ -873,36 +902,20 @@ namespace RevitIntelligentChat.Plugin.Revit
                             continue;
                         }
                         var bounds = SheetViewportBounds(doc, sheet);
-                        XYZ point;
-                        if (item["point"] != null && item["point"].Type != JTokenType.Null)
-                            point = ToXyz(item["point"]);
-                        else
-                        {
-                            int slot;
-                            if (!autoSlots.TryGetValue(sheetId, out slot))
-                            {
-                                slot = 0;
-                                try { slot = new FilteredElementCollector(doc, sheet.Id).OfClass(typeof(ScheduleSheetInstance)).GetElementCount(); } catch (Exception) { }
-                            }
-                            var margin = FromMm(10);
-                            var colStep = FromMm(120);
-                            var rowStep = FromMm(80);
-                            var minX = bounds.Min.X + margin;
-                            var maxX = bounds.Max.X - margin;
-                            var minY = bounds.Min.Y + margin;
-                            var maxY = bounds.Max.Y - margin;
-                            var cols = Math.Max(1, (int)Math.Floor((maxX - minX) / colStep) + 1);
-                            var rows = Math.Max(1, (int)Math.Floor((maxY - minY) / rowStep) + 1);
-                            var col = slot % cols;
-                            var row = (slot / cols) % rows;
-                            if (slot >= cols * rows)
-                                autoWarnings.Add("No free auto-placement slot left on sheet " + sheet.SheetNumber + " for schedule '" + (schedule.Name ?? "") + "'");
-                            point = new XYZ(Math.Min(maxX, minX + col * colStep), Math.Max(minY, maxY - row * rowStep), 0);
-                            autoSlots[sheetId] = slot + 1;
-                        }
+                        var explicitPoint = item["point"] != null && item["point"].Type != JTokenType.Null;
+                        var point = explicitPoint ? ToXyz(item["point"]) : new XYZ(bounds.Min.X, bounds.Max.Y, 0);
                         var instance = ScheduleSheetInstance.Create(doc, sheet.Id, schedule.Id, point);
                         if (instance != null)
                         {
+                            // The size of a schedule is known only after it is on the sheet.
+                            doc.Regenerate();
+                            var refusal = explicitPoint ? null : MoveScheduleToFreePlace(doc, sheet, instance, bounds);
+                            if (refusal != null)
+                            {
+                                doc.Delete(instance.Id);
+                                problems.Add(new JObject { ["sheetId"] = sheetId, ["scheduleId"] = IdValue(schedule.Id), ["scheduleName"] = schedule.Name ?? "", ["reason"] = refusal });
+                                continue;
+                            }
                             affectedSheets.Add(sheetId);
                             created.Add(new JObject
                             {
@@ -914,7 +927,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                             });
                             try
                             {
-                                var bb = instance.get_BoundingBox(sheet);
+                                var bb = explicitPoint ? instance.get_BoundingBox(sheet) : null;
                                 if (bb != null && bounds != null)
                                 {
                                     var eps = 1e-4;

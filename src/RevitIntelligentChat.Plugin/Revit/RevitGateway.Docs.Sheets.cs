@@ -478,7 +478,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                                 }
                                 else
                                 {
-                                    var occupied = new List<BoundingBoxXYZ>();
+                                    var occupied = new List<double[]>();
                                     foreach (Viewport other in new FilteredElementCollector(doc, sheet.Id).OfClass(typeof(Viewport)).Cast<Viewport>())
                                     {
                                         if (other.Id == vp.Id) continue;
@@ -486,36 +486,17 @@ namespace RevitIntelligentChat.Plugin.Revit
                                         {
                                             var oo = other.GetBoxOutline();
                                             if (oo == null) continue;
-                                            occupied.Add(new BoundingBoxXYZ { Min = new XYZ(oo.MinimumPoint.X - gap, oo.MinimumPoint.Y - gap, 0), Max = new XYZ(oo.MaximumPoint.X + gap, oo.MaximumPoint.Y + gap, 0) });
+                                            occupied.Add(new[] { oo.MinimumPoint.X - gap, oo.MinimumPoint.Y - gap, oo.MaximumPoint.X + gap, oo.MaximumPoint.Y + gap });
                                         }
                                         catch (Exception)
                                         {
                                         }
                                     }
-                                    var step = FromMm(10);
-                                    XYZ target = null;
-                                    for (var cy = maxY - height / 2.0; cy >= minY + height / 2.0 - 1e-9 && target == null; cy -= step)
-                                    {
-                                        for (var cx = minX + width / 2.0; cx <= maxX - width / 2.0 + 1e-9; cx += step)
-                                        {
-                                            var candidate = new BoundingBoxXYZ { Min = new XYZ(cx - width / 2.0, cy - height / 2.0, 0), Max = new XYZ(cx + width / 2.0, cy + height / 2.0, 0) };
-                                            var blocked = false;
-                                            foreach (var box in occupied)
-                                            {
-                                                if (Math.Min(candidate.Max.X, box.Max.X) - Math.Max(candidate.Min.X, box.Min.X) > 1e-6
-                                                    && Math.Min(candidate.Max.Y, box.Max.Y) - Math.Max(candidate.Min.Y, box.Min.Y) > 1e-6)
-                                                {
-                                                    blocked = true;
-                                                    break;
-                                                }
-                                            }
-                                            if (!blocked) { target = new XYZ(cx, cy, 0); break; }
-                                        }
-                                    }
+                                    var target = SheetDrawingRules.FindFreeTopLeft(minX, minY, maxX, maxY, width, height, FromMm(10), occupied);
                                     if (target != null)
                                     {
                                         var current = vp.GetBoxCenter();
-                                        var delta = new XYZ(target.X - current.X, target.Y - current.Y, 0);
+                                        var delta = new XYZ(target[0] + width / 2.0 - current.X, target[1] - height / 2.0 - current.Y, 0);
                                         if (delta.GetLength() > 1e-6)
                                             ElementTransformUtils.MoveElement(doc, vp.Id, delta);
                                     }

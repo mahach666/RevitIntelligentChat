@@ -39,6 +39,28 @@ namespace RevitIntelligentChat.Core.Revit
             return replaceExisting && existingCount > 0 && createdCount < existingCount;
         }
 
+        /// <summary>Names of Revit's WallLocationLine values.</summary>
+        public static readonly string[] WallLocationLines =
+            { "WallCenterline", "CoreCenterline", "FinishFaceExterior", "FinishFaceInterior", "CoreExterior", "CoreInterior" };
+
+        /// <summary>Distance from the exterior face of a wall to a location line. Layers go from the exterior side to the interior one.</summary>
+        public static double WallLineFromExterior(string locationLine, IList<double> layerWidths, int firstCoreLayer, int lastCoreLayer)
+        {
+            var width = layerWidths.Sum();
+            var coreStart = layerWidths.Take(firstCoreLayer).Sum();
+            var coreEnd = layerWidths.Take(lastCoreLayer + 1).Sum();
+            switch (locationLine)
+            {
+                case "WallCenterline": return width / 2;
+                case "CoreCenterline": return (coreStart + coreEnd) / 2;
+                case "FinishFaceExterior": return 0;
+                case "FinishFaceInterior": return width;
+                case "CoreExterior": return coreStart;
+                case "CoreInterior": return coreEnd;
+                default: throw new ArgumentOutOfRangeException(nameof(locationLine), locationLine, "Unknown wall location line.");
+            }
+        }
+
         /// <summary>Whether a Revit IFC category table (category, subcategory, IFC class; tab-separated) has rows for the category.</summary>
         public static bool IfcTableListsCategory(IEnumerable<string> lines, string category)
         {

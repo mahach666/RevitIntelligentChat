@@ -89,6 +89,21 @@ namespace RevitIntelligentChat.Core.Revit
             return true;
         }
 
+        /// <summary>
+        /// First free place for a box on a sheet, searched from the top-left corner to the right and then down.
+        /// Returns { left, top }, or null when there is none. Occupied boxes are { left, bottom, right, top }.
+        /// </summary>
+        public static double[] FindFreeTopLeft(double minX, double minY, double maxX, double maxY,
+            double width, double height, double step, ICollection<double[]> occupied)
+        {
+            for (var top = maxY; top - height >= minY - 1e-9; top -= step)
+                for (var left = minX; left + width <= maxX + 1e-9; left += step)
+                    if (!occupied.Any(box => Math.Min(left + width, box[2]) - Math.Max(left, box[0]) > 1e-6
+                        && Math.Min(top, box[3]) - Math.Max(top - height, box[1]) > 1e-6))
+                        return new[] { left, top };
+            return null;
+        }
+
         /// <summary>A <c>#RRGGBB</c> colour for a card line. Decimal digits alone are an element id there, so such a colour gets its alpha: <c>#FF000000</c>.</summary>
         public static string CardColor(string hex) =>
             hex.Skip(1).All(c => c >= '0' && c <= '9') ? "#FF" + hex.Substring(1) : hex;

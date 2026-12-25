@@ -131,7 +131,7 @@ namespace RevitIntelligentChat.Core.Revit
                 }, "grids"));
 
             yield return GatewayWrite(g, "create_walls",
-                "Create walls from segments: start and end in mm, typeName (“Family: Type” or type name) or typeId (if omitted — the first available wall type), level (name or id; default level with elevation 0), height mm (default 3000), baseOffset mm, structural, flip.",
+                "Create walls from segments: start and end in mm, typeName (“Family: Type” or type name) or typeId (if omitted — the first available wall type), level (name or id; default level with elevation 0), height mm (default 3000), baseOffset mm, structural, flip. topLevel with topOffset mm constrains the top of the wall to a level instead of a fixed height. locationLine says which line of a basic wall start and end describe (default WallCenterline). Read both from the source wall when you recreate a model.",
                 ToolArgs.Schema(new JObject
                 {
                     ["walls"] = Array(Object(new[]
@@ -141,8 +141,11 @@ namespace RevitIntelligentChat.Core.Revit
                         P("typeName", Str("Wall type name or “Family: Type”")),
                         P("typeId", Int("ElementId of the wall type")),
                         P("level", Str("Level name or id")),
-                        P("height", Num("Wall height, mm (default 3000)")),
+                        P("height", Num("Wall height, mm (default 3000); not together with topLevel")),
                         P("baseOffset", Num("Offset from the level, mm (default 0)")),
+                        P("topLevel", Str("Top constraint: level name or id")),
+                        P("topOffset", Num("Offset of the top from topLevel, mm (default 0)")),
+                        P("locationLine", Enum("Line of the wall that start and end describe (basic walls)", RevitToolLogic.WallLocationLines)),
                         P("structural", Bool("Structural wall")),
                         P("flip", Bool("Flip the wall")),
                         P("join", Bool("Allow automatic joins at wall ends (default true)")),

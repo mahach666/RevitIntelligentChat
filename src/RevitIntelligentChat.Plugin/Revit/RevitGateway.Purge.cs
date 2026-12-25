@@ -14,10 +14,11 @@ namespace RevitIntelligentChat.Plugin.Revit
 {
     internal sealed partial class RevitGateway
     {
-        private static readonly string[] AllPurgeTargets = { "types", "materials", "fillPatterns", "linePatterns", "viewTemplates", "views", "filters", "schedules" };
+        private static readonly string[] AllPurgeTargets = { "types", "systemTypes", "materials", "fillPatterns", "linePatterns", "viewTemplates", "views", "filters", "schedules", "parameters" };
 
         // "all" deliberately excludes views and schedules: for those targets "unused" means "not placed on a sheet",
         // which would delete ordinary working views and unplaced schedules. They remain explicit opt-in targets.
+        // So do systemTypes and parameters: an unused wall type or shared parameter is often a part of the office standard.
         private static readonly string[] DefaultAllPurgeTargets = { "types", "materials", "fillPatterns", "linePatterns", "viewTemplates", "filters" };
 
         private static void VisitCategories(CategoryNameMap map, Action<Category> visit)
@@ -234,7 +235,7 @@ namespace RevitIntelligentChat.Plugin.Revit
 
         private static bool PurgeTargetUsesRevitUnused(string target)
         {
-            return target == "types" || target == "materials" || target == "fillPatterns" || target == "linePatterns" || target == "viewTemplates";
+            return target == "types" || target == "systemTypes" || target == "materials" || target == "fillPatterns" || target == "linePatterns" || target == "viewTemplates";
         }
 
         private static List<Element> PurgeRevitUnusedCandidates(Document doc, string target, HashSet<long> revitUnused)
@@ -245,6 +246,9 @@ namespace RevitIntelligentChat.Plugin.Revit
                 case "types":
                     foreach (FamilySymbol e in new FilteredElementCollector(doc).OfClass(typeof(FamilySymbol)).Cast<FamilySymbol>().OrderBy(t => t.Name))
                         if (revitUnused.Contains(IdValue(e.Id))) list.Add(e);
+                    break;
+                case "systemTypes":
+                    list.AddRange(UnusedSystemTypes(doc, SystemTypes(doc), t => !revitUnused.Contains(IdValue(t.Id))));
                     break;
                 case "materials":
                     foreach (Material e in new FilteredElementCollector(doc).OfClass(typeof(Material)).Cast<Material>().OrderBy(m => m.Name))
@@ -266,6 +270,151 @@ namespace RevitIntelligentChat.Plugin.Revit
             return list;
         }
 
+        private static List<ElementType> SystemTypes(Document doc) =>
+            new[] { typeof(WallType), typeof(FloorType), typeof(RoofType), typeof(CeilingType) }
+                .SelectMany(t => new FilteredElementCollector(doc).OfClass(t).Cast<ElementType>()).ToList();
+
+        /// <summary>Unused types, except one of every system family that has no used type: Revit needs at least one.</summary>
+        private static IEnumerable<ElementType> UnusedSystemTypes(Document doc, List<ElementType> types, Func<ElementType, bool> isUsed)
+        {
+            var parts = StackedWallPartTypes(doc, types.OfType<WallType>().Where(t => t.Kind == WallKind.Stacked).ToList());
+            return types.GroupBy(t => t.GetType().Name + "|" + t.FamilyName).SelectMany(family =>
+            {
+                var unused = family.Where(t => !isUsed(t) && !parts.Contains(IdValue(t.Id)) && !HasTypeUsers(t)).OrderBy(t => t.Name).ToList();
+                return unused.Skip(unused.Count == family.Count() ? 1 : 0);
+            });
+        }
+
+        /// <summary>Whether deleting the type would delete walls, floors, roofs, ceilings, groups with them or legend components.</summary>
+        private static bool HasTypeUsers(Element type) =>
+            type.GetDependentElements(new LogicalOrFilter(
+                new ElementMulticlassFilter(new List<Type> { typeof(HostObject), typeof(GroupType) }),
+                new ElementCategoryFilter(BuiltInCategory.OST_LegendComponents))).Count > 0;
+
+        /// <summary>
+        /// Types that stacked wall types consist of. Revit drops a deleted part from them without a warning and names the parts
+        /// only on a placed wall, so one wall of every stacked type is placed and rolled back.
+        /// </summary>
+        private static HashSet<long> StackedWallPartTypes(Document doc, List<WallType> stacked)
+        {
+            var parts = new HashSet<long>();
+            if (stacked.Count == 0) return parts;
+            using (var tx = new Transaction(doc, "RevitIntelligentChat: read stacked walls"))
+            {
+                if (tx.Start() != TransactionStatus.Started) throw new ToolFailure("Revit could not start a transaction to read the parts of stacked walls.");
+                try
+                {
+                    // An existing level: in a workshared model the workset of levels can belong to another user.
+                    var level = new FilteredElementCollector(doc).OfClass(typeof(Level)).FirstElement() ?? Level.Create(doc, 0);
+                    foreach (var type in stacked)
+                    {
+                        var wall = Wall.Create(doc, Line.CreateBound(XYZ.Zero, new XYZ(10, 0, 0)), type.Id, level.Id, 100, 0, false, false);
+                        doc.Regenerate();
+                        foreach (var part in wall.GetStackedWallMemberIds()) parts.Add(IdValue(doc.GetElement(part).GetTypeId()));
+                    }
+                }
+                catch (Exception ex)
+                {
+                    throw new ToolFailure("Unused system types cannot be determined: the parts of stacked walls could not be read. " + ex.Message);
+                }
+                finally
+                {
+                    tx.RollBack();
+                }
+            }
+            return parts;
+        }
+
+        /// <summary>Types of all instances, and those of the given types that any parameter refers to.</summary>
+        private static HashSet<long> UsedTypeIds(Document doc, HashSet<long> types)
+        {
+            var used = new HashSet<long>();
+            var allElements = new FilteredElementCollector(doc).WhereElementIsNotElementType().ToElements()
+                .Concat(new FilteredElementCollector(doc).WhereElementIsElementType().ToElements()).ToList();
+            foreach (var e in allElements)
+            {
+                if (e == null) continue;
+                try
+                {
+                    // every instance (not only FamilyInstance: walls, railings, stairs, panels, ...) references its type
+                    var tid = e.GetTypeId();
+                    if (tid != null && tid != ElementId.InvalidElementId) AddValidId(used, tid);
+                }
+                catch (Exception) { }
+                try
+                {
+                    // types and instances can reference types through parameters (balusters, profiles, curtain panels, etc.)
+                    foreach (Parameter prm in e.Parameters)
+                    {
+                        if (prm == null || prm.StorageType != StorageType.ElementId) continue;
+                        var pid = prm.AsElementId();
+                        if (pid == null || pid == ElementId.InvalidElementId) continue;
+                        var v = IdValue(pid);
+                        if (types.Contains(v)) used.Add(v);
+                    }
+                }
+                catch (Exception) { }
+            }
+            return used;
+        }
+
+        private static HashSet<long> BoundParameterIds(Document doc)
+        {
+            var ids = new HashSet<long>();
+            for (var it = doc.ParameterBindings.ForwardIterator(); it.MoveNext();)
+                if (it.Key is InternalDefinition definition) ids.Add(IdValue(definition.Id));
+            return ids;
+        }
+
+        /// <summary>
+        /// Shared parameters without a binding that nothing uses. Labels of tags and title blocks are visible only inside
+        /// their families, so every family that can be opened is opened while candidates are left.
+        /// </summary>
+        private static List<Element> UnusedSharedParameters(Document doc)
+        {
+            var bound = BoundParameterIds(doc);
+            var left = new FilteredElementCollector(doc).OfClass(typeof(SharedParameterElement)).Cast<SharedParameterElement>()
+                .Where(p => !bound.Contains(IdValue(p.Id))).ToDictionary(p => IdValue(p.Id));
+            foreach (ViewSchedule schedule in new FilteredElementCollector(doc).OfClass(typeof(ViewSchedule)))
+                for (var definition = schedule.Definition; definition != null; definition = definition.HasEmbeddedSchedule ? definition.EmbeddedDefinition : null)
+                    foreach (var field in definition.GetFieldOrder()) left.Remove(IdValue(definition.GetField(field).ParameterId));
+            foreach (ParameterFilterElement filter in new FilteredElementCollector(doc).OfClass(typeof(ParameterFilterElement)))
+                foreach (var id in filter.GetElementFilterParameters()) left.Remove(IdValue(id));
+#if REVIT2022_OR_LATER
+            foreach (ColorFillScheme scheme in new FilteredElementCollector(doc).OfClass(typeof(ColorFillScheme)))
+                left.Remove(IdValue(scheme.ParameterDefinition));
+#endif
+            foreach (var element in new FilteredElementCollector(doc).WhereElementIsNotElementType().ToElements()
+                .Concat(new FilteredElementCollector(doc).WhereElementIsElementType().ToElements()))
+            {
+                if (left.Count == 0) break;
+                foreach (Parameter parameter in element.Parameters)
+                    if (parameter.IsShared) left.Remove(IdValue(parameter.Id));
+            }
+            foreach (Family family in new FilteredElementCollector(doc).OfClass(typeof(Family)).ToElements())
+            {
+                if (left.Count == 0) break;
+                if (!family.IsEditable || family.IsInPlace) continue;
+                Document familyDoc = null;
+                try
+                {
+                    familyDoc = doc.EditFamily(family);
+                    var guids = new HashSet<Guid>(new FilteredElementCollector(familyDoc).OfClass(typeof(SharedParameterElement))
+                        .Cast<SharedParameterElement>().Select(p => p.GuidValue));
+                    foreach (var id in left.Where(p => guids.Contains(p.Value.GuidValue)).Select(p => p.Key).ToList()) left.Remove(id);
+                }
+                catch (Exception ex)
+                {
+                    throw new ToolFailure("Unused parameters cannot be determined: family \"" + family.Name + "\" could not be opened to check its labels. " + ex.Message);
+                }
+                finally
+                {
+                    familyDoc?.Close(false);
+                }
+            }
+            return left.Values.OrderBy(p => p.Name).Cast<Element>().ToList();
+        }
+
         private static List<Element> PurgeCandidates(Document doc, string target, HashSet<long> revitUnused = null, PurgePatternReferences patternRefs = null)
         {
             if (revitUnused != null && PurgeTargetUsesRevitUnused(target))
@@ -275,36 +424,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             {
                 case "types":
                 {
-                    var used = new HashSet<long>();
-                    var symbols = new HashSet<long>();
-                    foreach (var sym in new FilteredElementCollector(doc).OfClass(typeof(FamilySymbol)).Cast<FamilySymbol>())
-                        symbols.Add(IdValue(sym.Id));
-                    var allElements = new FilteredElementCollector(doc).WhereElementIsNotElementType().ToElements()
-                        .Concat(new FilteredElementCollector(doc).WhereElementIsElementType().ToElements()).ToList();
-                    foreach (var e in allElements)
-                    {
-                        if (e == null) continue;
-                        try
-                        {
-                            // every instance (not only FamilyInstance: walls, railings, stairs, panels, ...) references its type
-                            var tid = e.GetTypeId();
-                            if (tid != null && tid != ElementId.InvalidElementId) AddValidId(used, tid);
-                        }
-                        catch (Exception) { }
-                        try
-                        {
-                            // types and instances can reference types through parameters (balusters, profiles, curtain panels, etc.)
-                            foreach (Parameter prm in e.Parameters)
-                            {
-                                if (prm == null || prm.StorageType != StorageType.ElementId) continue;
-                                var pid = prm.AsElementId();
-                                if (pid == null || pid == ElementId.InvalidElementId) continue;
-                                var v = IdValue(pid);
-                                if (symbols.Contains(v)) used.Add(v);
-                            }
-                        }
-                        catch (Exception) { }
-                    }
+                    var used = UsedTypeIds(doc, new HashSet<long>(new FilteredElementCollector(doc).OfClass(typeof(FamilySymbol)).ToElementIds().Select(IdValue)));
                     AddRailingTypeReferences(doc, used);
                     foreach (FamilySymbol symbol in new FilteredElementCollector(doc).OfClass(typeof(FamilySymbol)).Cast<FamilySymbol>().OrderBy(t => t.Name))
                     {
@@ -312,6 +432,16 @@ namespace RevitIntelligentChat.Plugin.Revit
                     }
                     break;
                 }
+                case "systemTypes":
+                {
+                    var types = SystemTypes(doc);
+                    var used = UsedTypeIds(doc, new HashSet<long>(types.Select(t => IdValue(t.Id))));
+                    list.AddRange(UnusedSystemTypes(doc, types, t => used.Contains(IdValue(t.Id))));
+                    break;
+                }
+                case "parameters":
+                    list.AddRange(UnusedSharedParameters(doc));
+                    break;
                 case "materials":
                 case "fillPatterns":
                 case "linePatterns":
@@ -579,6 +709,13 @@ namespace RevitIntelligentChat.Plugin.Revit
                 var preview = candidates.Take(PurgeCardPreviewLimit).Select(e => ElementLabelForPurge(doc, e)).ToList();
                 var suffix = candidates.Count > PurgeCardPreviewLimit ? ", … and " + (candidates.Count - PurgeCardPreviewLimit) + " more" : "";
                 lines.Add(target + ": " + candidates.Count + (candidates.Count == 0 ? "" : " — " + string.Join(", ", preview) + suffix));
+                if (target != "parameters" || candidates.Count == 0) continue;
+#if !REVIT2022_OR_LATER
+                lines.Add("Color fill schemes are not checked: Revit 2020 and 2021 do not give access to them.");
+#endif
+                var closed = new FilteredElementCollector(doc).OfClass(typeof(Family)).Cast<Family>().Where(f => !f.IsEditable && !f.IsInPlace).Select(f => f.Name).ToList();
+                if (closed.Count > 0)
+                    lines.Add("Families that cannot be opened, their labels are not checked: " + string.Join(", ", closed.Take(PurgeCardPreviewLimit)) + (closed.Count > PurgeCardPreviewLimit ? ", …" : ""));
             }
             if (total == 0)
                 return Plan("Purge unused assets", new[] { "No unused assets found for: " + string.Join(", ", targets) }, new JObject(), "No unused assets found for the selected targets (" + string.Join(", ", targets) + ").");
@@ -600,6 +737,35 @@ namespace RevitIntelligentChat.Plugin.Revit
                 var ids = Ids(payload, target);
                 if (ids.Count == 0) continue;
                 var deleted = new JArray();
+                if (target == "parameters")
+                {
+                    // One call for all: Revit needs more than a second for every single deletion.
+                    var bound = BoundParameterIds(doc);
+                    var unbound = ids.Where(id => !bound.Contains(id) && doc.GetElement(MakeId(id)) != null).ToList();
+                    foreach (var id in ids.Except(unbound))
+                        problems.Add(new JObject { ["target"] = target, ["elementId"] = id, ["reason"] = bound.Contains(id) ? "in use" : "element not found" });
+                    try
+                    {
+                        if (unbound.Count > 0)
+                        {
+                            var removed = InTransaction(doc, "RevitIntelligentChat: purge parameters",
+                                () => doc.Delete(unbound.Select(MakeId).ToList()), out _).Select(IdValue).ToList();
+                            allDeleted.AddRange(unbound);
+                            deleted = ToJArray(unbound);
+                            foreach (var other in removed.Except(unbound).Where(cascadeSet.Add))
+                            {
+                                cascadeIds.Add(other);
+                                cascadeDeleted.Add(new JObject { ["target"] = target, ["id"] = other, ["label"] = "" });
+                            }
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        problems.Add(new JObject { ["target"] = target, ["reason"] = "No parameters were deleted: " + ex.Message });
+                    }
+                    deletedByTarget[target] = deleted;
+                    continue;
+                }
                 foreach (var id in ids)
                 {
                     try
@@ -608,6 +774,12 @@ namespace RevitIntelligentChat.Plugin.Revit
                         if (el == null)
                         {
                             problems.Add(new JObject { ["target"] = target, ["elementId"] = id, ["reason"] = "element not found" });
+                            continue;
+                        }
+                        // Revit deletes the instances together with their type, so check again.
+                        if (target == "systemTypes" && HasTypeUsers(el))
+                        {
+                            problems.Add(new JObject { ["target"] = target, ["elementId"] = id, ["reason"] = "in use" });
                             continue;
                         }
                         // Capture labels of dependent elements before deletion, because after the transaction

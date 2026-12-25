@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.11.0 - 2026-12-25
 
 - Added opt-in `autoLayout` to `tag_elements` for previewing and placing horizontal tags with free leaders on one view.
 - Added always-confirmed `arrange_annotations` to reposition existing tag heads and adjustable linear dimension text in supported views. Preview estimates conflicts with labels, leaders and model geometry; dimension references and defining lines are checked before commit. A tag is not moved onto its own symbol, the elbow of its leader moves with it, and the preview names visible categories that are not checked. Results require visual inspection.

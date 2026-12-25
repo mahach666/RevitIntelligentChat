@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.11.2 - 2026-12-25
 
 - `tag_elements` with `categories` tags only elements on the level of the plan. Before, windows of the floor below could be tagged on the plan above. Skipped elements are listed by level, and the new `levels` tags elements of other levels, for example of a split level on the same plan.
 - `create_walls` accepts `topLevel` with `topOffset` for a top constraint and `locationLine` for the line of the wall that `start` and `end` describe.

@@ -16,7 +16,9 @@ namespace RevitIntelligentChat.Core.Revit
     // External MCP is stateless. Each script owns its sets and subscriptions, even on refusal or cancellation.
     internal sealed class RevitCodeModeToolProvider : IMcpToolProvider, IPromptNoteSource, IToolDescriber
     {
+        /// <summary>The tools for the chat's own agents.</summary>
         internal RevitTools Tools { get; }
+        private readonly RevitTools _served;
         private readonly CodeModeOptions _options;
         private readonly IMcpToolProvider _modules;
 
@@ -24,19 +26,21 @@ namespace RevitIntelligentChat.Core.Revit
         internal const int MaxToolChars = 2_000_000;
         internal static CodeModeOptions Options() => new CodeModeOptions { MaxToolResultChars = MaxToolChars };
 
-        public RevitCodeModeToolProvider(RevitTools tools, CodeModeOptions options = null) : this(tools, options, null)
+        /// <param name="external">What clients of External MCP work with; null: the same tools as the chat.</param>
+        public RevitCodeModeToolProvider(RevitTools tools, CodeModeOptions options = null, RevitTools external = null) : this(tools, external ?? tools, options, null)
         {
         }
 
-        private RevitCodeModeToolProvider(RevitTools tools, CodeModeOptions options, IMcpToolProvider modules)
+        private RevitCodeModeToolProvider(RevitTools tools, RevitTools served, CodeModeOptions options, IMcpToolProvider modules)
         {
             Tools = tools;
+            _served = served;
             _options = options ?? Options();
             _modules = modules;
         }
 
         /// <summary>The same catalog with the tools of other add-ins, for the external engines of the chat. External MCP clients do not get them.</summary>
-        public RevitCodeModeToolProvider With(IMcpToolProvider modules) => new RevitCodeModeToolProvider(Tools, _options, modules);
+        public RevitCodeModeToolProvider With(IMcpToolProvider modules) => new RevitCodeModeToolProvider(Tools, Tools, _options, modules);
 
         public event EventHandler ToolsChanged
         {
@@ -59,8 +63,8 @@ namespace RevitIntelligentChat.Core.Revit
             var store = new DataSetStore { PageFactory = RevitParquetPages.Create };
             var providers = new List<IMcpToolProvider>
             {
-                new RevitScriptResults(Tools),
-                new RevitScriptResults(Tools.CreateScriptSetTools(store)),
+                new RevitScriptResults(_served),
+                new RevitScriptResults(_served.CreateScriptSetTools(store)),
             };
             if (_modules != null)
                 providers.Add(_modules);

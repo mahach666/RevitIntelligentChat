@@ -131,6 +131,8 @@ namespace RevitIntelligentChat.Core.Tests
             _forbidden = "Family";
             _active = _family;
             Assert.Contains("does not allow", Assert.Throws<ToolFailure>(() => Call(looks: true)).Message);
+            Assert.False(_gate.IsAllowed(_family)); // nor found by its name while another one is active
+            Assert.True(_gate.IsAllowed(_tower));
             _active = _tower;
             Assert.Equal("done", Call());
         }

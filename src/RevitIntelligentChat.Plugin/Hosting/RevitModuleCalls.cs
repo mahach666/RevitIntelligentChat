@@ -1,11 +1,13 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.DB.Events;
 using Autodesk.Revit.UI;
+using NetIntelligentChat.Core.Data;
 using NetIntelligentChat.Core.Modules;
 using NetIntelligentChat.Core.Tools;
 
@@ -29,8 +31,8 @@ namespace RevitIntelligentChat.Plugin.Hosting
         private readonly DocumentGate<Document> _documents;
         private readonly Action<string, object> _log;
         private readonly ModuleCallGate _gate = new ModuleCallGate();
-        private string _shownTool; // the last tool that prepared a card, and the document the card was about
-        private Document _shownDocument;
+        // The document each tool prepared its card for, by conversation or script: cards of others must not replace it.
+        private readonly ConditionalWeakTable<object, Dictionary<string, Document>> _shown = new ConditionalWeakTable<object, Dictionary<string, Document>>();
 
         public RevitModuleCalls(RevitApiExecutor executor, DocumentGate<Document> documents, Action<string, object> log)
         {
@@ -48,12 +50,13 @@ namespace RevitIntelligentChat.Plugin.Hosting
             if (_gate.TryRunInside(action, options, out var inner))
                 return inner;
 
+            var shown = _shown.GetOrCreateValue((object)DataSetScope.Current ?? this);
             return await _gate.InTurnAsync(async () =>
             {
                 var watch = new Watch(call, options == NoGroup ? null : call.SourceTitle + ": " + call.Tool);
                 // Revit cleans up what the action left open when the event handler returns, so nothing else may run in the same event.
                 var result = await _executor.InvokeAsync((app, ct) =>
-                    _documents.Run(() => app.ActiveUIDocument?.Document, false, () => Visit(app, call, action, options, watch)), cancellation, endsPass: true).ConfigureAwait(false);
+                    _documents.Run(() => app.ActiveUIDocument?.Document, false, () => Visit(app, call, action, options, watch, shown)), cancellation, endsPass: true).ConfigureAwait(false);
                 if (!watch.Listening)
                     return result;
                 // Revit reports success even if the action left a transaction group open, and then discards everything. Only the next event shows it.
@@ -75,19 +78,18 @@ namespace RevitIntelligentChat.Plugin.Hosting
             }, cancellation).ConfigureAwait(false);
         }
 
-        private object Visit(UIApplication app, HostCall call, Func<object, object> action, string options, Watch watch)
+        private object Visit(UIApplication app, HostCall call, Func<object, object> action, string options, Watch watch, Dictionary<string, Document> shown)
         {
             var document = app.ActiveUIDocument?.Document;
             var tool = call.SourceId + "/" + call.Tool;
             if (call.Confirming)
             {
-                _shownTool = tool;
-                _shownDocument = document;
+                shown[tool] = document;
             }
-            else if (call.MayChange && _shownTool == tool)
+            else if (call.MayChange && shown.TryGetValue(tool, out var prepared))
             {
-                _shownTool = null;
-                if (!Equals(_shownDocument, document))
+                shown.Remove(tool);
+                if (!Equals(prepared, document))
                     throw new ToolFailure("The active document changed after the confirmation card was prepared. Nothing was done.");
             }
             var state = new object[] { app, document };

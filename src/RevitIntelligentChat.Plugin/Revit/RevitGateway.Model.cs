@@ -401,12 +401,12 @@ namespace RevitIntelligentChat.Plugin.Revit
             return RevitReadResult.FromJson(result);
         }
 
-        private static JArray DocumentsJson(UIApplication app, Document active)
+        private JArray DocumentsJson(UIApplication app, Document active)
         {
             var list = new JArray();
             try
             {
-                foreach (Document d in app.Application.Documents)
+                foreach (var d in AllowedDocuments(app))
                 {
                     var obj = new JObject
                     {

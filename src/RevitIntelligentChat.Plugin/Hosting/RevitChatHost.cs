@@ -98,8 +98,9 @@ namespace RevitIntelligentChat.Plugin.Hosting
             var ui = Dispatcher.CurrentDispatcher;
             _surface = new RevitChatSurface(uiApp);
             EmbeddedLibraries.Install((name, version) => Chat?.Log.Write("embedded-library", new { name, version }));
-            var documents = new DocumentGate<Document>(d => d.IsValidObject, NameOf, name => Chat?.Settings.IsDatabaseAllowed(name) != false,
+            DocumentGate<Document> Gate() => new DocumentGate<Document>(d => d.IsValidObject, NameOf, name => Chat?.Settings.IsDatabaseAllowed(name) != false,
                 () => Chat?.Settings.IsToolGroupEnabled(Chat.Profile, RevitToolGroups.Read) != false);
+            var documents = Gate();
 
             var updates = new RevitUpdates(uiApp.Application.VersionNumber);
             var builder = new ChatHostBuilder(RevitProfile.Create(RevitLanguage.Current(uiApp)), ui)
@@ -109,14 +110,19 @@ namespace RevitIntelligentChat.Plugin.Hosting
                 .SettingsOwner(uiApp.MainWindowHandle)
                 .HostTheme(RevitTheme.PrefersDark)
                 .HostLanguage(() => RevitLanguage.Current(uiApp))
-                .Tools(services => new RevitCodeModeToolProvider(new RevitTools(
-                    new RevitGateway(_executor, documents),
-                    services.Confirmations,
-                    services.Mode,
-                    services.Log,
-                    null,
-                    services.IsToolGroupEnabled,
-                    services.FilePolicy)))
+                .Tools(services =>
+                {
+                    RevitTools ToolsIn(DocumentGate<Document> gate) => new RevitTools(
+                        new RevitGateway(_executor, gate),
+                        services.Confirmations,
+                        services.Mode,
+                        services.Log,
+                        null,
+                        services.IsToolGroupEnabled,
+                        services.FilePolicy);
+                    // Clients of External MCP have a gate of their own: a document they have looked at is still unknown to the chat's agent.
+                    return new RevitCodeModeToolProvider(ToolsIn(documents), external: ToolsIn(Gate()));
+                })
                 .Defaults(RevitDefaults.FirstRun)
                 .StandardModules()
                 .Module(new RevitCodeModeModule())

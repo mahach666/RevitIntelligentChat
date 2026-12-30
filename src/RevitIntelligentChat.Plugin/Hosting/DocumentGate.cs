@@ -32,12 +32,15 @@ namespace RevitIntelligentChat.Plugin.Hosting
         /// <summary>How often the known document became another one. Can be read on any thread.</summary>
         public int Changes => _changes;
 
+        /// <summary>Whether the user allows the chat in this document. Tools that find another open document by its name have to ask.</summary>
+        public bool IsAllowed(T document) => _isAllowed(_nameOf(document));
+
         /// <param name="active">The active document, null: none. Asked again after the work, which may have switched.</param>
         /// <param name="looks">The call tells the agent which document is active.</param>
         public TResult Run<TResult>(Func<T> active, bool looks, Func<TResult> work)
         {
             var now = active();
-            if (now != null && !_isAllowed(_nameOf(now)))
+            if (now != null && !IsAllowed(now))
                 throw new ToolFailure("The user does not allow the chat in the active document " + Name(now) + ". Nothing was done. The allowed documents are listed in the chat settings (Access).");
             if (_used && !looks && !IsKnown(now))
             {

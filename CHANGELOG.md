@@ -3,7 +3,7 @@
 ## Unreleased
 
 - The chat stays open and keeps its conversation when another document becomes active. Before, every switch, also one made by the agent when it opened or created a file, ended the answer and started an empty chat.
-- When you switch to another document during a task, the agent has to look at it before it can read or change anything, because element ids of one document can mean other elements in another. A document outside the list of allowed models stays closed to it.
+- When you switch to another document during a task, the agent has to look at it before it can read or change anything, because element ids of one document can mean other elements in another. A document outside the list of allowed models stays closed to it, also when it is open in the background: `list_documents`, `compare_models`, `export_families` and `close_document` no longer find it. External MCP clients are checked separately from the chat.
 - After a saved chat is opened again, the agent knows what was said in it, also with an external program such as Claude or OpenCode. It gets the text of the chat with your next message. Results of tools are not saved, so it reads the data again when it needs it. The same happens after the program was restarted.
 - `open_document` and `close_document` return `activeDocument`, the document the tools work in from then on.
 

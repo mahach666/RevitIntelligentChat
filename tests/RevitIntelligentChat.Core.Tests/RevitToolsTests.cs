@@ -505,6 +505,28 @@ namespace RevitIntelligentChat.Core.Tests
         }
 
         [Fact]
+        public async Task ExternalClientsAndTheChatWorkThroughTheirOwnGateways()
+        {
+            var (chat, chatGateway, _, _) = Create();
+            var (outside, outsideGateway, _, _) = Create();
+            var provider = new RevitCodeModeToolProvider(chat, external: outside);
+            var code = new JObject { ["code"] = "await tools.delete_elements({elementIds:[1],dryRun:true}); return 1;" };
+
+            Assert.False((await provider.CallAsync("execute", code, CancellationToken.None)).IsError);
+            Assert.Single(outsideGateway.PrepareCalls);
+            Assert.Empty(chatGateway.PrepareCalls);
+
+            Assert.False((await provider.With(null).CallAsync("execute", code, CancellationToken.None)).IsError); // an external engine of the chat
+            Assert.Single(chatGateway.PrepareCalls);
+
+            var providers = new List<IMcpToolProvider> { provider }; // the built-in agent
+            new RevitCodeModeModule().ContributeTools(new ToolModuleContext { Providers = providers });
+            Assert.False((await providers[0].CallAsync("delete_elements", new JObject { ["elementIds"] = new JArray(1), ["dryRun"] = true }, CancellationToken.None)).IsError);
+            Assert.Equal(2, chatGateway.PrepareCalls.Count);
+            Assert.Single(outsideGateway.PrepareCalls);
+        }
+
+        [Fact]
         public async Task ExternalCodeMode_RespectsReadOnlyAndDoesNotExposeFileModules()
         {
             var (tools, gateway, _, mode) = Create(WriteMode.ReadOnly);

@@ -964,10 +964,10 @@ namespace RevitIntelligentChat.Plugin.Revit
             return string.IsNullOrEmpty(cleaned) ? "family" : cleaned;
         }
 
-        private static Document ResolveOpenDocument(UIApplication app, string key)
+        private Document ResolveOpenDocument(UIApplication app, string key)
         {
             if (string.IsNullOrWhiteSpace(key)) return RequireDoc(app);
-            foreach (var candidate in app.Application.Documents.Cast<Document>())
+            foreach (var candidate in AllowedDocuments(app))
             {
                 var title = candidate.Title ?? "";
                 var path = candidate.PathName ?? "";

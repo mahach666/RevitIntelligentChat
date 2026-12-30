@@ -159,13 +159,16 @@ namespace RevitIntelligentChat.Plugin.Revit
             };
         }
 
-        private static Document FindDocument(UIApplication app, string text)
+        /// <summary>The open documents the user allows the chat to work in. The gate itself checks only the active one.</summary>
+        private IEnumerable<Document> AllowedDocuments(UIApplication app) => app.Application.Documents.Cast<Document>().Where(_documents.IsAllowed);
+
+        private Document FindDocument(UIApplication app, string text)
         {
             var active = app.ActiveUIDocument?.Document;
             if (string.IsNullOrWhiteSpace(text))
                 return active;
             var matches = new List<Document>();
-            foreach (Document d in app.Application.Documents)
+            foreach (var d in AllowedDocuments(app))
             {
                 var title = d.Title ?? "";
                 var path = d.PathName ?? "";
@@ -173,7 +176,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                     matches.Add(d);
             }
             if (matches.Count == 0)
-                throw new ToolFailure("Document \"" + text + "\" was not found among the open documents. list_documents shows the open documents.");
+                throw new ToolFailure("Document \"" + text + "\" was not found among the open documents the user allows. list_documents shows the open documents.");
             if (matches.Count > 1)
                 throw new ToolFailure("Document \"" + text + "\" is ambiguous: " + string.Join(", ", matches.Take(5).Select(d => d.Title)));
             return matches[0];

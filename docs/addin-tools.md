@@ -50,7 +50,7 @@ The user opens a chat, sees that a new module offers its tools and switches it o
 | `WriteRevit` | Changing the model | Card before the call. Everything the call does is one entry in the Undo list. If the tool throws, nothing of it stays in the model |
 | `WriteRevitWithoutGroup` | What Revit refuses inside a transaction group: `Save`, `SaveAs`, synchronizing, loading and unloading links | Card before the call, also in the **No confirmations** mode. The chat cannot undo it if it fails halfway |
 
-`revit` holds `Application` (`UIApplication`), `Document` (the document of the chat, active while the tool runs) and `Cancellation`.
+`revit` holds `Application` (`UIApplication`), `Document` (the active document, it can be another one at the next call) and `Cancellation`.
 
 ## Rules
 
@@ -59,12 +59,12 @@ The user opens a chat, sees that a new module offers its tools and switches it o
 - **Do not open dialogs.** The agent's answer would wait for the user.
 - **Close your transactions.** If a tool leaves a `Transaction` or a `TransactionGroup` open, Revit discards all changes of the call, also those already committed, and the chat reports it as an error of the add-in.
 - **Check `Commit()`.** Warnings are removed and passed to the model. An error rolls your transaction back without a dialog, `Commit()` returns `RolledBack`, and the model is told what Revit rejected. A failure handler of your own transaction comes first.
-- **Other documents are yours.** The Undo entry, the discarded changes of a reading tool and the handling of failures cover only the document of the chat.
+- **Other documents are yours.** The Undo entry, the discarded changes of a reading tool and the handling of failures cover only the document that was active when the tool started.
 - **Time.** A call may take 120 seconds, the wait for Revit included. If Revit is busy that long (a dialog is open), the work is withdrawn and nothing is changed. Work that has begun is not interrupted.
 - **Names.** `Id` is 2 to 20 lowercase Latin letters, digits and hyphens and starts with a letter. With another id, an underscore for example, `Register` throws, and Revit reports that the add-in could not start. The model sees `id_name`. If the chat has a tool with that name (`list_levels`), it wins and yours is hidden, so choose an id that names your add-in.
 - **Long identifiers.** Return element ids as strings. An `ElementId` is a 64-bit number from Revit 2024 on, and a script of the agent cannot hold all of them exactly.
 
-A tool is refused if the active document is no longer the document of the chat, if the document is read-only (for a change) or if another change is in progress.
+A tool is refused if the user switched to another document and the agent has not looked at it yet, if the active document changed after the confirmation card was prepared, if the document is read-only (for a change) or if another change is in progress.
 
 ## Without the package
 

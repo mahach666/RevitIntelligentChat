@@ -16,7 +16,7 @@ namespace RevitIntelligentChat.Plugin.Hosting
 {
     /// <summary>
     /// The module's single object per Revit session: assembles the shared chat (NetIntelligentChat) from Revit parts — profile, Revit tools,
-    /// dockable pane, active model context. When the active document changes, the chat is recreated (history and settings on disk are preserved).
+    /// dockable pane, active model context. When the active document changes, the conversation goes on: only the context in the header changes, and <see cref="DocumentGate{T}"/> protects the documents.
     /// </summary>
     internal sealed class RevitChatHost : IDisposable
     {
@@ -25,9 +25,7 @@ namespace RevitIntelligentChat.Plugin.Hosting
         private static RevitApiExecutor _executor;
 
         private readonly UIApplication _uiApp;
-        private readonly Document _document;
-        private readonly string _documentPath;
-        private readonly string _documentTitle;
+        private readonly bool _madeWithoutDocument;
         private readonly RevitChatSurface _surface;
         private bool _disposed;
 #if REVIT2024_OR_LATER
@@ -36,7 +34,7 @@ namespace RevitIntelligentChat.Plugin.Hosting
 
         public static RevitChatHost Current => _current;
 
-        /// <summary>Starts or refreshes the active model's chat from a Revit command or Idling callback.</summary>
+        /// <summary>Starts the chat or tells it the active model, from a Revit command or Idling callback.</summary>
         public static void EnsureStarted(UIApplication uiApp)
         {
             if (uiApp == null)
@@ -46,25 +44,20 @@ namespace RevitIntelligentChat.Plugin.Hosting
                 try
                 {
                     var document = uiApp.ActiveUIDocument?.Document;
-                    var path = document?.PathName;
-                    var title = document?.Title;
-                    if (_current != null && (_current._document == null || _current._document.IsValidObject) &&
-                        Equals(_current._document, document) &&
-                        _current._documentPath == path && _current._documentTitle == title)
+                    // A host made for External MCP while Revit was starting is replaced once: the main window may not have existed yet.
+                    // Not if the chat was shown meanwhile, by a confirmation card for example: a conversation may have begun.
+                    if (_current != null && !(_current._madeWithoutDocument && document != null && !_current._surface.WasShown))
+                    {
+                        _current.Chat.SetContext(ContextOf(document));
                         return;
-                    // Recreating the chat would close the settings window and lose what was typed there. The next Idling after it closes gets here again.
-                    if (_current?.Chat.SettingsOpen == true)
-                        return;
+                    }
 
-                    var wasOpen = _current?._surface.IsOpen(_current.Chat.Title) == true;
                     var previous = _current;
                     _current = null;
                     previous?.Dispose();
                     if (_executor == null)
                         _executor = RevitApiExecutor.CreateOnUiThread();
-                    _current = new RevitChatHost(uiApp, document, path, title);
-                    if (wasOpen)
-                        _current.OpenChat();
+                    _current = new RevitChatHost(uiApp, document);
                 }
                 catch (Exception ex)
                 {
@@ -92,40 +85,49 @@ namespace RevitIntelligentChat.Plugin.Hosting
             }
         }
 
-        private RevitChatHost(UIApplication uiApp, Document document, string path, string title)
+        private static ChatContext ContextOf(Document document) => document == null
+            ? new ChatContext("No document", "Revit has no document open")
+            : new ChatContext(NameOf(document), string.IsNullOrWhiteSpace(document.PathName) ? "Model is not saved to a file" : document.PathName);
+
+        private static string NameOf(Document document) => document.Title ?? "Revit model";
+
+        private RevitChatHost(UIApplication uiApp, Document document)
         {
             _uiApp = uiApp;
-            _document = document;
-            _documentPath = path;
-            _documentTitle = title;
+            _madeWithoutDocument = document == null;
             var ui = Dispatcher.CurrentDispatcher;
             _surface = new RevitChatSurface(uiApp);
             EmbeddedLibraries.Install((name, version) => Chat?.Log.Write("embedded-library", new { name, version }));
-            var context = document == null
-                ? new ChatContext("No document", "Revit has no document open")
-                : new ChatContext(title ?? "Revit model", string.IsNullOrWhiteSpace(path) ? "Model is not saved to a file" : path);
+            DocumentGate<Document> Gate() => new DocumentGate<Document>(d => d.IsValidObject, NameOf, name => Chat?.Settings.IsDatabaseAllowed(name) != false,
+                () => Chat?.Settings.IsToolGroupEnabled(Chat.Profile, RevitToolGroups.Read) != false);
+            var documents = Gate();
 
             var updates = new RevitUpdates(uiApp.Application.VersionNumber);
             var builder = new ChatHostBuilder(RevitProfile.Create(RevitLanguage.Current(uiApp)), ui)
                 .Updates(updates.CheckAsync)
-                .Context(context)
+                .Context(ContextOf(document))
                 .Surface(_surface)
                 .SettingsOwner(uiApp.MainWindowHandle)
                 .HostTheme(RevitTheme.PrefersDark)
                 .HostLanguage(() => RevitLanguage.Current(uiApp))
-                .Tools(services => new RevitCodeModeToolProvider(new RevitTools(
-                    new RevitGateway(_executor, document),
-                    services.Confirmations,
-                    services.Mode,
-                    services.Log,
-                    null,
-                    services.IsToolGroupEnabled,
-                    services.FilePolicy)))
+                .Tools(services =>
+                {
+                    RevitTools ToolsIn(DocumentGate<Document> gate) => new RevitTools(
+                        new RevitGateway(_executor, gate),
+                        services.Confirmations,
+                        services.Mode,
+                        services.Log,
+                        null,
+                        services.IsToolGroupEnabled,
+                        services.FilePolicy);
+                    // Clients of External MCP have a gate of their own: a document they have looked at is still unknown to the chat's agent.
+                    return new RevitCodeModeToolProvider(ToolsIn(documents), external: ToolsIn(Gate()));
+                })
                 .Defaults(RevitDefaults.FirstRun)
                 .StandardModules()
                 .Module(new RevitCodeModeModule())
                 .UseCodeMode(RevitCodeModeToolProvider.Options())
-                .ModuleCalls(new RevitModuleCalls(_executor, document, (name, data) => Chat?.Log.Write(name, data)))
+                .ModuleCalls(new RevitModuleCalls(_executor, documents, (name, data) => Chat?.Log.Write(name, data)))
                 .EngineTools((application, modules) => ((RevitCodeModeToolProvider)application).With(modules));
 #if NIC_ENGINES
             builder.Module(new ExternalEnginesModule());

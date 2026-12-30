@@ -1,11 +1,13 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.DB.Events;
 using Autodesk.Revit.UI;
+using NetIntelligentChat.Core.Data;
 using NetIntelligentChat.Core.Modules;
 using NetIntelligentChat.Core.Tools;
 
@@ -13,7 +15,7 @@ namespace RevitIntelligentChat.Plugin.Hosting
 {
     /// <summary>
     /// Runs the tools of other add-ins in a valid Revit API context (<c>HostCalls.RunAsync</c>). The action gets <c>object[] { UIApplication, Document }</c>,
-    /// the document is the one of the chat. A change is one entry in the Undo list; reading and preparing a card cannot change the model.
+    /// the document is the active one. A change is one entry in the Undo list; reading and preparing a card cannot change the model.
     /// </summary>
     internal sealed class RevitModuleCalls : IHostCallExecutor
     {
@@ -26,14 +28,16 @@ namespace RevitIntelligentChat.Plugin.Hosting
         private const int MaxNotes = 10;
 
         private readonly RevitApiExecutor _executor;
-        private readonly Document _document;
+        private readonly DocumentGate<Document> _documents;
         private readonly Action<string, object> _log;
         private readonly ModuleCallGate _gate = new ModuleCallGate();
+        // The document each tool prepared its card for, by conversation or script: cards of others must not replace it.
+        private readonly ConditionalWeakTable<object, Dictionary<string, Document>> _shown = new ConditionalWeakTable<object, Dictionary<string, Document>>();
 
-        public RevitModuleCalls(RevitApiExecutor executor, Document document, Action<string, object> log)
+        public RevitModuleCalls(RevitApiExecutor executor, DocumentGate<Document> documents, Action<string, object> log)
         {
             _executor = executor ?? throw new ArgumentNullException(nameof(executor));
-            _document = document;
+            _documents = documents ?? throw new ArgumentNullException(nameof(documents));
             _log = log;
         }
 
@@ -46,11 +50,13 @@ namespace RevitIntelligentChat.Plugin.Hosting
             if (_gate.TryRunInside(action, options, out var inner))
                 return inner;
 
+            var shown = _shown.GetOrCreateValue((object)DataSetScope.Current ?? this);
             return await _gate.InTurnAsync(async () =>
             {
-                var watch = new Watch(call, _document, options == NoGroup ? null : call.SourceTitle + ": " + call.Tool);
+                var watch = new Watch(call, options == NoGroup ? null : call.SourceTitle + ": " + call.Tool);
                 // Revit cleans up what the action left open when the event handler returns, so nothing else may run in the same event.
-                var result = await _executor.InvokeAsync((app, ct) => Visit(app, call, action, options, watch), cancellation, endsPass: true).ConfigureAwait(false);
+                var result = await _executor.InvokeAsync((app, ct) =>
+                    _documents.Run(() => app.ActiveUIDocument?.Document, false, () => Visit(app, call, action, options, watch, shown)), cancellation, endsPass: true).ConfigureAwait(false);
                 if (!watch.Listening)
                     return result;
                 // Revit reports success even if the action left a transaction group open, and then discards everything. Only the next event shows it.
@@ -72,27 +78,35 @@ namespace RevitIntelligentChat.Plugin.Hosting
             }, cancellation).ConfigureAwait(false);
         }
 
-        private object Visit(UIApplication app, HostCall call, Func<object, object> action, string options, Watch watch)
+        private object Visit(UIApplication app, HostCall call, Func<object, object> action, string options, Watch watch, Dictionary<string, Document> shown)
         {
-            if (_document != null && !_document.IsValidObject)
-                throw new ToolFailure("The document of this chat was closed.");
-            if (!Equals(_document, app.ActiveUIDocument?.Document))
-                throw new ToolFailure("The active document is not the document of this chat any more. Continue in the chat of the active document.");
-            var state = new object[] { app, _document };
-            if (_document == null)
+            var document = app.ActiveUIDocument?.Document;
+            var tool = call.SourceId + "/" + call.Tool;
+            if (call.Confirming)
+            {
+                shown[tool] = document;
+            }
+            else if (call.MayChange && shown.TryGetValue(tool, out var prepared))
+            {
+                shown.Remove(tool);
+                if (!Equals(prepared, document))
+                    throw new ToolFailure("The active document changed after the confirmation card was prepared. Nothing was done.");
+            }
+            var state = new object[] { app, document };
+            if (document == null)
                 return _gate.Run(action, state, options);
-            if (call.MayChange && _document.IsReadOnly)
+            if (call.MayChange && document.IsReadOnly)
                 throw new ToolFailure("The document is read-only now, nothing can be changed.");
-            if (_document.IsModifiable)
+            if (document.IsModifiable)
                 throw new ToolFailure("Another change of the document is in progress. Try again when it is finished.");
 
-            watch.Start(app);
+            watch.Start(app, document);
             var keep = false;
             try
             {
-                var result = options == NoGroup || _document.IsReadOnly
-                    ? WithoutGroup(call, action, state, options)
-                    : InGroup(call, action, state, watch);
+                var result = options == NoGroup || document.IsReadOnly
+                    ? WithoutGroup(call, document, action, state, options)
+                    : InGroup(call, document, action, state, watch);
                 keep = call.MayChange && watch.Committed;
                 return result;
             }
@@ -104,18 +118,18 @@ namespace RevitIntelligentChat.Plugin.Hosting
             }
         }
 
-        private object WithoutGroup(HostCall call, Func<object, object> action, object state, string options)
+        private object WithoutGroup(HostCall call, Document document, Func<object, object> action, object state, string options)
         {
             var result = _gate.Run(action, state, options);
             // Revit then discards the transactions committed before it as well, although no group holds them together (checked in Revit 2024 and 2027).
-            if (_document.IsValidObject && _document.IsModifiable)
+            if (document.IsValidObject && document.IsModifiable)
                 throw Lost(call, "a transaction");
             return result;
         }
 
-        private object InGroup(HostCall call, Func<object, object> action, object state, Watch watch)
+        private object InGroup(HostCall call, Document document, Func<object, object> action, object state, Watch watch)
         {
-            using (var group = new TransactionGroup(_document, watch.GroupName))
+            using (var group = new TransactionGroup(document, watch.GroupName))
             {
                 if (group.Start() != TransactionStatus.Started)
                     throw new ToolFailure("Revit does not allow work with the document now. Finish the current command and try again.");
@@ -139,7 +153,7 @@ namespace RevitIntelligentChat.Plugin.Hosting
                         call.AddNote("The tool is declared as reading: the changes it made to the model were discarded.");
                     return result;
                 }
-                if (_document.IsModifiable)
+                if (document.IsModifiable)
                 {
                     RollBack(group, call);
                     throw Lost(call, "a transaction");
@@ -173,18 +187,17 @@ namespace RevitIntelligentChat.Plugin.Hosting
             return new ToolFailure("Nothing of this step is in the model.");
         }
 
-        /// <summary>What Revit says about the chat's document during one visit: failures, committed and discarded changes.</summary>
+        /// <summary>What Revit says about the document during one visit: failures, committed and discarded changes.</summary>
         private sealed class Watch
         {
             private readonly HostCall _call;
-            private readonly Document _document;
+            private Document _document;
             private readonly List<string> _seen = new List<string>();
             private volatile bool _abandoned;
 
-            public Watch(HostCall call, Document document, string groupName)
+            public Watch(HostCall call, string groupName)
             {
                 _call = call;
-                _document = document;
                 GroupName = groupName;
             }
 
@@ -200,8 +213,9 @@ namespace RevitIntelligentChat.Plugin.Hosting
             /// <summary>Changes that were already in the model are gone again.</summary>
             public bool Discarded { get; private set; }
 
-            public void Start(UIApplication app)
+            public void Start(UIApplication app, Document document)
             {
+                _document = document;
                 app.Application.DocumentChanged += OnChanged;
                 app.Application.FailuresProcessing += OnFailures;
                 Listening = true;

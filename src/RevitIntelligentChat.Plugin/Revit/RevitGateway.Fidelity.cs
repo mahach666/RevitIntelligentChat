@@ -584,7 +584,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             if (!string.IsNullOrWhiteSpace(otherText))
             {
                 var projectMatches = new List<Document>();
-                foreach (Document d in app.Application.Documents)
+                foreach (var d in AllowedDocuments(app))
                 {
                     if (!IsEligibleFidelityDocument(d)) continue;
                     var title = d.Title ?? "";
@@ -606,7 +606,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             else
             {
                 var eligible = new List<Document>();
-                foreach (Document d in app.Application.Documents)
+                foreach (var d in AllowedDocuments(app))
                 {
                     if (!IsEligibleFidelityDocument(d)) continue;
                     if (IsSameFidelityDocument(d, target)) continue;

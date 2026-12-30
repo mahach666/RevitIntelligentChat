@@ -8,7 +8,7 @@ using RevitIntelligentChat.Plugin.Hosting;
 
 namespace RevitIntelligentChat.Plugin.Entry
 {
-    /// <summary>Ribbon button command: starts (or recreates for a new document) the chat and shows the pane.</summary>
+    /// <summary>Ribbon button command: starts the chat and shows the pane.</summary>
     [Transaction(TransactionMode.Manual)]
     [Regeneration(RegenerationOption.Manual)]
     public sealed class OpenChatCommand : IExternalCommand

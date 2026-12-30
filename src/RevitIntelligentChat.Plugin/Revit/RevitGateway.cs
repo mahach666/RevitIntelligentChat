@@ -14,42 +14,38 @@ namespace RevitIntelligentChat.Plugin.Revit
     internal sealed partial class RevitGateway : IRevitGateway
     {
         private readonly RevitApiExecutor _executor;
-        private readonly Document _chatDocument;
+        private readonly DocumentGate<Document> _documents;
 
         // Additional read tools are registered from partial files.
         private readonly Dictionary<string, Func<UIApplication, JObject, RevitReadResult>> _readHandlers = new Dictionary<string, Func<UIApplication, JObject, RevitReadResult>>(StringComparer.Ordinal);
 
-        public RevitGateway(RevitApiExecutor executor, Document chatDocument)
+        public RevitGateway(RevitApiExecutor executor, DocumentGate<Document> documents)
         {
             _executor = executor ?? throw new ArgumentNullException(nameof(executor));
-            _chatDocument = chatDocument;
+            _documents = documents ?? throw new ArgumentNullException(nameof(documents));
             RegisterReadHandlers();
         }
 
         partial void RegisterReadHandlers();
 
+        public int DocumentChanges => _documents.Changes;
+
         public Task<RevitReadResult> ReadAsync(string tool, JObject arguments, CancellationToken cancellation) =>
-            InvokeInChatDocumentAsync((app, ct) => ReadOnUiThread(app, tool, arguments, ct), cancellation);
+            InvokeInKnownDocumentAsync((app, ct) => ReadOnUiThread(app, tool, arguments, ct), cancellation, looks: tool == "get_active_context");
 
         public Task<RevitWritePlan> PrepareWriteAsync(string tool, JObject arguments, CancellationToken cancellation) =>
-            InvokeInChatDocumentAsync((app, ct) => PrepareWriteOnUiThread(app, tool, arguments, ct), cancellation);
+            InvokeInKnownDocumentAsync((app, ct) => PrepareWriteOnUiThread(app, tool, arguments, ct), cancellation);
 
         public Task<JObject> ApplyWriteAsync(string tool, RevitWritePlan plan, CancellationToken cancellation) =>
             // 480 attempts with a pause of 250 ms: at least two minutes.
-            DocumentExport.WhenCalculatedAsync(() => InvokeInChatDocumentAsync((app, ct) =>
+            DocumentExport.WhenCalculatedAsync(() => InvokeInKnownDocumentAsync((app, ct) =>
                 tool == "export_document" && RequireWriteTarget(app, tool, plan).Document.IsBackgroundCalculationInProgress() &&
                 DocumentExport.WaitsForCalculation((string)plan.Payload["format"])
                     ? (true, null)
                     : (false, ApplyWriteOnUiThread(app, tool, plan, ct)), cancellation), 480, TimeSpan.FromMilliseconds(250), cancellation);
 
-        private Task<T> InvokeInChatDocumentAsync<T>(Func<UIApplication, CancellationToken, T> work, CancellationToken cancellation) =>
-            _executor.InvokeAsync((app, ct) =>
-            {
-                if ((_chatDocument != null && !_chatDocument.IsValidObject) ||
-                    !Equals(_chatDocument, app.ActiveUIDocument?.Document))
-                    throw new ToolFailure("The active document changed. Continue in the chat for the current model.");
-                return work(app, ct);
-            }, cancellation);
+        private Task<T> InvokeInKnownDocumentAsync<T>(Func<UIApplication, CancellationToken, T> work, CancellationToken cancellation, bool looks = false) =>
+            _executor.InvokeAsync((app, ct) => _documents.Run(() => app.ActiveUIDocument?.Document, looks, () => work(app, ct)), cancellation);
 
         private RevitReadResult ReadOnUiThread(UIApplication app, string tool, JObject args, CancellationToken ct)
         {

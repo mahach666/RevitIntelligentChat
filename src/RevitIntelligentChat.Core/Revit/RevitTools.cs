@@ -145,6 +145,7 @@ namespace RevitIntelligentChat.Core.Revit
         private async Task<McpToolResult> ReadFromGateway(string tool, JObject args, CancellationToken ct)
         {
             var result = await _gateway.ReadAsync(tool, args, ct).ConfigureAwait(false);
+            DropSetsOfEarlierDocument();
             return RenderRead(result);
         }
 
@@ -202,6 +203,7 @@ namespace RevitIntelligentChat.Core.Revit
 
         private async Task<McpToolResult> WriteAsync(string tool, JObject args, CancellationToken ct, bool dryRun)
         {
+            DropSetsOfEarlierDocument();
             args = ExpandWriteArguments(tool, args ?? new JObject(), ct);
             var plan = await _gateway.PrepareWriteAsync(tool, args, ct).ConfigureAwait(false);
             if (plan == null)
@@ -249,7 +251,36 @@ namespace RevitIntelligentChat.Core.Revit
                 return McpToolResult.Error(ReadOnlyRefusal + " The change was not applied.");
 
             var outcome = await _gateway.ApplyWriteAsync(tool, plan, ct).ConfigureAwait(false);
+            DropSetsOfEarlierDocument();
             return McpToolResult.Ok(outcome ?? new JObject());
+        }
+
+        private sealed class DocumentStamp
+        {
+            public int Changes;
+        }
+
+        private readonly System.Runtime.CompilerServices.ConditionalWeakTable<DataSetStore, DocumentStamp> _setStamps =
+            new System.Runtime.CompilerServices.ConditionalWeakTable<DataSetStore, DocumentStamp>();
+
+        /// <summary>
+        /// The sets of a conversation hold element ids, and in another document the same ids can be other elements. Sets made from other sets cannot be traced back,
+        /// so all of them go when the document changes.
+        /// </summary>
+        private void DropSetsOfEarlierDocument()
+        {
+            var store = DataSetScope.Current;
+            if (store == null)
+                return;
+            var changes = _gateway.DocumentChanges;
+            var stamp = _setStamps.GetValue(store, _ => new DocumentStamp { Changes = changes });
+            lock (stamp)
+            {
+                if (stamp.Changes == changes)
+                    return;
+                stamp.Changes = changes;
+                store.Clear();
+            }
         }
 
         /// <summary>

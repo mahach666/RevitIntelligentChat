@@ -20,7 +20,7 @@ namespace RevitIntelligentChat.Plugin.Revit
             if (!string.IsNullOrEmpty(name) &&
                 !string.Equals(name, active.PathName, StringComparison.OrdinalIgnoreCase) &&
                 !string.Equals(name, active.Title, StringComparison.OrdinalIgnoreCase))
-                throw new ToolFailure("The requested family is not active. Switch to its Revit chat.");
+                throw new ToolFailure("The requested family is not active. Activate it with open_document and its path.");
             return active;
         }
 

@@ -23,6 +23,8 @@ namespace RevitIntelligentChat.Plugin.Hosting
             _uiApp = uiApp ?? throw new ArgumentNullException(nameof(uiApp));
         }
 
+        public bool WasShown => _view != null;
+
         private DockablePane Pane()
         {
             var provider = RevitPaneProvider.Current;

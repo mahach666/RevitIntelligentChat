@@ -21,6 +21,7 @@ namespace RevitIntelligentChat.Core.Tests
     {
         private sealed class FakeGateway : IRevitGateway
         {
+            public int DocumentChanges { get; set; }
             public readonly List<string> ReadCalls = new List<string>();
             public readonly List<string> PrepareCalls = new List<string>();
             public readonly List<string> ApplyCalls = new List<string>();
@@ -425,6 +426,46 @@ namespace RevitIntelligentChat.Core.Tests
             Assert.Null(DataSetScope.Current);
         }
 
+        [Theory]
+        [InlineData("get_active_context")] // the user switched and the agent has looked
+        [InlineData("close_document")] // the agent switched itself
+        public async Task Sets_of_an_earlier_document_cannot_be_written_to_another_one(string switches)
+        {
+            var (tools, gateway, _, mode) = Create();
+            mode.Set(WriteMode.ReadWrite);
+            gateway.OnRead = (tool, _) =>
+            {
+                if (tool == switches) gateway.DocumentChanges++;
+                return tool == "list_categories" ? RevitReadResult.FromTable(new RevitTable("Model", new[] { "id" }, new List<object[]> { new object[] { 7L } })) : null;
+            };
+            gateway.OnApply = (tool, _) =>
+            {
+                if (tool == switches) gateway.DocumentChanges++;
+                return new JObject();
+            };
+            var store = new DataSetStore();
+            var imported = store.Add(new[] { "id" }, new[] { new object[] { 5L } }, "Imported before the first call", out _);
+            using (DataSetScope.Enter(store))
+            {
+                Task<McpToolResult> Call(string name, JObject args) => tools.CallAsync(name, args, CancellationToken.None);
+                Task<McpToolResult> Delete(string set) => Call("delete_elements", new JObject { ["set"] = set, ["dryRun"] = true });
+                Assert.False((await Delete(imported.Id)).IsError);
+                await Call("list_categories", new JObject());
+                Assert.False((await Delete("s2")).IsError);
+                var prepared = gateway.PrepareCalls.Count;
+
+                var switched = await Call(switches, new JObject());
+                Assert.False(switched.IsError, switched.Text);
+
+                var refused = await Delete("s2");
+                Assert.True(refused.IsError);
+                Assert.Contains("not found", refused.Text);
+                Assert.Equal(prepared + (switches == "close_document" ? 1 : 0), gateway.PrepareCalls.Count);
+                await Call("list_categories", new JObject());
+                Assert.False((await Delete("s3")).IsError); // a set of the new document
+            }
+        }
+
         [Fact]
         public async Task BuiltInCodeMode_WrapsTheConversationOnceAndKeepsItsSets()
         {
@@ -461,6 +502,28 @@ namespace RevitIntelligentChat.Core.Tests
             Assert.Equal(JTokenType.String, Parse(page.Text)["id"].Type);
             Assert.Equal("9007199254740993", (string)Parse(page.Text)["id"]);
             Assert.Equal(9007199254740993L, store.Get("s1").ReadPage(0, 1)[0][0]);
+        }
+
+        [Fact]
+        public async Task ExternalClientsAndTheChatWorkThroughTheirOwnGateways()
+        {
+            var (chat, chatGateway, _, _) = Create();
+            var (outside, outsideGateway, _, _) = Create();
+            var provider = new RevitCodeModeToolProvider(chat, external: outside);
+            var code = new JObject { ["code"] = "await tools.delete_elements({elementIds:[1],dryRun:true}); return 1;" };
+
+            Assert.False((await provider.CallAsync("execute", code, CancellationToken.None)).IsError);
+            Assert.Single(outsideGateway.PrepareCalls);
+            Assert.Empty(chatGateway.PrepareCalls);
+
+            Assert.False((await provider.With(null).CallAsync("execute", code, CancellationToken.None)).IsError); // an external engine of the chat
+            Assert.Single(chatGateway.PrepareCalls);
+
+            var providers = new List<IMcpToolProvider> { provider }; // the built-in agent
+            new RevitCodeModeModule().ContributeTools(new ToolModuleContext { Providers = providers });
+            Assert.False((await providers[0].CallAsync("delete_elements", new JObject { ["elementIds"] = new JArray(1), ["dryRun"] = true }, CancellationToken.None)).IsError);
+            Assert.Equal(2, chatGateway.PrepareCalls.Count);
+            Assert.Single(outsideGateway.PrepareCalls);
         }
 
         [Fact]

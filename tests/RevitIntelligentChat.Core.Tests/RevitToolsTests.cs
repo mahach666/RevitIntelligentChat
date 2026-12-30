@@ -21,6 +21,7 @@ namespace RevitIntelligentChat.Core.Tests
     {
         private sealed class FakeGateway : IRevitGateway
         {
+            public int DocumentChanges { get; set; }
             public readonly List<string> ReadCalls = new List<string>();
             public readonly List<string> PrepareCalls = new List<string>();
             public readonly List<string> ApplyCalls = new List<string>();
@@ -423,6 +424,46 @@ namespace RevitIntelligentChat.Core.Tests
             Assert.True(expired.IsError);
             Assert.Contains("not found", expired.Text);
             Assert.Null(DataSetScope.Current);
+        }
+
+        [Theory]
+        [InlineData("get_active_context")] // the user switched and the agent has looked
+        [InlineData("close_document")] // the agent switched itself
+        public async Task Sets_of_an_earlier_document_cannot_be_written_to_another_one(string switches)
+        {
+            var (tools, gateway, _, mode) = Create();
+            mode.Set(WriteMode.ReadWrite);
+            gateway.OnRead = (tool, _) =>
+            {
+                if (tool == switches) gateway.DocumentChanges++;
+                return tool == "list_categories" ? RevitReadResult.FromTable(new RevitTable("Model", new[] { "id" }, new List<object[]> { new object[] { 7L } })) : null;
+            };
+            gateway.OnApply = (tool, _) =>
+            {
+                if (tool == switches) gateway.DocumentChanges++;
+                return new JObject();
+            };
+            var store = new DataSetStore();
+            var imported = store.Add(new[] { "id" }, new[] { new object[] { 5L } }, "Imported before the first call", out _);
+            using (DataSetScope.Enter(store))
+            {
+                Task<McpToolResult> Call(string name, JObject args) => tools.CallAsync(name, args, CancellationToken.None);
+                Task<McpToolResult> Delete(string set) => Call("delete_elements", new JObject { ["set"] = set, ["dryRun"] = true });
+                Assert.False((await Delete(imported.Id)).IsError);
+                await Call("list_categories", new JObject());
+                Assert.False((await Delete("s2")).IsError);
+                var prepared = gateway.PrepareCalls.Count;
+
+                var switched = await Call(switches, new JObject());
+                Assert.False(switched.IsError, switched.Text);
+
+                var refused = await Delete("s2");
+                Assert.True(refused.IsError);
+                Assert.Contains("not found", refused.Text);
+                Assert.Equal(prepared + (switches == "close_document" ? 1 : 0), gateway.PrepareCalls.Count);
+                await Call("list_categories", new JObject());
+                Assert.False((await Delete("s3")).IsError); // a set of the new document
+            }
         }
 
         [Fact]

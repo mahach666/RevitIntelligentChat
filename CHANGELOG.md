@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- The chat stays open and keeps its conversation when another document becomes active. Before, every switch, also one made by the agent when it opened or created a file, ended the answer and started an empty chat.
+- When you switch to another document during a task, the agent has to look at it before it can read or change anything, because element ids of one document can mean other elements in another. A document outside the list of allowed models stays closed to it.
+- After a saved chat is opened again, the agent knows what was said in it, also with an external program such as Claude or OpenCode. It gets the text of the chat with your next message. Results of tools are not saved, so it reads the data again when it needs it. The same happens after the program was restarted.
+- `open_document` and `close_document` return `activeDocument`, the document the tools work in from then on.
+
 ## 0.11.2 - 2026-12-25
 
 - `tag_elements` with `categories` tags only elements on the level of the plan. Before, windows of the floor below could be tagged on the plan above. Skipped elements are listed by level, and the new `levels` tags elements of other levels, for example of a split level on the same plan.

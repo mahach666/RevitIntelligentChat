@@ -14,7 +14,7 @@ namespace RevitIntelligentChat.Core.Revit
             const string g = RevitToolGroups.Documents;
 
             yield return WriteTool(g, "open_document",
-                "Open a Revit model by full path path in the current Revit. The file must be in a folder allowed to the chat. Opening is always confirmed with a card: a model saved in a newer Revit version may require an upgrade; upgrading is irreversible. Returns the id, name and path of the opened document.",
+                "Open a Revit model by full path path in the current Revit. The file must be in a folder allowed to the chat. Opening is always confirmed with a card: a model saved in a newer Revit version may require an upgrade; upgrading is irreversible. Returns the name and path of the opened document and activeDocument, the document the tools work in from now on. For a document that is already open, this activates it.",
                 ToolArgs.Schema(new JObject
                 {
                     ["path"] = Str("Full path to the .rvt or .rfa file"),

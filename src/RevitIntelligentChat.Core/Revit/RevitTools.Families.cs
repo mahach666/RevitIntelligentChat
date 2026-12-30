@@ -157,7 +157,7 @@ namespace RevitIntelligentChat.Core.Revit
                 });
 
             yield return GatewayRead(g, "inspect_family_document",
-                "Inspect an open RFA: category, family parameters with GUIDs and formulas, values by type, forms with IDs, and duct connector and parameter bindings. The RFA must be active in the Revit chat.",
+                "Inspect an open RFA: category, family parameters with GUIDs and formulas, values by type, forms with IDs, and duct connector and parameter bindings. The RFA must be the active document.",
                 ToolArgs.Schema(new JObject
                 {
                     ["document"] = Str("Optional expected path or title of the active RFA"),

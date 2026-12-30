@@ -19,6 +19,7 @@ namespace RevitIntelligentChat.Core.Tests
     {
         private sealed class FakeGateway : IRevitGateway
         {
+            public int DocumentChanges => 0;
             public readonly List<string> PrepareCalls = new List<string>();
             public readonly List<JObject> PrepareArguments = new List<JObject>();
 

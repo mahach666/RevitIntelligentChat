@@ -25,7 +25,7 @@ namespace RevitIntelligentChat.Extensibility
 
         public UIApplication Application { get; }
 
-        /// <summary>The document of the chat. It is the active document while the tool runs.</summary>
+        /// <summary>The active document. It is the one the agent works with.</summary>
         public Document Document { get; }
 
         /// <summary>Fires when the user stops the chat. Work that has begun is not interrupted; a long loop may look at it.</summary>

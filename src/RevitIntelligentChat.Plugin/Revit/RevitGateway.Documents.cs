@@ -93,6 +93,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 ["title"] = doc.Title ?? "",
                 ["path"] = doc.PathName ?? path,
                 ["isFamilyDocument"] = doc.IsFamilyDocument,
+                ["activeDocument"] = app.ActiveUIDocument?.Document?.Title,
             };
         }
 
@@ -240,7 +241,7 @@ namespace RevitIntelligentChat.Plugin.Revit
                 doc.Save(new SaveOptions());
             if (!doc.Close(false))
                 throw new ToolFailure("Revit cancelled closing the document.");
-            return new JObject { ["closed"] = true, ["title"] = title };
+            return new JObject { ["closed"] = true, ["title"] = title, ["activeDocument"] = app.ActiveUIDocument?.Document?.Title };
         }
 
         private RevitWritePlan PrepareSyncWithCentral(UIApplication app, JObject args)

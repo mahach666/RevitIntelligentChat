@@ -10,6 +10,9 @@ namespace RevitIntelligentChat.Core.Revit
     /// </summary>
     public interface IRevitGateway
     {
+        /// <summary>How often the document the agent works in became another one. Element ids read before the last change belong to an earlier document.</summary>
+        int DocumentChanges { get; }
+
         /// <summary>Runs a read tool. Errors for the model: <see cref="NetIntelligentChat.Core.Tools.ToolFailure"/> or <see cref="RevitToolException"/>.</summary>
         Task<RevitReadResult> ReadAsync(string tool, JObject arguments, CancellationToken cancellation);
 

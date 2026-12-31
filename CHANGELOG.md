@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.11.3 - 2026-12-31
 
 - The chat stays open and keeps its conversation when another document becomes active. Before, every switch, also one made by the agent when it opened or created a file, ended the answer and started an empty chat.
 - When you switch to another document during a task, the agent has to look at it before it can read or change anything, because element ids of one document can mean other elements in another. A document outside the list of allowed models stays closed to it, also when it is open in the background: `list_documents`, `compare_models`, `export_families` and `close_document` no longer find it. External MCP clients are checked separately from the chat.
